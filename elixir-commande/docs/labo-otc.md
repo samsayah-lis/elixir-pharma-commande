@@ -78,3 +78,19 @@ Demande de Zineb (16/10/2026) : « Pour le menu OTC Centrale d'achat, ajoute la 
   - Le chargement à la demande de l'admin tient dans un commit à part : on peut le retirer si la cliente préfère relever le budget.
   - Budget abaissé ensuite à la nouvelle référence, pour qu'il garde son rôle de garde-fou : 940 000, puis 513 000 une fois xlsx chargé à la demande (24/10/2026).
 - **Clé Medipim.** Son repli est écrit en dur dans `netlify/functions/_medipim.js` (TODO dans medipim-lookup) : ne garder que les variables d'environnement, puis changer la clé.
+
+## Menus promo : filtre par marque
+
+Les produits d'un menu de `ec_config.admin_promos` peuvent porter deux champs facultatifs :
+- `labo` : marque, regroupée avec la même clé que les laboratoires OTC (casse, accents et espaces doubles ignorés ; orthographe la plus fréquente affichée).
+- `detail` : texte court sous le nom, en 12 px et couleur discrète, avec retour à la ligne si nécessaire. Un texte absent, vide ou composé d'espaces n'ajoute aucun élément. Le badge orange `note` reste distinct.
+
+Dès que le menu contient au moins **deux marques distinctes renseignées**, il propose « Marque », « Toutes les marques » et le nombre de références de chaque marque. Les menus sans marque ou avec une seule marque gardent leur présentation et leur ordre.
+
+Le tri par défaut est **Marque** : marques par ordre alphabétique, produits dans l'ordre enregistré à l'intérieur de chaque marque ; les produits sans marque viennent en dernier sous « Marque non renseignée ». Les en-têtes indiquent le nombre de références après les filtres. « Trier par : Ordre du menu | Marque » permet de retrouver l'ordre enregistré, sans en-têtes. En grille photos, la barre A–Z suit les marques (« Marques commençant par … »). Les tableaux ordinateur et mobile sont également regroupés.
+
+Recherche, favoris, stock et « Avec remise » s'appliquent avant le regroupement. Les objets produits restent ceux du menu : leur index et les clés du panier ne changent pas. Les choix sont propres à chaque menu promo ; le défaut A–Z et les libellés de la Centrale OTC restent inchangés.
+
+Adresse partageable : `?menu=promo_<id>&labo=Beauty`. `tri=menu` sélectionne l'ordre du menu ; l'absence de `tri` sélectionne Marque. Le choix de marque est normalisé comme en OTC, une marque inconnue est oubliée après chargement de la configuration. L'adresse suit les choix par `replaceState`, les paramètres sont retirés en quittant le menu et Retour / Avancer relisent ceux de l'entrée d'historique.
+
+Le menu et ses produits restent des données à renseigner par le chef ; ce lot n'en crée aucun. Tests hors ligne : `node scripts/test-labo.mjs` et `node scripts/test-promo-marques.mjs`.

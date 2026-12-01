@@ -1,3 +1,4 @@
+import { cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { applyTiers, TierBadge, jaugePaliers } from "./tiers.jsx";
 import JaugePaliers from "./components/JaugePaliers.jsx";
@@ -303,9 +304,14 @@ const ALPHA_SECTIONS = ["otc", "nr"];
 // Tri et filtre par laboratoire (colonne labo d'elixir_products : fabricant Medipim ou saisie de l'admin ;
 // docs/labo-otc.md). Centrale OTC seulement en V1. Laboratoires comparés sans casse, accents ni espaces doubles
 const LABO_SECTIONS = ["otc"];
-const cleLabo = (l) => String(l || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 // &tri=labo / &labo=… de l'adresse, lus seulement avec le ?menu= d'un de ces menus (ailleurs : ignorés)
 const paramLabo = (nom) => { try { const p = new URLSearchParams(window.location.search); return LABO_SECTIONS.includes(p.get("menu")) ? p.get(nom) || "" : ""; } catch { return ""; } };
+
+function DetailProduit({ produit }) {
+  return typeof produit.detail === "string" && produit.detail.trim()
+    ? <div style={{ fontSize: 12, fontWeight: 400, color: T.inkSoft, whiteSpace: "normal", overflowWrap: "anywhere" }}>{produit.detail}</div>
+    : null;
+}
 
 // Remise affichée (catalogue seulement, jamais envoyée) : format français de src/theme.js (refonte charte, lot 4) —
 // « −9,7 % » (vrai signe moins, virgule, espace insécable) au lieu de « -9.70 % » ; vide ou 0 → « – »
@@ -488,6 +494,10 @@ function SitePharmacie() {
   // Centrale OTC : tri par laboratoire et laboratoire choisi (affichage seulement), repris de l'adresse &tri=labo&labo=…
   const [triLabo, setTriLabo] = useState(() => paramLabo("tri") === "labo");
   const [filtreLabo, setFiltreLabo] = useState(() => paramLabo("labo"));
+  const [choixPromos, setChoixPromos] = useState(() => {
+    const p = new URLSearchParams(window.location.search), menu = p.get("menu");
+    return menu?.startsWith("promo_") ? { [menu]: { tri: p.get("tri") !== "menu", labo: p.get("labo") || "" } } : {};
+  });
   const toggleFav = (cip) => {
     setFavorites(prev => {
       const next = new Set(prev);
@@ -1677,28 +1687,28 @@ function SitePharmacie() {
     icon:     activeCampMeta.icon     || cat.icon,
   } : cat;
 
-  // ── Laboratoires du menu (Centrale OTC) : options du filtre, ordre des groupes du tri par laboratoire ──
+  // ── Laboratoires OTC et marques promo : options du filtre, ordre des groupes du tri par laboratoire ──
   // cleDe : produit → clé de son laboratoire ; labosMenu : { cle, nom, n } triés par nom (nom = l'orthographe la plus
   // fréquente du menu) ; nomDe : clé → nom. Vide sans colonne labo (avant la migration SQL) ou sans laboratoire
   // renseigné : les commandes de tri et de filtre ne s'affichent pas.
-  const laboActif = LABO_SECTIONS.includes(activeTab);
+  const laboActif = LABO_SECTIONS.includes(activeTab) || !!cat?.isPromo;
   const [cleDe, labosMenu, nomDe] = useMemo(() => {
-    const cles = new Map(), parCle = new Map();
-    if (laboActif) for (const p of cat?.products || []) {
-      const k = cleLabo(p.labo);
-      cles.set(p, k);
-      if (!k) continue;
-      const e = parCle.get(k) || { cle: k, noms: {}, n: 0 };
-      const nom = p.labo.replace(/\s+/g, " ").trim();
-      e.n++; e.noms[nom] = (e.noms[nom] || 0) + 1;
-      parCle.set(k, e);
-    }
-    const liste = [...parCle.values()].map(e => ({ cle: e.cle, n: e.n, nom: Object.keys(e.noms).sort((a, b) => e.noms[b] - e.noms[a])[0] }))
-      .sort((a, b) => a.nom.localeCompare(b.nom, "fr", { sensitivity: "base" }));
-    return [cles, liste, new Map(liste.map(l => [l.cle, l.nom]))];
+    return labosDuMenu(laboActif ? cat?.products : []);
   }, [laboActif, cat?.products]);
-  const laboChoisi = labosMenu.find(l => l.cle === cleLabo(filtreLabo)) || null;
-  const modeLabo = triLabo && labosMenu.length > 0;   // tri par laboratoire (sinon A–Z)
+  const commandesMarque = commandesLabo(cat?.isPromo, labosMenu.length);
+  const textesLabo = libellesLabo(cat?.isPromo);
+  const filtreMenu = cat?.isPromo ? choixPromos[activeTab]?.labo || "" : filtreLabo;
+  const triMenu = cat?.isPromo ? choixPromos[activeTab]?.tri !== false : triLabo;
+  const choisirLabo = useCallback((labo) => {
+    if (cat?.isPromo) setChoixPromos(prev => ({ ...prev, [activeTab]: { ...prev[activeTab], labo } }));
+    else setFiltreLabo(labo);
+  }, [cat?.isPromo, activeTab]);
+  const choisirTri = (tri) => {
+    if (cat?.isPromo) setChoixPromos(prev => ({ ...prev, [activeTab]: { ...prev[activeTab], tri } }));
+    else setTriLabo(tri);
+  };
+  const laboChoisi = commandesMarque ? labosMenu.find(l => l.cle === cleLabo(filtreMenu)) || null : null;
+  const modeLabo = triMenu && commandesMarque;
 
   const filteredProducts = useMemo(() => {
     let filtered = (cat?.products || []).filter(p =>
@@ -1710,16 +1720,9 @@ function SitePharmacie() {
     if (filterStock === "rupture" && !cat?.sansStock) filtered = filtered.filter(p => p.cip && stockData[p.cip]?.dispo === 0);
     if (filterRemise) filtered = filtered.filter(p => p.pct > 0 || p.remise_eur > 0);
     if (laboChoisi) filtered = filtered.filter(p => cleDe.get(p) === laboChoisi.cle);
-    if (activeTab === "otc" || activeTab === "nr") {
-      // tri par laboratoire : groupes dans l'ordre des noms, produits par nom dans chaque groupe, « non renseigné » à la fin.
-      // Mêmes objets que cat.products (realIdx = cat.products.indexOf(p) : clés du panier inchangées)
-      if (modeLabo) {
-        const rangs = new Map(labosMenu.map((l, i) => [l.cle, i]));
-        const rang = (p) => rangs.get(cleDe.get(p)) ?? labosMenu.length;
-        return [...filtered].sort((a, b) => rang(a) - rang(b) || a.name.localeCompare(b.name, "fr"));
-      }
-      return [...filtered].sort((a, b) => a.name.localeCompare(b.name, "fr"));
-    }
+    // Le tri stable garde l'ordre du menu promo dans chaque marque et l'identité des objets.
+    if (modeLabo) return trierLabos(filtered, labosMenu, cleDe, cat?.isPromo);
+    if (activeTab === "otc" || activeTab === "nr") return [...filtered].sort((a, b) => a.name.localeCompare(b.name, "fr"));
     if (activeTab === "ulabs") {
       const camp = getCampaign("ulabs");
       const groupes = buildGroupes(camp);
@@ -1732,29 +1735,37 @@ function SitePharmacie() {
       });
     }
     return filtered;
-  }, [cat?.products, search, activeTab, showFavOnly, favorites, filterStock, filterRemise, stockData, laboChoisi, modeLabo, labosMenu, cleDe]);
+  }, [cat?.products, cat?.isPromo, search, activeTab, showFavOnly, favorites, filterStock, filterRemise, stockData, laboChoisi, modeLabo, labosMenu, cleDe]);
 
   // Laboratoire de l'adresse inconnu du menu une fois les produits chargés (lien périmé, faute de frappe) : oublié
-  useEffect(() => { if (filtreLabo && labosMenu.length && !laboChoisi) setFiltreLabo(""); }, [filtreLabo, labosMenu, laboChoisi]);
-  // Adresse : &tri=labo et &labo=<laboratoire> tant que la Centrale OTC est ouverte, retirés ailleurs. replaceState :
-  // Retour / Avancer changent toujours de menu (zone « adresse ↔ menu », déclarée plus haut, donc exécutée avant).
-  // (aucun laboratoire connu une fois les produits chargés, colonne labo absente comprise : paramètres retirés)
-  const laboConnu = laboActif && (labosMenu.length > 0 || productsLoading);
-  const laboAdresse = laboConnu ? (laboChoisi?.nom || filtreLabo) : "";
-  const triAdresse = laboConnu && triLabo;
+  const laboCharge = cat?.isPromo ? configLoaded : !productsLoading;
+  useEffect(() => {
+    if (filtreMenu && (cat?.isPromo ? laboActif && laboCharge : labosMenu.length > 0) && !laboChoisi) choisirLabo("");
+  }, [filtreMenu, cat?.isPromo, laboActif, laboCharge, labosMenu, laboChoisi, choisirLabo]);
+  // Conserver les paramètres pendant le chargement, puis retirer les choix inconnus.
+  const laboConnu = laboActif && (commandesMarque || !laboCharge);
+  const laboAdresse = laboConnu ? (laboChoisi?.nom || (!laboCharge ? filtreMenu : "")) : "";
+  const triAdresse = laboConnu ? (cat?.isPromo ? (triMenu ? "" : "menu") : (triMenu ? "labo" : "")) : "";
   useEffect(() => {
     try {
       const u = new URL(window.location.href);
       if (laboAdresse) u.searchParams.set("labo", laboAdresse); else u.searchParams.delete("labo");
-      if (triAdresse) u.searchParams.set("tri", "labo"); else u.searchParams.delete("tri");
+      if (triAdresse) u.searchParams.set("tri", triAdresse); else u.searchParams.delete("tri");
       const url = u.pathname + u.search + u.hash;
       if (url !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, "", url);
     } catch {}
   }, [activeTab, laboAdresse, triAdresse]);
-  // Retour / Avancer vers la Centrale OTC : tri et laboratoire de cette entrée d'historique
+  // Retour / Avancer : tri et laboratoire/marque de cette entrée d'historique
   useEffect(() => {
     const onPop = () => {
-      try { if (!LABO_SECTIONS.includes(new URLSearchParams(window.location.search).get("menu"))) return; } catch { return; }
+      try {
+        const p = new URLSearchParams(window.location.search), menu = p.get("menu");
+        if (menu?.startsWith("promo_")) {
+          setChoixPromos(prev => ({ ...prev, [menu]: { tri: p.get("tri") !== "menu", labo: p.get("labo") || "" } }));
+          return;
+        }
+        if (!LABO_SECTIONS.includes(menu)) return;
+      } catch { return; }
       setFiltreLabo(paramLabo("labo")); setTriLabo(paramLabo("tri") === "labo");
     };
     window.addEventListener("popstate", onPop);
@@ -1768,16 +1779,24 @@ function SitePharmacie() {
 
   // Barre A–Z des menus classés par ordre alphabétique : un clic amène au premier produit de la lettre
   const lettreDe = (nom) => { const c = String(nom || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : "#"; };
-  const avecAlphabet = ALPHA_SECTIONS.includes(activeTab) && gridWithPhoto.length > 0;
+  const avecAlphabet = (ALPHA_SECTIONS.includes(activeTab) || (cat?.isPromo && modeLabo)) && gridWithPhoto.length > 0;
   // tri par laboratoire : la barre A–Z suit l'initiale du laboratoire (« non renseigné » n'a pas de lettre) et la
   // lettre-X est posée sur l'en-tête du premier groupe de cette lettre, plus sur une carte
   const premierParLettre = {}, nParLabo = new Map();
-  if (avecAlphabet) for (const p of gridWithPhoto) {
+  if (avecAlphabet || modeLabo) for (const p of filteredProducts) {
     const k = cleDe.get(p);
     if (modeLabo) nParLabo.set(k, (nParLabo.get(k) || 0) + 1);
     const l = modeLabo ? (k && lettreDe(nomDe.get(k))) : lettreDe(p.name);
     if (l && !premierParLettre[l]) premierParLettre[l] = p;
   }
+  const enteteMarque = (p, idx) => {
+    if (!cat?.isPromo || !modeLabo || (idx > 0 && cleDe.get(gridWithoutPhoto[idx - 1]) === cleDe.get(p))) return null;
+    const k = cleDe.get(p), nom = nomDe.get(k) || textesLabo.absent, n = nParLabo.get(k);
+    const refs = `${n} référence${n > 1 ? "s" : ""}`;
+    return <h2 aria-label={`${nom}, ${refs}`} style={{ margin: 0, padding: "12px 14px", borderBottom: `1px solid ${T.line}`, fontSize: 17, fontWeight: 640, color: T.petrol }}>
+      {nom} <span style={{ fontSize: 12, fontWeight: 500, color: T.inkMute }}>{refs}</span>
+    </h2>;
+  };
   const allerLettre = (l) => {
     const el = document.getElementById(`lettre-${l}`);
     if (!el) return;
@@ -3023,22 +3042,22 @@ function SitePharmacie() {
               </div>
               {/* Centrale OTC : tri (sélecteur segmenté, aria-pressed) et filtre par laboratoire (liste native : clavier,
                   lecteurs d'écran, sélecteur du téléphone), au gabarit des filtres ; affichés dès qu'un laboratoire est connu */}
-              {labosMenu.length > 0 && (
+              {commandesMarque && (
                 <div style={{ display: "flex", gap: "8px 16px", marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span id="tri-labo" style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft }}>Trier par</span>
                     <div role="group" aria-labelledby="tri-labo" className="ex-segment">
-                      {[[false, "A–Z"], [true, "Laboratoire"]].map(([v, t]) => (
-                        <button key={t} aria-pressed={modeLabo === v} onClick={() => setTriLabo(v)}>{t}</button>
+                      {[[false, textesLabo.ordre], [true, textesLabo.nom]].map(([v, t]) => (
+                        <button key={t} aria-pressed={modeLabo === v} onClick={() => choisirTri(v)}>{t}</button>
                       ))}
                     </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, maxWidth: "100%" }}>
-                    <label htmlFor="filtre-labo" style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft }}>Laboratoire</label>
+                    <label htmlFor="filtre-labo" style={{ fontSize: 12, fontWeight: 600, color: T.inkSoft }}>{textesLabo.nom}</label>
                     <span style={{ position: "relative", display: "flex", minWidth: 0, color: laboChoisi ? T.paper : T.ink }}>
                       <select id="filtre-labo" className="ex-filtre ex-liste" data-actif={laboChoisi ? "" : undefined} value={laboChoisi?.nom || ""}
-                        onChange={e => setFiltreLabo(e.target.value)} style={{ ...filtreStyle, maxWidth: "100%", padding: "0 32px 0 14px", appearance: "none", WebkitAppearance: "none", textOverflow: "ellipsis" }}>
-                        <option value="">Tous les laboratoires</option>
+                        onChange={e => choisirLabo(e.target.value)} style={{ ...filtreStyle, maxWidth: "100%", padding: "0 32px 0 14px", appearance: "none", WebkitAppearance: "none", textOverflow: "ellipsis" }}>
+                        <option value="">{textesLabo.tous}</option>
                         {labosMenu.map(l => <option key={l.cle} value={l.nom}>{l.nom} ({l.n})</option>)}
                       </select>
                       <Icone nom="suivant" taille={14} style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%) rotate(90deg)", pointerEvents: "none" }} />
@@ -3062,7 +3081,7 @@ function SitePharmacie() {
                     {["#", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(l => {
                       const dispo = !!premierParLettre[l];
                       return (
-                        <button key={l} onClick={() => allerLettre(l)} disabled={!dispo} aria-label={`${modeLabo ? "Laboratoires" : "Produits"} commençant par ${l === "#" ? "un chiffre" : l}`} style={{
+                        <button key={l} onClick={() => allerLettre(l)} disabled={!dispo} aria-label={`${modeLabo ? textesLabo.pluriel : "Produits"} commençant par ${l === "#" ? "un chiffre" : l}`} style={{
                           flex: isMobile ? "0 0 auto" : undefined, minWidth: isMobile ? 36 : undefined, width: isMobile ? undefined : "100%", maxWidth: isMobile ? undefined : 32,
                           height: isMobile ? 36 : 28, padding: 0, borderRadius: R.pill, border: "none", fontFamily: "inherit",
                           background: dispo ? T.mint : "transparent", color: dispo ? T.inkSoft : T.inkFaint,
@@ -3151,7 +3170,7 @@ function SitePharmacie() {
                       {/* nom accessible « Bayer, 38 références » : sans aria-label, nom et compteur (éléments flex) sont lus accolés */}
                       {modeLabo && (!prevP || cleDe.get(prevP) !== cleDe.get(p)) && (() => {
                         const k = cleDe.get(p), lettre = k && lettreDe(nomDe.get(k)), n = nParLabo.get(k);
-                        const nom = k ? nomDe.get(k) : "Laboratoire non renseigné", refs = `${n} référence${n > 1 ? "s" : ""}`;
+                        const nom = k ? nomDe.get(k) : textesLabo.absent, refs = `${n} référence${n > 1 ? "s" : ""}`;
                         return (
                           <h2 id={k && premierParLettre[lettre] === p ? `lettre-${lettre}` : undefined} aria-label={`${nom}, ${refs}`} style={{ gridColumn: "1 / -1", margin: prevP ? "12px 0 0" : 0,
                             padding: "0 2px 8px", borderBottom: `1px solid ${T.line}`, display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 10px",
@@ -3181,6 +3200,7 @@ function SitePharmacie() {
                         {/* Info centrale */}
                         <div style={{ flex: 1, padding: isMobile ? "10px 10px 4px" : "12px 14px 6px", minWidth: 0 }}>
                           <div style={{ fontWeight: 600, fontSize: isMobile ? 12.5 : 13.5, color: T.ink, lineHeight: 1.35, marginBottom: 4, overflowWrap: "anywhere" }}>{p.name}</div>
+                          <DetailProduit produit={p} />
                           {p.cip && <div style={{ fontSize: 11, color: T.inkMute, marginBottom: 4 }}>EAN : <CipCell cip={p.cip}/></div>}
                           {p.note && <span style={{ ...ui.badge("warn"), whiteSpace: "normal" }}>{p.note}</span>}
                           {activeTab && (() => {
@@ -3333,13 +3353,16 @@ function SitePharmacie() {
                       onChoisir={(n) => setQty(key, n, step)} />
                   ) : null;
                   return (
-                    <div key={key} className="ex-tr" data-rupture={isRupture ? "" : undefined} style={{
+                    <React.Fragment key={key}>
+                    {enteteMarque(p, idx)}
+                    <div className="ex-tr" data-rupture={isRupture ? "" : undefined} style={{
                       padding: "10px 14px", borderBottom: `1px solid ${T.lineSoft}`,
                       display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap"
                     }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontWeight: 600, fontSize: 13, color: T.ink, lineHeight: 1.3 }}>
                           {p.name}
+                          <DetailProduit produit={p} />
                           {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 5, whiteSpace: "normal" }}>{p.note}</span>}
                           {isRupture && <span style={{ ...ui.badge("danger"), marginLeft: 5 }}><Icone nom="alerte" taille={11} />Rupture</span>}
                         </div>
@@ -3357,6 +3380,7 @@ function SitePharmacie() {
                       {limiteLigne(p.cip, { flexBasis: "100%", marginTop: -4 })}{/* limite de quantité (menus promo, précommandes) */}
                       {jauge}
                     </div>
+                    </React.Fragment>
                   );
                 })}
                 </div>
@@ -3409,6 +3433,7 @@ function SitePharmacie() {
                     // data-rupture (tokens.css) — le survol ne l'efface plus. Produit à paliers : ligne de la jauge dessous (ex-tr-palier)
                     return (
                       <React.Fragment key={key}>
+                      {enteteMarque(p, idx) && <tr><td colSpan={cat.columns.length + 3}>{enteteMarque(p, idx)}</td></tr>}
                       <tr className="ex-tr" data-zebre={idx % 2} data-rupture={isRupture ? "" : undefined} style={{
                         borderBottom: jauge ? "none" : `1px solid ${T.lineSoft}`
                       }}>
@@ -3423,6 +3448,7 @@ function SitePharmacie() {
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, fontWeight: 600 }}>
                             {p.name}
+                          <DetailProduit produit={p} />
                             {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}
                             {ruptureBadge}{qL}
                           </td>
@@ -3434,7 +3460,7 @@ function SitePharmacie() {
                         </>}
                         {activeTab === "stratege" && <>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{ruptureBadge}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
                           <td style={{ ...tdStyle, textAlign: "center", color: T.inkSoft }}>{p.colis}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{fmt(p.prix)}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
@@ -3446,7 +3472,7 @@ function SitePharmacie() {
                         </>}
                         {activeTab === "master" && <>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{ruptureBadge}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
                           {/* colonnes Palier et PV retirées (jamais transmises par products-get) : 5 cellules sous 5 en-têtes */}
                           <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
                           <td style={{ ...tdStyle, textAlign: "right", color: T.inkSoft, fontWeight: 600 }}>
@@ -3461,6 +3487,7 @@ function SitePharmacie() {
                               <div style={{ fontSize: 11, color: T.teal, fontWeight: 700, letterSpacing: "0.06em", marginBottom: 2 }}>{p.groupe.toUpperCase()}</div>
                             )}
                             {p.name}
+                          <DetailProduit produit={p} />
                             {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}{qL}
                           </td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
@@ -3471,6 +3498,7 @@ function SitePharmacie() {
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, fontWeight: 600 }}>
                             {p.name}
+                          <DetailProduit produit={p} />
                             {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}{qL}
                           </td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
@@ -3479,25 +3507,25 @@ function SitePharmacie() {
                         </>}
                         {activeTab === "molnlycke" && <>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{qL}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{fmt(p.pv)}</td>
                           <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
                         </>}
                         {activeTab === "blanche" && <>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{qL}</td>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, textAlign: "center", color: T.inkSoft }}>{p.colis}</td>
                           <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
                         </>}
                         {activeTab === "covid" && <>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{ruptureBadge}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
                           <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
                         </>}
                         {activeTab === "otc" && <>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}{ruptureBadge}{qL}</td>
+                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
                           <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
@@ -3507,6 +3535,7 @@ function SitePharmacie() {
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, fontWeight: 600 }}>
                             {p.name}
+                          <DetailProduit produit={p} />
                             {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}
                             {ruptureBadge}{qL}
                           </td>
@@ -3588,11 +3617,11 @@ function SitePharmacie() {
                       filterStock === "instock" && !cat?.sansStock && "en stock",
                       filterStock === "rupture" && !cat?.sansStock && "ruptures",
                       filterRemise && "avec remise",
-                      laboChoisi && `laboratoire « ${laboChoisi.nom} »`,
+                      laboChoisi && `${textesLabo.nom.toLowerCase()} « ${laboChoisi.nom} »`,
                     ].filter(Boolean);
                     return actifs.length ? `Filtres actifs : ${actifs.join(" · ")}` : null;
                   })()}
-                  actions={<ActionEtat icone="fermer" onClick={() => { setSearch(""); setShowFavOnly(false); setFilterStock("all"); setFilterRemise(false); setFiltreLabo(""); }}>Effacer les filtres</ActionEtat>} />
+                  actions={<ActionEtat icone="fermer" onClick={() => { setSearch(""); setShowFavOnly(false); setFilterStock("all"); setFilterRemise(false); choisirLabo(""); }}>Effacer les filtres</ActionEtat>} />
           )}
 
           {/* Bouton confirmation commande groupée U-Labs */}
