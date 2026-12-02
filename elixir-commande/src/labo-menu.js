@@ -1,3 +1,6 @@
+// 02/12/2026 — Zineb : reconnaître les best-sellers dans la note libre du menu.
+export const estBestSeller = (p) => /best[- ]?seller/i.test(p?.note || "");
+
 export const cleLabo = (l) => String(l || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 export function labosDuMenu(products = []) {

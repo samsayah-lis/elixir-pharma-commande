@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithEsbuild } from 'vite';
-import { cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from '../src/labo-menu.js';
+import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from '../src/labo-menu.js';
 import { T } from '../src/theme.js';
 let ok = 0;
 function test(nom, fn) { fn(); ok++; console.log(`✓ ${nom}`); }
@@ -70,23 +70,23 @@ test('promo : défaut Marque, tri=menu, adresse labo, replaceState et historique
   assert.match(src, /cat\?\.isPromo \? configLoaded : !productsLoading/);
 });
 // Exécuter le bloc réel de sélection/adresse avec des hooks synchrones : pas de navigateur ni réseau.
-function selection({ promo = true, ps = products, choix = {}, charge = true, search = '', remise = false, favoris = false } = {}) {
+function selection({ promo = true, ps = products, choix = {}, charge = true, search = '', remise = false, favoris = false, bestSeller = false } = {}) {
   const effets = [], changements = [], ecouteurs = {};
   const menu = promo ? 'promo_test' : 'otc';
   const location = new URL(`https://exemple.test/?menu=${menu}&tri=menu&labo=inconnue`);
   const contexte = {
     LABO_SECTIONS: ['otc'], activeTab: menu, cat: { isPromo: promo, products: ps, sansStock: true },
     useMemo: fn => fn(), useCallback: fn => fn, useEffect: fn => effets.push(fn),
-    labosDuMenu, commandesLabo, libellesLabo, cleLabo, trierLabos,
+    estBestSeller, labosDuMenu, commandesLabo, libellesLabo, cleLabo, trierLabos,
     choixPromos: { [menu]: choix }, filtreLabo: '', triLabo: false,
     setChoixPromos: fn => changements.push(fn({ [menu]: choix })), setFiltreLabo: () => {}, setTriLabo: () => {},
-    configLoaded: charge, productsLoading: !charge, search, filterRemise: remise,
+    configLoaded: charge, productsLoading: !charge, search, filterRemise: remise, filterBestSeller: bestSeller,
     showFavOnly: favoris, favorites: new Set(['2']), filterStock: 'all', stockData: {},
     window: { location, history: { state: null, replaceState: (_s, _t, url) => { location.href = new URL(url, location).href; } },
       addEventListener: (evt, fn) => { ecouteurs[evt] = fn; }, removeEventListener: () => {} },
   };
   const bloc = src.slice(src.indexOf('  const laboActif ='), src.indexOf('  // Split grille/tableau'));
-  const resultat = new Function(...Object.keys(contexte), `${bloc}; return { filteredProducts, modeLabo, commandesMarque };`)(...Object.values(contexte));
+  const resultat = new Function(...Object.keys(contexte), `${bloc}; return { filteredProducts, modeLabo, commandesMarque, nombreBestSellers, bestSellerActif };`)(...Object.values(contexte));
   effets.forEach(fn => fn());
   return { ...resultat, location, changements, ecouteurs };
 }
@@ -118,5 +118,42 @@ test('intégration : filtres avant regroupement et retour historique', () => {
   historique.location.search = '?menu=promo_autre&tri=menu&labo=Beauty';
   historique.ecouteurs.popstate();
   assert.deepEqual(historique.changements.at(-1).promo_autre, { tri: false, labo: 'Beauty' });
+});
+// 02/12/2026 — Demande de Zineb : variantes de note et filtre dans le bloc réel d’App.
+for (const [note, attendu] of [['Best-seller', true], ['BEST SELLER', true], ['Bestseller', true], ['  Best-seller  ', true], ['Nouveauté · best seller', true], ['Précommande · colis de 6', false], ['Nouveauté', false], ['Produit sous quota', false], [undefined, false]]) {
+  test(`best-seller : ${note ?? 'note absente'}`, () => assert.equal(estBestSeller({ note }), attendu));
+}
+test('best-sellers : total du menu, filtrage avant marques et cumul des filtres', () => {
+  const ps = products.map((p, i) => ({ ...p, cip: String(i), pct: i === 2 ? 10 : 0, note: [0, 2, 4].includes(i) ? 'Best-seller' : '' }));
+  const resultat = selection({ ps, bestSeller: true });
+  assert.equal(resultat.nombreBestSellers, 3);
+  assert.deepEqual(resultat.filteredProducts, [ps[4], ps[0], ps[2]]);
+  assert.deepEqual(selection({ ps, bestSeller: false }).filteredProducts, [ps[1], ps[4], ps[0], ps[2], ps[3]]);
+  const cumul = selection({ ps, bestSeller: true, search: 'sérum', remise: true, favoris: true, choix: { labo: 'ECLAT' } });
+  assert.equal(cumul.nombreBestSellers, 3);
+  assert.deepEqual(cumul.filteredProducts, [ps[2]]);
+});
+test('best-sellers : choix actif sans effet dans un menu sans best-seller', () => {
+  const resultat = selection({ bestSeller: true });
+  assert.equal(resultat.nombreBestSellers, 0);
+  assert.equal(resultat.bestSellerActif, false);
+  assert.deepEqual(resultat.filteredProducts, selection().filteredProducts);
+  assert.equal(selection({ ps: [], bestSeller: true }).bestSellerActif, false);
+});
+const pastille = src.slice(src.indexOf('{nombreBestSellers > 0 && <button'), src.indexOf('</button>}', src.indexOf('{nombreBestSellers > 0 && <button')) + '</button>}'.length);
+const { code: codePastille } = await transformWithEsbuild(`function Pastille({ nombreBestSellers, bestSellerActif }) { return <>${pastille}</>; }`, 'pastille.jsx', { loader: 'jsx', jsx: 'transform' });
+const Pastille = new Function('React', 'Icone', 'filtreStyle', `${codePastille}; return Pastille;`)(React, ({ nom }) => React.createElement('svg', { 'data-icone': nom }), {});
+test('best-sellers : pastille conditionnelle rendue avec compteur et aria-pressed', () => {
+  // Le rendu du JSX réel vérifie aussi l’absence de pastille quand le menu n’en contient pas.
+  for (const [nombreBestSellers, bestSellerActif] of [[3, true], [3, false], [0, false]]) {
+    const html = renderToStaticMarkup(React.createElement(Pastille, { nombreBestSellers, bestSellerActif }));
+    if (!nombreBestSellers) assert.equal(html, '');
+    else {
+      assert.match(html, /Best-sellers uniquement/);
+      assert.match(html, /\(3\)/);
+      assert.ok(html.includes(`aria-pressed="${bestSellerActif}"`));
+      assert.match(html, /data-icone="flamme"/);
+    }
+  }
 });
 console.log(`${ok} OK, 0 échec(s)`);

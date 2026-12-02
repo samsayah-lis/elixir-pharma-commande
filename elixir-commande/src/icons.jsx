@@ -7,6 +7,8 @@
 const TRACES = {
   recherche: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></>,
   panier: <><path d="M3 4h2l2.2 11h10.6L20 7.5H6.2" /><circle cx="9" cy="19.5" r="1.4" /><circle cx="17" cy="19.5" r="1.4" /></>,
+  // 02/12/2026 — Zineb : best-sellers, distincts des favoris.
+  flamme: <path d="M12 3c1 5-5 6-5 11a5 5 0 0 0 10 0c0-2-1-4-3-6 0 3-2 4-2 4s2-5 0-9z" />,
   favori: <path d="M12 3.6l2.6 5.2 5.8.9-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.9z" />,
   imprimer: <><path d="M7 9V4h10v5" /><rect x="3.5" y="9" width="17" height="7.5" rx="2" /><path d="M7 14h10v6H7z" /></>,
   commandes: <><path d="M9 4.5H7a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="3" rx="1" /><path d="M9 11h6M9 15h4" /></>,

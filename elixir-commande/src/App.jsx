@@ -1,4 +1,4 @@
-import { cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
+import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
 import JaugePaliers from "./components/JaugePaliers.jsx";
@@ -491,6 +491,7 @@ function SitePharmacie() {
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [filterStock, setFilterStock] = useState("all"); // "all" | "instock" | "rupture"
   const [filterRemise, setFilterRemise] = useState(false);
+  const [filterBestSeller, setFilterBestSeller] = useState(false);
   // Centrale OTC : tri par laboratoire et laboratoire choisi (affichage seulement), repris de l'adresse &tri=labo&labo=…
   const [triLabo, setTriLabo] = useState(() => paramLabo("tri") === "labo");
   const [filtreLabo, setFiltreLabo] = useState(() => paramLabo("labo"));
@@ -1710,6 +1711,10 @@ function SitePharmacie() {
   const laboChoisi = commandesMarque ? labosMenu.find(l => l.cle === cleLabo(filtreMenu)) || null : null;
   const modeLabo = triMenu && commandesMarque;
 
+  // 02/12/2026 — Zineb : filtre best-sellers, sans effet dans les menus qui n’en ont pas.
+  const nombreBestSellers = useMemo(() => (cat?.products || []).filter(estBestSeller).length, [cat?.products]);
+  const bestSellerActif = filterBestSeller && nombreBestSellers > 0;
+
   const filteredProducts = useMemo(() => {
     let filtered = (cat?.products || []).filter(p =>
       search === "" || p.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -1719,6 +1724,7 @@ function SitePharmacie() {
     if (filterStock === "instock" && !cat?.sansStock) filtered = filtered.filter(p => !p.cip || !stockData[p.cip] || stockData[p.cip]?.dispo > 0);
     if (filterStock === "rupture" && !cat?.sansStock) filtered = filtered.filter(p => p.cip && stockData[p.cip]?.dispo === 0);
     if (filterRemise) filtered = filtered.filter(p => p.pct > 0 || p.remise_eur > 0);
+    if (bestSellerActif) filtered = filtered.filter(estBestSeller);
     if (laboChoisi) filtered = filtered.filter(p => cleDe.get(p) === laboChoisi.cle);
     // Le tri stable garde l'ordre du menu promo dans chaque marque et l'identité des objets.
     if (modeLabo) return trierLabos(filtered, labosMenu, cleDe, cat?.isPromo);
@@ -1735,7 +1741,7 @@ function SitePharmacie() {
       });
     }
     return filtered;
-  }, [cat?.products, cat?.isPromo, search, activeTab, showFavOnly, favorites, filterStock, filterRemise, stockData, laboChoisi, modeLabo, labosMenu, cleDe]);
+  }, [cat?.products, cat?.isPromo, search, activeTab, showFavOnly, favorites, filterStock, filterRemise, bestSellerActif, stockData, laboChoisi, modeLabo, labosMenu, cleDe]);
 
   // Laboratoire de l'adresse inconnu du menu une fois les produits chargés (lien périmé, faute de frappe) : oublié
   const laboCharge = cat?.isPromo ? configLoaded : !productsLoading;
@@ -3044,6 +3050,9 @@ function SitePharmacie() {
                 <button className="ex-filtre" aria-pressed={filterRemise} onClick={() => setFilterRemise(!filterRemise)} style={filtreStyle}>
                   <Icone nom="etiquette" taille={14} />Avec remise
                 </button>
+                {nombreBestSellers > 0 && <button className="ex-filtre" aria-pressed={bestSellerActif} onClick={() => setFilterBestSeller(!filterBestSeller)} style={filtreStyle}>
+                  <Icone nom="flamme" taille={14} />Best-sellers uniquement <span className="num">({nombreBestSellers})</span>
+                </button>}
               </div>
               {/* Centrale OTC : tri (sélecteur segmenté, aria-pressed) et filtre par laboratoire (liste native : clavier,
                   lecteurs d'écran, sélecteur du téléphone), au gabarit des filtres ; affichés dès qu'un laboratoire est connu */}
@@ -3622,11 +3631,12 @@ function SitePharmacie() {
                       filterStock === "instock" && !cat?.sansStock && "en stock",
                       filterStock === "rupture" && !cat?.sansStock && "ruptures",
                       filterRemise && "avec remise",
+                      bestSellerActif && "best-sellers",
                       laboChoisi && `${textesLabo.nom.toLowerCase()} « ${laboChoisi.nom} »`,
                     ].filter(Boolean);
                     return actifs.length ? `Filtres actifs : ${actifs.join(" · ")}` : null;
                   })()}
-                  actions={<ActionEtat icone="fermer" onClick={() => { setSearch(""); setShowFavOnly(false); setFilterStock("all"); setFilterRemise(false); choisirLabo(""); }}>Effacer les filtres</ActionEtat>} />
+                  actions={<ActionEtat icone="fermer" onClick={() => { setSearch(""); setShowFavOnly(false); setFilterStock("all"); setFilterRemise(false); setFilterBestSeller(false); choisirLabo(""); }}>Effacer les filtres</ActionEtat>} />
           )}
 
           {/* Bouton confirmation commande groupée U-Labs */}
