@@ -10,7 +10,7 @@
 //    quantité déjà au panier, campagne ;
 //  • incitation : « Dès N : prix HT l'unité (−X %) » à 0, « Plus que N pour … », « Prix palier appliqué : … » ; cartes : jamais
 //    « Plus que N » seul ;
-//  • curseur, pointillés, étapes montrées (mini 1, compacte 2, complète 3), accessibilité (annonce aux changements d'état
+//  • curseur, pointillés, étapes montrées (carte toutes, mini 1, compacte 2, complète 3), accessibilité (annonce aux changements d'état
 //    seulement, légende du tableau, palier nommé « Mettre la quantité à N : … »), détail ;
 //  • clic sur un palier → quantité que les vraies fonctions de quantité (setQty, arrondiSaisie, applyQty des cartes) laissent telle
 //    quelle ; Saisie : quantité qui manque quand une partie est déjà au panier ;
@@ -283,6 +283,29 @@ eq("paliers à rebours : à 20, plus de prochaine (32 est moins bon)", jaugePali
   vrai("étiquette : prix, remise « · −X % » (montrée sur ordinateur seulement, CSS)", /<span class="ex-jauge__remise">0,81 €<span class="ex-jauge__rp"> · −23,6 %<\/span><\/span>/.test(espaces(h)));
 }
 
+// 02/12/2026, Zineb : toutes les étapes des cartes et délais des menus présents.
+{
+  const promo = { base: 180, tiers: [3, 6, 12, 24].map((min_qty, i) => ({ min_qty, price: 165 - i * 10 })) };
+  for (const qte of [0, 5, 30]) {
+    const h = espaces(rendre({ ...promo, qte, variante: "carte" }));
+    eq(`carte à ${qte} : toutes les quantités`, [...h.matchAll(/class="ex-jauge__q">([0-9]+)/g)].map(m => +m[1]), [3, 6, 12, 24]);
+    for (const prix of [165, 155, 145, 135]) vrai(`carte à ${qte} : prix ${prix}`, h.includes(`class="ex-jauge__remise">${prix},00 €`));
+    eq(`carte à ${qte} : tous les clics`, clics({ ...promo, qte, variante: "carte" }), [3, 6, 12, 24]);
+    vrai("carte : ni détail ni titre", !/ex-jauge__detail|ex-jauge__titre|<table/.test(h));
+  }
+  eq("largeurs ordinateur : 1, 2, 3, 4 étapes", [1, 2, 3, 4].map(n => M.grillePaliers(n)),
+    [220, 220, 260, 320].map(n => `repeat(auto-fill, minmax(${n}px, 1fr))`));
+  eq("colonnes téléphone : 1, 2, 3, 4 étapes", [1, 2, 3, 4].map(n => M.grillePaliers(n, true)),
+    [2, 2, 1, 1].map(n => `repeat(${n}, minmax(0, 1fr))`));
+  const menus = [{ id: 1, name: "Skincare Corée", delaiLivraison: " 1 semaine " },
+    { id: 2, name: "Autre", delaiLivraison: "2 semaines" }, { id: 3, delaiLivraison: " " }, { id: 4 }];
+  const lignes = [1, 1, 2, 3, 4].map(id => ({ catKey: `promo_${id}`, qty: 1 }));
+  eq("délais : un par menu, vides omis", M.delaisLivraison(lignes, menus),
+    [{ nom: "Skincare Corée", delai: "1 semaine" }, { nom: "Autre", delai: "2 semaines" }]);
+  eq("délais : panier sans le menu", M.delaisLivraison([{ catKey: "otc", qty: 1 }, { catKey: "promo_1", qty: 0 }], menus), []);
+  vrai("cartes : variante dédiée branchée", app.includes('<JaugePaliers variante="carte"'));
+}
+
 // 6. Accessibilité et détail
 {
   const h = espaces(rendre({ ...DAFALGAN, qte: 8, nom: "DAFALGAN 1000MG", onChoisir: () => {} }));
@@ -390,6 +413,8 @@ eq("paliers à rebours : à 20, plus de prochaine (32 est moins bon)", jaugePali
       currentTarget: { getBoundingClientRect: () => ({ left: 100, width: 500 }), setPointerCapture() {} }, target: { closest: (sel) => sel === sur ? {} : null }, preventDefault() {} });
     return recus;
   };
+  eq("carte : glissé vers le quatrième repère, aimant à 84 %", glisser({ ...QUATRE, qte: 0, variante: "carte" },
+    [["pointerdown", 0], ["pointermove", 83], ["pointerup", 83]]), [120]);
   eq("glissé de 0 au palier (84 %) puis lâché : 20", glisser({ ...DAFALGAN, qte: 0 }, [["pointerdown", 0], ["pointermove", 40], ["pointermove", 84], ["pointerup", 84], ["lostpointercapture", 84]]), [20]);
   eq("appui sur la piste sans glisser : quantité sous le doigt (50 % → 12)", glisser({ ...DAFALGAN, qte: 0 }, [["pointerdown", 50], ["pointerup", 50]]), [12]);
   eq("curseur pris à côté de son centre, lâché sans bouger : rien", glisser({ ...DAFALGAN, qte: 8 }, [["pointerdown", 35, ".ex-jauge__curseur"], ["pointerup", 35]]), []);

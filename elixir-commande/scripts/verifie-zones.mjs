@@ -604,9 +604,11 @@ console.log("\nTableaux : en-têtes ↔ cellules (src/App.jsx)");
 // est un morceau à part (CopieCips-*.js) : 512 947 → 510 456 octets, marge 2 544. Budget inchangé. Correctifs de la revue du
 // 27/10/2026 (message en bas en CSS, « Copie impossible » avant le repli, suggestions de recommande, Mes commandes préchargée
 // et fenêtre d'attente fermable) : 510 456 → 512 101 octets, marge 899.
+// Tous les paliers sur les cartes + délai de livraison des menus promo (02/12/2026) : 512 075 → 513 358 octets ; budget porté
+// de 513 000 à 515 000 avec l'accord de Zineb (02/12/2026, « Oui, mets en ligne »).
 console.log("\nBudget du bundle (dist/assets, octets)");
 {
-  const BUDGET = 513_000;
+  const BUDGET = 515_000;
   const dossier = join(APP, "dist", "assets");
   if (!existsSync(dossier)) console.log("  · dist/ absent : lancer npm run build pour contrôler le budget");
   else {

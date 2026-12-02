@@ -85,6 +85,20 @@ export function vuesJauge(j, n) {
   return j.etapes.slice(s, s + n);
 }
 
+// 02/12/2026, Zineb : tous les paliers sur les cartes, largeur indépendante de la frappe.
+// Étiquette de 52 px (prix à 10 px), 64 px de marges, points répartis sur 84 % de piste.
+export function grillePaliers(n, mobile = false) {
+  const largeur = n <= 2 ? 220 : Math.max(260, Math.ceil((64 + n * 52 / 0.84) / 10) * 10);
+  return mobile ? `repeat(${n > 2 ? 1 : 2}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(${largeur}px, 1fr))`;
+}
+
+// 02/12/2026, Zineb : un délai par menu présent au panier, sans modifier ses calculs.
+export function delaisLivraison(lignes, menus) {
+  const presents = new Set(lignes.filter(l => l.qty > 0).map(l => l.catKey));
+  return menus.filter(m => presents.has(`promo_${m.id}`) && m.delaiLivraison?.trim())
+    .map(m => ({ nom: m.name, delai: m.delaiLivraison.trim() }));
+}
+
 // Position (en %) d'une quantité sur la piste : étapes (à leur quantité commandable) à intervalles réguliers, la dernière à
 // 84 % (place pour son étiquette), linéaire entre deux étapes, au-delà de la dernière jusqu'à 100 % (une fois et demie).
 export function positionJauge(etapes, q) {

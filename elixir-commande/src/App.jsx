@@ -1,6 +1,6 @@
 import { cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
-import { applyTiers, TierBadge, jaugePaliers } from "./tiers.jsx";
+import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
 import JaugePaliers from "./components/JaugePaliers.jsx";
 import { CrossSellBanner, ReorderSuggestion } from "./components/MLRecommendations";
 import OrderEntry from "./components/OrderEntry";
@@ -1774,6 +1774,11 @@ function SitePharmacie() {
 
   // Split grille/tableau
   const isGridSection = GRID_SECTIONS.includes(activeTab) || !!(cat?.withPhotos);
+  // 02/12/2026, Zineb : largeur stable pour le menu entier, sans dépendance aux quantités ou filtres.
+  const maxEtapesCartes = useMemo(() => isGridSection ? (cat?.products || []).reduce((n, p) =>
+    Math.max(n, jaugePaliers({ base: p.pn, tiers: p.price_tiers, qte: 0 })?.etapes.length || 0), 0) : 0,
+  [cat, isGridSection]);
+  const livraisonPromos = useMemo(() => delaisLivraison(cartItems, promoSections), [cartItems, promoSections]);
   const gridWithPhoto = isGridSection ? filteredProducts : [];
   const gridWithoutPhoto = isGridSection ? [] : filteredProducts;
 
@@ -3093,7 +3098,7 @@ function SitePharmacie() {
                 </div>
               )}
 {gridWithPhoto.length > 0 && (
-                <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fill, minmax(220px, 1fr))", gap: isMobile ? 10 : 14, marginBottom: 24, alignItems: "stretch" }}>
+                <div style={{ display: "grid", gridTemplateColumns: grillePaliers(maxEtapesCartes, isMobile), gap: isMobile ? 10 : 14, marginBottom: 24, alignItems: "stretch" }}>
                   {gridWithPhoto.map((p, mapIdx) => {
                     const realIdx = cat.products.indexOf(p);
                     const key = `${activeTab}-${realIdx}`;
@@ -3277,7 +3282,7 @@ function SitePharmacie() {
                               {/* jauge des paliers (mini : incitation et piste) au-dessus de la quantité ; hors campagne (le panier
                                   n'y applique pas les paliers) et hors rupture ; un palier touché passe par applyQty (colis, minimum) */}
                               {!getCampaign(activeTab) && !isRupture && p.pn != null && (
-                                <JaugePaliers variante="mini" style={{ alignSelf: "stretch" }} base={p.pn} pv={p.pv} tiers={tiersQuota(ctxQuota, p.cip, p.price_tiers, qty, m > 1 ? m : step)} qte={qty}
+                                <JaugePaliers variante="carte" style={{ alignSelf: "stretch" }} base={p.pn} pv={p.pv} tiers={tiersQuota(ctxQuota, p.cip, p.price_tiers, qty, m > 1 ? m : step)} qte={qty}
                                   pas={m > 1 ? m : step} min={stepMin} nom={p.name} onChoisir={applyQty} />
                               )}
                               {/* « − » sable, « + » pétrole, champ à filet --line-field puis 2 px sarcelle dès qu'il y a une quantité ;
@@ -3988,7 +3993,9 @@ function SitePharmacie() {
                   </div>
                   <div style={{ ...encart("ok"), marginTop: 0, marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
                     <Icone nom="camion" taille={18} />
-                    <span>Livraison estimée : <strong>{nextBusinessDay()}</strong></span>
+                    <span>Livraison estimée : <strong>{nextBusinessDay()}</strong>
+                      {livraisonPromos.map(({ nom, delai }, i) => <span key={i} style={{ display: "block", marginTop: 4 }}>{nom} : livraison sous {delai}</span>)}
+                    </span>
                   </div>
 
                   {/* Récapitulatif de la pharmacie */}

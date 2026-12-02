@@ -293,7 +293,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   const ordersRef = useRef(orders); ordersRef.current = orders;   // état à jour pendant les envois en série
   const inFlight = useRef(new Set());                // commandes en cours d'envoi (pas de double envoi)
   const [syncingAll, setSyncingAll] = useState(false);
-  const [promoForm, setPromoForm] = useState({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", withPhotos:false });
+  const [promoForm, setPromoForm] = useState({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", delaiLivraison:"", withPhotos:false });
   const [editingPromoId, setEditingPromoId] = useState(null);
   const [addingProductToPromo, setAddingProductToPromo] = useState(null); // promoId
   const PRODUIT_VIDE = { name:"", cip:"", pv:"", pct:"", pn:"", note:"", image_url:"", maxPharmacie:"", maxTotal:"" };
@@ -595,9 +595,12 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   const createPromo = () => {
     if (!promoForm.name.trim()) return alert("Nom requis");
     const newPromo = { id: Date.now(), ...promoForm, active: false, products: [] };
-    savePromos([...promos, newPromo]);
-    setPromoForm({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", withPhotos:false });
-    flash("✅ Section promo créée !");
+    // 02/12/2026, Zineb : même formulaire pour créer ou modifier le délai facultatif.
+    const champs = { ...promoForm, delaiLivraison: promoForm.delaiLivraison.trim() };
+    savePromos(editingPromoId == null ? [...promos, { ...newPromo, ...champs }] : promos.map(p => p.id === editingPromoId ? { ...p, ...champs } : p));
+    setEditingPromoId(null);
+    setPromoForm({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", delaiLivraison:"", withPhotos:false });
+    flash(editingPromoId == null ? "✅ Section promo créée !" : "✅ Section promo modifiée !");
   };
   const togglePromoActive = (id) => savePromos(promos.map(p => p.id===id ? {...p, active:!p.active} : p));
   const deletePromo = (id) => { if(!window.confirm("Supprimer cette section promo ?")) return; savePromos(promos.filter(p => p.id!==id)); };
@@ -632,10 +635,12 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
     setAddingProductToPromo(promoId);
   };
   const editerPromo = (ps) => {
-    const name = window.prompt("Nom du menu", ps.name); if (name === null) return;
-    const description = window.prompt("Sous-titre (facultatif)", ps.description || ""); if (description === null) return;
-    if (!name.trim()) return alert("Nom requis");
-    savePromos(promos.map(p => p.id===ps.id ? {...p, name: name.trim(), description: description.trim()} : p));
+    setEditingPromoId(ps.id);
+    setPromoForm({ name: ps.name, description: ps.description || "", icon: ps.icon || "🏷️",
+      color: ps.color || "#7c3aed", accentColor: ps.accentColor || "#a855f7", endDate: ps.endDate || "",
+      delaiLivraison: ps.delaiLivraison || "", withPhotos: !!ps.withPhotos });
+    // le formulaire est en tête de l'onglet : y amener l'admin (✏️ cliqué plus bas dans la liste)
+    setTimeout(() => document.getElementById("form-promo")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   };
   const removeProductFromPromo = (promoId, prodId) => savePromos(promos.map(p => p.id===promoId ? {...p, products:(p.products||[]).filter(pr=>pr.id!==prodId)} : p));
   const updatePromoField = (id, field, val) => savePromos(promos.map(p => p.id===id ? {...p, [field]:val} : p));
@@ -1260,8 +1265,8 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
         {tab==="promos"&&(
           <>
             {/* Create new promo form */}
-            <div style={{background:T.paper,borderRadius:14,padding:"16px",marginBottom:20,border:"1px solid var(--line)"}}>
-              <div style={{fontWeight:700,fontSize:13,color:T.petrol,marginBottom:14}}>Créer une section promotionnelle</div>
+            <div id="form-promo" style={{background:T.paper,borderRadius:14,padding:"16px",marginBottom:20,border:"1px solid var(--line)"}}>
+              <div style={{fontWeight:700,fontSize:13,color:T.petrol,marginBottom:14}}>{editingPromoId == null ? "Créer une section promotionnelle" : "Modifier la section promotionnelle"}</div>
               <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
                 <div style={{gridColumn:"1/-1"}}>
                   <label style={{...LS,fontSize:11}}>Nom de la section *</label>
@@ -1278,6 +1283,10 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                 <div>
                   <label style={{...LS,fontSize:11}}>Date de fin (optionnel)</label>
                   <input type="date" value={promoForm.endDate} onChange={e=>setPromoForm(f=>({...f,endDate:e.target.value}))} style={{...IS,fontSize:12,padding:"7px 10px"}}/>
+                </div>
+                <div>
+                  <label htmlFor="promo-delai" style={{...LS,fontSize:11}}>Délai de livraison</label>
+                  <input id="promo-delai" value={promoForm.delaiLivraison} onChange={e=>setPromoForm(f=>({...f,delaiLivraison:e.target.value}))} placeholder="1 semaine" style={{...IS,fontSize:12,padding:"7px 10px"}}/>
                 </div>
                 <div>
                   <label style={{...LS,fontSize:11}}>Couleur principale</label>
@@ -1307,7 +1316,8 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                   Les produits avec image_url seront affichés en mode visuel, les autres en tableau.
                 </div>
               </div>
-              <button onClick={createPromo} style={{...PB,padding:"9px",fontSize:13}}>✨ Créer cette section</button>
+              <button onClick={createPromo} style={{...PB,padding:"9px",fontSize:13}}>{editingPromoId == null ? "✨ Créer cette section" : "Enregistrer les modifications"}</button>
+              {editingPromoId != null && <button style={{background:T.surface2,border:"none",borderRadius:8,padding:"9px 14px",marginLeft:8,cursor:"pointer",fontSize:13,fontWeight:700,color:T.inkSoft}} onClick={() => { setEditingPromoId(null); setPromoForm({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", delaiLivraison:"", withPhotos:false }); }}>Annuler</button>}
             </div>
 
             {/* Existing promos */}
@@ -1327,6 +1337,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                         }
                       </div>
                       {ps.description&&<div style={{fontSize:11,color:T.inkMute}}>{ps.description}</div>}
+                      {ps.delaiLivraison?.trim() && <div style={{fontSize:11,color:T.inkMute}}>Livraison sous {ps.delaiLivraison.trim()}</div>}
                       {ps.endDate&&<div style={{fontSize:11,color:T.warn,fontWeight:600}}>⏰ Jusqu'au {new Date(ps.endDate).toLocaleDateString("fr-FR")}</div>}
                       <div style={{fontSize:11,color:T.inkMute}}>{(ps.products||[]).length} produit(s)</div>
                     </div>
@@ -1340,7 +1351,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                       style={{background:ps.withPhotos?"#ede9fe":T.surface2,border:"none",borderRadius:8,padding:"5px 10px",cursor:"pointer",fontSize:11,fontWeight:700,color:ps.withPhotos?"#5b21b6":T.inkMute}}>📷 {ps.withPhotos?"Photos":"Tableau"}</button>
                     <button onClick={()=>updatePromoField(ps.id,"sansStock",!ps.sansStock)} title="Précommande : ne rien afficher sur le stock (ni filtres « En stock / Ruptures », ni badge rupture)"
                       style={{background:ps.sansStock?T.warnBg:T.surface2,border:"none",borderRadius:8,padding:"5px 10px",cursor:"pointer",fontSize:11,fontWeight:700,color:ps.sansStock?T.warn:T.inkMute}}>📦 {ps.sansStock?"Sans stock":"Stock affiché"}</button>
-                    <button onClick={()=>editerPromo(ps)} title="Modifier le nom et le sous-titre" style={{background:T.surface2,border:"none",borderRadius:8,padding:"5px 9px",cursor:"pointer",fontSize:11,fontWeight:700,color:T.inkSoft}}>✏️</button>
+                    <button onClick={()=>editerPromo(ps)} title="Modifier le menu et son délai de livraison" style={{background:T.surface2,border:"none",borderRadius:8,padding:"5px 9px",cursor:"pointer",fontSize:11,fontWeight:700,color:T.inkSoft}}>✏️</button>
                     <button onClick={()=>{ setEditingPromoProduct(null); setPromoProductForm(PRODUIT_VIDE); setAddingProductToPromo(addingProductToPromo===ps.id?null:ps.id); }} style={{background:T.mint,border:"none",borderRadius:8,padding:"5px 10px",cursor:"pointer",fontSize:11,fontWeight:700,color:T.teal}}>+ Produit</button>
                     <button onClick={()=>deletePromo(ps.id)} style={{background:T.dangerBg,border:"none",borderRadius:8,padding:"5px 9px",cursor:"pointer",fontSize:13,color:T.danger}}>🗑</button>
                   </div>

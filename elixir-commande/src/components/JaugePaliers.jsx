@@ -7,7 +7,7 @@ import { fmtEur, fmtPct } from "../theme.js";
 import { Icone } from "../icons.jsx";
 
 // variante : "complete" (Saisie ; tableaux des menus avec une quantité et un palier à viser : titre, 3 étapes au plus, « Voir le
-// détail »), "compacte" (panier, liste mobile : 2 étapes, « Détail »), "mini" (cartes : 1 étape, texte court), "ligne" (tableaux
+// détail »), "compacte" (panier, liste mobile : 2 étapes, « Détail »), "mini" (1 étape, texte court), "carte" (toutes les étapes), "ligne" (tableaux
 // et liste mobile à 0 ou au meilleur prix : une ligne de texte et « Passer à N »).
 // onChoisir(quantité) : clic sur un palier, curseur lâché ou déplacé au clavier (quantité totale de la ligne). deja : quantité déjà
 // au panier (Saisie), dite dans l'en-tête, et plancher du curseur.
@@ -21,7 +21,7 @@ export default function JaugePaliers({ base, pv, tiers, qte, pas, min, max, onCh
   const id = React.useId();
   const j = jaugePaliers({ base, pv, tiers, qte: glisse ? glisse.q : qte, pas, min, max });
   if (!j) return null;
-  const p = j.prochaine, mini = variante === "mini", nomme = { role: "group", "aria-label": `Prix par quantité${nom ? ` : ${nom}` : ""}` };
+  const p = j.prochaine, carte = variante === "carte", mini = variante === "mini" || carte, nomme = { role: "group", "aria-label": `Prix par quantité${nom ? ` : ${nom}` : ""}` };
   const unite = (e) => `${fmtEur(e.prix)} HT l'unité, ${fmtPct(e.pct)}`;
   // prix unitaire en pastille or et remise à côté : jamais le % seul (revue : il grossissait un gain de quelques centimes)
   const prix = (e) => <><b className="ex-jauge__prix">{fmtEur(e.prix)}{mini ? "" : " HT"}</b>{!mini && <> <span className="ex-jauge__u">l'unité </span>({fmtPct(e.pct)})</>}</>;
@@ -41,7 +41,8 @@ export default function JaugePaliers({ base, pv, tiers, qte, pas, min, max, onCh
     </div>
   );
   const figees = (seuils) => j.etapes.filter(e => seuils.includes(e.seuil));
-  const vues = (glisse && figees(glisse.seuils).length && figees(glisse.seuils)) || vuesJauge(j, mini ? 1 : variante === "compacte" ? 2 : 3);
+  // 02/12/2026, Zineb : tous les repères restent visibles, même pendant le glisser.
+  const vues = carte ? j.etapes : (glisse && figees(glisse.seuils).length && figees(glisse.seuils)) || vuesJauge(j, mini ? 1 : variante === "compacte" ? 2 : 3);
   const x = positionJauge(vues, j.q), xp = p && vues.includes(p) ? positionJauge(vues, p.qte) : null, e0 = j.etapes[0];
   // curseur réglable dès qu'une quantité peut être posée : glissé (souris, doigt ; un appui sur la piste l'y amène, un palier garde
   // son clic) ou au clavier (role="slider", toucheJauge) ; plancher : quantité déjà au panier (Saisie)
@@ -98,7 +99,7 @@ export default function JaugePaliers({ base, pv, tiers, qte, pas, min, max, onCh
         {deja > 0 && <span className="ex-jauge__deja">dont {deja} déjà au panier</span>}
       </div>
       <div className="ex-jauge__corps">
-        <div className="ex-jauge__zone" data-reglable={reglable ? "" : undefined} data-glisse={glisse ? "" : undefined}
+        <div className="ex-jauge__zone" style={carte ? { minWidth: Math.ceil(j.etapes.length * 52 / 0.84) } : undefined} data-reglable={reglable ? "" : undefined} data-glisse={glisse ? "" : undefined}
           {...(reglable && { onPointerDown: poser, onPointerMove: suivre, onPointerUp: lacher, onPointerCancel: lacher, onLostPointerCapture: lacher })}>
           <div className="ex-jauge__piste" aria-hidden="true">
             <div className="ex-jauge__plein" style={{ width: `${x}%` }} />
