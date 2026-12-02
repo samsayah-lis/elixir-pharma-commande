@@ -9,7 +9,7 @@ const ytThumb = (id) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
 // draggable : anti-copie (lot A, docs/refonte-charte.md § 19), la photo ne se glisse pas hors de la page
 const imgProps = { referrerPolicy: "no-referrer", loading: "lazy", decoding: "async", draggable: false };
 
-export function Lightbox({ photos, index, onClose, onIndex }) {
+export function Lightbox({ photos, index, onClose, onIndex, legendes, grand }) {
   const n = photos.length;
   const [bad, setBad] = useState({});   // url → image indisponible
   const boxRef = useRef(null), closeRef = useRef(null), tx = useRef(null);
@@ -48,12 +48,14 @@ export function Lightbox({ photos, index, onClose, onIndex }) {
     border: "1px solid rgba(251,248,242,0.35)", boxShadow: "0 2px 8px rgba(10,29,34,0.35)", borderRadius: R.pill, width: 44, height: 44, padding: 0, cursor: "pointer" };
   return (
     <div ref={boxRef} role="dialog" aria-modal="true" aria-label="Photo agrandie" onClick={onClose} className="ex-on-dark"
-      style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(10,29,34,0.9)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(10,29,34,0.9)", display: "flex", alignItems: "center", justifyContent: "center", ...(legendes ? { flexDirection: "column", gap: 12 } : {}) }}>
+      {/* 02/12/2026 — Zineb : grande photo et légende facultatives pour le comptoir. */}
       <img key={url} src={url} alt="" referrerPolicy="no-referrer" draggable={false} onClick={(e) => e.stopPropagation()}
         onError={() => setBad(b => ({ ...b, [url]: true }))}
         onTouchStart={(e) => { tx.current = e.touches[0].clientX; }}
         onTouchEnd={(e) => { if (n > 1 && tx.current != null) { const dx = e.changedTouches[0].clientX - tx.current; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); } tx.current = null; }}
-        style={{ maxWidth: "92vw", maxHeight: "86vh", objectFit: "contain", background: T.surface, borderRadius: R.s }} />
+        style={{ width: grand ? "min(92vw, 78vh, 640px)" : undefined, maxWidth: "92vw", maxHeight: legendes ? "72vh" : "86vh", objectFit: "contain", background: T.surface, borderRadius: R.s }} />
+      {legendes && <div onClick={e => e.stopPropagation()} style={{ maxWidth: "80vw", maxHeight: "12vh", overflow: "auto", textAlign: "center", color: T.paper }}>{legendes[index]}</div>}
       <button ref={closeRef} className="ex-btn-visionneuse" onClick={onClose} aria-label="Fermer" style={{ ...nav, top: 14, right: 14, transform: "none" }}><Icone nom="fermer" taille={20} /></button>
       {n > 1 && <>
         <button className="ex-btn-visionneuse" onClick={(e) => { e.stopPropagation(); go(-1); }} aria-label="Photo précédente" style={{ ...nav, left: 10 }}><Icone nom="precedent" taille={22} /></button>

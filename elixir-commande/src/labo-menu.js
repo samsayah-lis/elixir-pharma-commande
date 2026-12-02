@@ -34,3 +34,6 @@ export function trierLabos(products, labos, cles, isPromo) {
   const rang = p => rangs.get(cles.get(p)) ?? labos.length;
   return [...products].sort((a, b) => rang(a) - rang(b) || (isPromo ? 0 : a.name.localeCompare(b.name, "fr")));
 }
+
+// 02/12/2026 — Zineb : détection légère, présentation chargée à la demande.
+export const avecVueClient = cat => !!cat?.isPromo && (cat.products || []).some(p => /\bPVC\s*:?\s*\d[\d,.\s–-]*€/i.test(p.detail || ""));

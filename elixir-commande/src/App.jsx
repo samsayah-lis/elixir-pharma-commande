@@ -35,6 +35,10 @@ import { CarteNotifications, PanneauNotifications, EntreeMenuNotifications, dema
 // Adresse de l'admin (/admin, appli « Elixir Admin » de l'iPhone) : quitter l'admin, revenir à l'admin (src/adresse-admin.js)
 import { CHEMIN_ADMIN, adresseHorsAdmin, quitterAdresseAdmin, APPLI_ADMIN } from "./adresse-admin.js";
 // CRM : écrans, styles et session chargés uniquement à l’ouverture.
+// 02/12/2026 — Zineb : vue au comptoir, sans données professionnelles.
+import { avecVueClient } from "./labo-menu.js";
+// Échec du chargement (mise à jour du site entre deux) : simple bouton dans l'en-tête, qui referme.
+const VueClient = React.lazy(() => import("./components/VueClient.jsx").catch(() => ({ default: ({ onClose }) => <button onClick={onClose}>Vue client indisponible — Fermer</button> })));
 const CrmApp = React.lazy(() => import("./crm/CrmApp.jsx"));
 // Admin (#admin) chargé à la demande, avec ses outils et la bibliothèque xlsx qu'il est seul à utiliser : hors du bundle
 // des pharmacies (budget du bundle, docs/refonte-charte.md § 7 ; docs/labo-otc.md). Échec du chargement (connexion,
@@ -480,6 +484,9 @@ function SitePharmacie() {
     const cur = prev[cip] || {};
     return { ...prev, [cip]: { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) } };
   });
+  const [vueClient, setVueClient] = useState(false);
+  // changement de menu (retour arrière du navigateur…) : la vue client se referme
+  useEffect(() => setVueClient(false), [activeTab]);
   const [cartOpen, setCartOpen] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -2905,7 +2912,11 @@ function SitePharmacie() {
             couleur={catEffective.accent}
             titre={catEffective.label}
             sousTitre={catEffective.subtitle}
-            actions={hasAdminToken && <LienMenu menu={activeTab} />}
+            actions={<>
+              {avecVueClient(cat) && <button className="ex-btn-ligne" style={{ ...btnSecondaire, whiteSpace: "normal", height: "auto", width: "auto", padding: "8px 16px", marginTop: 10 }} onClick={() => setVueClient(true)}><Icone nom="image" />Vue client, avec prix de vente conseillé</button>}
+              {hasAdminToken && <LienMenu menu={activeTab} />}
+              {vueClient && <React.Suspense fallback={null}><VueClient cat={catEffective} onClose={() => setVueClient(false)} /></React.Suspense>}
+            </>}
             aside={activeTab === "ulabs"
               ? <CompteurVue valeur={new Set(groupOrders.map(r => r.pharmacy_cip)).size} libelle="Pharmacies participantes" />
               : <CompteurVue valeur={(cat.products||[]).length} libelle={(cat.products||[]).length > 1 || productsLoading ? "références" : "référence"}
