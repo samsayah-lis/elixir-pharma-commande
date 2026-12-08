@@ -1,11 +1,11 @@
 // ── API des pharmacies : prix de la liste de chaque pharmacie, calculés par Odoo lui-même ──
 // Décision de Zineb (24/10/2026, « 5. a) ») : l'API donne les prix de la liste de prix Odoo DE LA FICHE, calculés comme Odoo
 // les facture, c'est-à-dire le MINIMUM des règles applicables (produit, modèle, catégories, barème global : vérifié le
-// 15/10/2026 sur les ventes réelles, voir odoo-price-sync.js). Plutôt que de recopier ce calcul pour chaque liste (le barème
-// global de la liste n° 5 est figé dans odoo-price-sync.js, ses plages ne sont pas lisibles en RPC), on demande le prix à
-// Odoo par son rapport de liste de prix (report.product.report_pricelist.get_html), comme le contrôle des écarts de la
-// péremption (_peremption.js, lireRapport et prixFactures) : par lots de 60 produits, quantité 1 puis chaque quantité de
-// palier de la liste. Résultat : api_prix (une ligne par liste et par CIP), « prix HT de votre liste, hors offres du site ».
+// 15/10/2026 sur les ventes réelles, voir odoo-price-sync.js). Plutôt que de recopier ce calcul pour chaque liste (le site
+// ne le fait que pour la liste n° 5, par _prix-odoo.js), on demande le prix à Odoo par son rapport de liste de prix
+// (report.product.report_pricelist.get_html), comme le contrôle des écarts de la péremption (_peremption.js, lireRapport et
+// prixFactures) : par lots de 60 produits, quantité 1 puis chaque quantité de palier de la liste. Résultat : api_prix (une
+// ligne par liste et par CIP), « prix HT de votre liste, hors offres du site ».
 // Les offres du site seul (menus promo, précommandes, péremption −50 % de la page, commandes groupées, U-Labs, justificatifs)
 // ne sont pas dans la V1. Une règle Odoo datée (ex. remise péremption facturée par Odoo) est prise telle qu'Odoo la facture
 // au moment du calcul (de nuit) : d'où la mention « indicatif » et la date de calcul rendue avec chaque prix.

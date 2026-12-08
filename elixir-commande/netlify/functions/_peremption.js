@@ -22,7 +22,8 @@
 // (scripts/test-peremption-odoo.mjs : faux Odoo et faux Supabase, aucun appel réel).
 import { randomUUID, createHash } from "node:crypto";
 import { odoo as odooReel, COMPANY_ID } from "./_odoo-rpc.js";
-import { indexRegles, prixUnitaire } from "./odoo-price-sync.js";
+import { CHAMPS_REGLE_PRIX, regleCompacte, etatBareme, indexRegles, prixCatalogue } from "./_prix-odoo.js";
+export { regleCompacte, prixRegle } from "./_prix-odoo.js";
 import { contexteMenus } from "./_accueil-selection.js";
 import { FAUTEUILS, CLE_OUTILS } from "./_accueil-outils.js";
 import { CONFIG_DEFAUT as LJ_DEFAUT } from "./_lab-justif.js";
@@ -183,10 +184,8 @@ export function classerStock(quants, lotsParId, exclus, fen) {
 // 15/01/2027 08:00 UTC, « 19… »), LGO (autre référence PharmaML), autre
 export const canalVente = (ref) => (/^1[7-9]\d{11}(P\d+)?$/.test(String(ref || "")) ? "site" : ref ? "lgo" : "autre");
 
-// Demi-centime : prix de base × (1 − pct) tombe exactement sur x,xx5 €. Odoo arrondit au demi supérieur (float_round :
-// 6,35 × 0,7 = 4,445 → 4,45 €) ; la synchro « Prix remisés » du site (applyRule d'odoo-price-sync.js, Math.round en
-// virgule flottante) donne 4,44 € : le site afficherait un centime de MOINS que la facture. Une telle remise est refusée
-// (choisir le pourcentage voisin) ; calcul exact en centimes.
+// Demi-centime : le site arrondit désormais comme Odoo. Le refus reste gardé par prudence
+// (choisir le pourcentage voisin) ; détection exacte en centimes.
 export function demiCentime(lp, pct) {
   const x = Math.round(Number(lp) * 100) * (100 - Number(pct));   // centièmes de centime
   return Math.abs((((x / 100) % 1) + 1) % 1 - 0.5) < 1e-6;
@@ -256,7 +255,7 @@ export function eligibilite(f0, reglages, t, o = {}) {
         prix = { habituel, vise: cible.prix_vise, base: num(f.list_price) };
         if (demiCentime(f.list_price, cible.percent_price)) {
           const exact = (Math.round(num(f.list_price) * 100) * (100 - cible.percent_price) / 10000).toFixed(3).replace(".", ",");
-          non("arrondi", `Remise de ${remise} % : ${exact} € tombe sur un demi-centime (Odoo arrondit au centime supérieur, la synchro « Prix remisés » du site au centime inférieur) : choisir ${remise - 1} % ou ${remise + 1} %`);
+          non("arrondi", `Remise de ${remise} % : ${exact} € tombe sur un demi-centime (refus gardé par prudence) : choisir ${remise - 1} % ou ${remise + 1} %`);
         }
         if (cible.prix_vise > round2(habituel * (1 - R.seuil_annonce_pct / 100)) + 0.0001) {
           const eco = Math.round((1 - cible.prix_vise / habituel) * 1000) / 10;
@@ -341,38 +340,9 @@ export function issueCible(lu, r) {
   return pctAvant && finAvant ? { cible: null } : null;   // l'écriture n'a pas eu lieu ; sinon (mélange) : on attend
 }
 
-// Règle Odoo → format compact d'odoo-price-sync (step=load)
-export const regleCompacte = (it) => ({ id: it.id, ao: it.applied_on || "", cp: it.compute_price || "", fp: num(it.fixed_price) || 0, pp: num(it.percent_price) || 0,
-  pd: num(it.price_discount) || 0, ps: num(it.price_surcharge) || 0, mq: num(it.min_quantity) || 0, pid: many2one(it.product_id) || 0,
-  tid: many2one(it.product_tmpl_id) || 0, cid: many2one(it.categ_id) || 0,
-  ds: /^\d{4}-\d{2}-\d{2}/.test(String(it.date_start || "")) ? String(it.date_start).slice(0, 10) : "",
-  de: /^\d{4}-\d{2}-\d{2}/.test(String(it.date_end || "")) ? String(it.date_end).slice(0, 10) : "" });
-// copie d'applyRule (odoo-price-sync.js, non exportée) pour les paliers ; scripts/test-peremption-odoo.mjs la compare à prixUnitaire
-export function prixRegle(r, lp) {
-  if (r.cp === "fixed") return r.fp > 0 ? round2(r.fp) : null;
-  if (r.cp === "percentage") return round2(lp * (1 - (r.pp || 0) / 100));
-  if (r.cp === "formula") return round2(lp * (1 - (r.pd || 0) / 100) + (r.ps || 0));
-  return null;
-}
-// Prix du site d'un produit (même calcul qu'odoo-price-sync step=apply) → { discounted_price, discount_pct, price_tiers }
+// Prix du site : calcul partagé avec la synchronisation complète.
 export function prixSite(p, regles, parentMap, jour) {
-  const lp = num(p.list_price) || 0;
-  if (lp <= 0) return null;
-  const ix = indexRegles(regles, jour);
-  const price = prixUnitaire(p, ix, parentMap);
-  const unit = price != null && price > 0 && price < lp ? price : lp;
-  const tiers = [];
-  for (const r of [...(ix.tiersByPid[p.odoo_pid] || []), ...(ix.tiersByTid[p.odoo_tmpl_id] || [])]) {
-    const tp = prixRegle(r, lp);
-    if (tp == null || tp <= 0 || tp >= unit) continue;
-    const prev = tiers.find(x => x.min_qty === r.mq);
-    if (prev) { if (tp < prev.price) prev.price = tp; } else tiers.push({ min_qty: r.mq, price: tp });
-  }
-  tiers.sort((a, b) => a.min_qty - b.min_qty);
-  tiers.forEach(x => { x.pct = Math.round((1 - x.price / lp) * 1000) / 10; });
-  const price_tiers = tiers.length ? tiers : null;
-  if (price == null || price <= 0 || price >= lp) return { discounted_price: null, discount_pct: 0, price_tiers };
-  return { discounted_price: price, discount_pct: Math.round((1 - price / lp) * 1000) / 10, price_tiers };
+  return prixCatalogue(p, indexRegles(regles, jour), parentMap);
 }
 export const prixAffiche = (c) => { const dp = num(c?.discounted_price); return dp > 0 && num(c?.discount_pct) > 0 ? dp : num(c?.list_price); };
 
@@ -770,12 +740,14 @@ export function creerPeremption(deps = {}) {
         const ids = String(cat0?.parent_path || `${cid}/`).split("/").map(Number).filter(Boolean);
         ids.forEach((id, i) => { parentMap[id] = i ? ids[i - 1] : 0; chaine.push(id); });
       }
-      const dom = [["pricelist_id", "=", LISTE_SITE], "|", "|", ["product_id", "=", pid || -1], ["product_tmpl_id", "=", tid || -1], ["categ_id", "in", chaine.length ? chaine : [-1]]];
-      const items = await lireTout("product.pricelist.item", dom, ["id", "applied_on", "compute_price", "fixed_price", "percent_price", "price_discount",
-        "price_surcharge", "min_quantity", "product_id", "product_tmpl_id", "categ_id", "date_start", "date_end"]);
-      // règles produit sans variante ciblée (1_product) et règles de variante : comme odoo-price-sync (pid d'abord)
-      const regles = items.filter(it => !sans.has(it.id)).map(it => { const r = regleCompacte(it); if (it.applied_on === "1_product") r.pid = 0; return r; });
-      out[c.cip] = { cat: c, prix: prixSite({ ...c, odoo_pid: pid, odoo_tmpl_id: tid, categ_id: cid }, regles, parentMap, jourUTC(maintenant())) };
+      const dom = [["pricelist_id", "=", LISTE_SITE], "|", "|", "|", ["applied_on", "=", "3_global"], ["product_id", "=", pid || -1], ["product_tmpl_id", "=", tid || -1], ["categ_id", "in", chaine.length ? chaine : [-1]]];
+      const items = await lireTout("product.pricelist.item", dom, CHAMPS_REGLE_PRIX);
+      const regles = items.filter(it => !sans.has(it.id)).map(regleCompacte);
+      const jour = jourUTC(maintenant());
+      const etat = etatBareme(regles, jour);
+      const prix = etat.ok ? prixSite({ ...c, odoo_pid: pid, odoo_tmpl_id: tid, categ_id: cid }, regles, parentMap, jour) : null;
+      const erreur = !etat.ok ? `Barème général de la liste n° ${LISTE_SITE} illisible dans Odoo : prix du site inchangé ; ${etat.motif}` : prix?.non_calculable ? prix.motif : null;
+      out[c.cip] = { cat: c, prix: erreur ? null : prix, ...(erreur ? { erreur } : {}) };
     }
     return out;
   }
@@ -783,7 +755,13 @@ export function creerPeremption(deps = {}) {
   async function majPrixSite(cips, { sansRegles = [], acteur, mode, passageId, ecrire = true } = {}) {
     const calc = await prixSiteCalcule(cips, { sansRegles });
     const res = {};
-    for (const [cip, { cat, prix }] of Object.entries(calc)) {
+    for (const [cip, { cat, prix, erreur }] of Object.entries(calc)) {
+      if (erreur) {
+        res[cip] = { ok: false, erreur };
+        console.error("[peremption]", cip, erreur);
+        if (ecrire) await journalSur({ passage_id: passageId, acteur, mode, action: "prix_site", cip, resultat: "echec", message: erreur });
+        continue;
+      }
       if (!prix) { res[cip] = { ok: false, erreur: "prix de base nul" }; continue; }
       const avant = { discounted_price: num(cat.discounted_price), discount_pct: num(cat.discount_pct), price_tiers: cat.price_tiers ?? null };
       if (!ecrire) { res[cip] = { ok: true, simule: true, avant, apres: prix }; continue; }

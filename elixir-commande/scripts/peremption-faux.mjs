@@ -3,7 +3,7 @@
 //
 // Faux Odoo : produits, quants, lots, emplacements, règles de prix (product.pricelist.item), ventes, rapport des listes
 // (report.product.report_pricelist.get_html, même HTML que l'Odoo d'Elixir relevé le 20/10/2026). Le prix facturé d'une
-// liste est le MINIMUM du prix de la liste sans les règles ajoutées (barème global d'odoo-price-sync pour la liste 5,
+// liste est le MINIMUM du prix de la liste sans les règles ajoutées (règles globales pour la liste 5,
 // prix relevé dans Odoo pour les autres) et de TOUTES les règles applicables de la liste : produit ou modèle, quantité
 // minimale ≤ quantité, et fenêtre de dates (date_start ≤ date de la commande ≤ date_end, en date-heure UTC). Une création
 // sans applied_on ou compute_price prend les défauts d'Odoo (3_global, fixed), comme le vrai.
@@ -24,8 +24,18 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // arrondi d'Odoo (float_round, demi supérieur avec correction epsilon) : 6,35 × 0,7 = 4,4449999… → 4,45
 export const arrondiOdoo = (v) => { const n = v * 100; if (!n) return 0; const eps = 2 ** (Math.log2(Math.abs(n)) - 52); return Math.round(n + Math.sign(n) * eps) / 100; };
 const m2o = (v) => (Array.isArray(v) ? v[0] : v || null);
-// barème global de la liste 5 (copie de globalPrice d'odoo-price-sync.js)
-export const bareme5 = (lp) => (lp < 4.63 ? round2(lp - 0.23) : lp <= 500 ? round2(lp * (1 - 4.51 / 100)) : round2(lp - 25.1));
+// Configuration historique du faux Odoo, exposée comme de vraies règles.
+// Prix catalogue en centimes : les anciens seuils stricts deviennent des bornes inclusives.
+const BAREME_DEFAUT = [
+  { compute_price: "formula", price_min: 0, price_max: 4.62, price_surcharge: -0.23 },
+  { compute_price: "formula", price_min: 4.63, price_max: 500, price_discount: 4.51 },
+  { compute_price: "formula", price_min: 500.01, price_max: 0, price_surcharge: -25.1 },
+];
+export const bareme5 = (lp) => {
+  const prix = BAREME_DEFAUT.filter(r => lp + 1e-9 >= r.price_min && (!r.price_max || lp <= r.price_max + 1e-9))
+    .map(r => arrondiOdoo(lp - lp * ((r.price_discount || 0) / 100) + (r.price_surcharge || 0))).filter(v => v > 0);
+  return prix.length ? Math.min(...prix) : lp;
+};
 const versOdoo = (t) => new Date(t).toISOString().slice(0, 19).replace("T", " ");
 const depuisOdoo = (s) => Date.parse(String(s).replace(" ", "T") + "Z");
 
@@ -91,15 +101,21 @@ export function fauxOdoo(donnees = {}, { maintenant = () => Date.now() } = {}) {
     const p = v.product_tmpl_id ? [...produits.values()].find(x => x.tmpl === m2o(v.product_tmpl_id)) : null;
     const it = { id, pricelist_id: [m2o(v.pricelist_id), `${NOMS[m2o(v.pricelist_id)] || "Liste"} (EUR)`], applied_on: v.applied_on ?? "3_global", compute_price: v.compute_price ?? "fixed",
       product_tmpl_id: v.product_tmpl_id ? [m2o(v.product_tmpl_id), p ? `[${p.cip}] ${p.nom}` : "?"] : false, product_id: v.product_id ? [m2o(v.product_id), "?"] : false, categ_id: v.categ_id ? [m2o(v.categ_id), "?"] : false,
-      fixed_price: v.fixed_price ?? 0, percent_price: v.percent_price ?? 0, price_discount: v.price_discount ?? 0, price_surcharge: v.price_surcharge ?? 0, price_round: 0,
+      fixed_price: v.fixed_price ?? 0, percent_price: v.percent_price ?? 0, price_discount: v.price_discount ?? 0, price_surcharge: v.price_surcharge ?? 0, price_round: v.price_round ?? 0, price_min_margin: v.price_min_margin ?? 0, price_max_margin: v.price_max_margin ?? 0,
       base: v.base ?? "list_price", min_quantity: v.min_quantity ?? 0, date_start: v.date_start || false, date_end: v.date_end || false, company_id: [2, "Elixir"], currency_id: [126, "EUR"],
-      price_min: 0, price_max: 999999999, create_uid: [10, "Sam Sayah"], _site: site };
+      price_min: v.price_min ?? 0, price_max: v.price_max ?? 999999999, create_uid: [10, "Sam Sayah"], _site: site };
     items.set(id, it);
     return id;
   };
+  let idsBareme = [];
+  const changerBareme = (regles) => {
+    idsBareme.forEach(id => items.delete(id));
+    idsBareme = regles.map(r => nouvelleRegle({ ...r, pricelist_id: 5, applied_on: "3_global" }));
+  };
+  changerBareme(donnees.bareme5 ?? BAREME_DEFAUT);
   for (const r of donnees.regles || []) nouvelleRegle({ pricelist_id: r.liste, applied_on: r.pid ? "0_product_variant" : "1_product", product_tmpl_id: r.tmpl || produits.get(r.pid)?.tmpl,
     product_id: r.pid || false, compute_price: r.fixe != null ? "fixed" : "percentage", fixed_price: r.fixe ?? 0, percent_price: r.pct ?? 0, min_quantity: r.mq ?? 0,
-    date_start: r.ds || false, date_end: r.de || false });
+    date_start: r.ds || false, date_end: r.de || false, price_min: r.price_min, price_max: r.price_max });
   // commande Odoo par nom : même nom → même order_id (lignes d'une même commande)
   const idsCommandes = new Map();
   const idCommande = (nom) => { if (!idsCommandes.has(nom)) idsCommandes.set(nom, 80000 + idsCommandes.size); return idsCommandes.get(nom); };
@@ -133,16 +149,17 @@ export function fauxOdoo(donnees = {}, { maintenant = () => Date.now() } = {}) {
     const p = produits.get(pid);
     if (!p) return null;
     const lp = p.list_price;
-    const base = donnees.prixListes?.[liste]?.[pid] ?? (liste === 5 ? bareme5(lp) : lp);
+    const base = donnees.prixListes?.[liste]?.[pid] ?? lp;
     const candidats = [base];
     for (const it of items.values()) {
       if (m2o(it.pricelist_id) !== liste) continue;
       const vise = it.applied_on === "0_product_variant" ? m2o(it.product_id) === pid : it.applied_on === "1_product" ? m2o(it.product_tmpl_id) === p.tmpl : it.applied_on === "3_global";
       if (!vise) continue;
+      if (lp + 1e-9 < it.price_min || (it.price_max && lp > it.price_max + 1e-9)) continue;
       if (Number(it.min_quantity) > qte) continue;
       if (!donnees.ignorerDates && it.date_start && depuisOdoo(it.date_start) > t) continue;   // ignorerDates : Odoo qui ne respecterait pas les dates (essai T1)
       if (!donnees.ignorerDates && it.date_end && depuisOdoo(it.date_end) < t) continue;
-      const v = it.compute_price === "fixed" ? it.fixed_price : it.compute_price === "percentage" ? lp * (1 - it.percent_price / 100) : lp * (1 - it.price_discount / 100) + it.price_surcharge;
+      const v = it.compute_price === "fixed" ? it.fixed_price : it.compute_price === "percentage" ? lp - lp * (it.percent_price / 100) : lp - lp * (it.price_discount / 100) + it.price_surcharge;
       candidats.push(v);
     }
     return arrondiOdoo(Math.min(...candidats));
@@ -234,6 +251,7 @@ export function fauxOdoo(donnees = {}, { maintenant = () => Date.now() } = {}) {
     mettreEnQuarantaine: (pid) => { for (const q of quants) if (m2o(q.product_id) === pid) q.location_id = [LOC_QUARANTAINE, "EP/Quarantaine"]; },
     reglesSite: () => [...items.values()].filter(r => r._site),
     reglesDatees: () => [...items.values()].filter(r => r.date_start),
+    changerBareme,
     modifierALaMain: (id, champs) => Object.assign(items.get(id), champs),
     supprimerALaMain: (id) => items.delete(id),
     ajouterRegleALaMain: (v) => nouvelleRegle(v),

@@ -283,6 +283,7 @@ const LOTS = {
 // Valeur : motif (correctifs de sécurité : modification affichée, admise) ou { empreinte, motif } (Assistant Elixir :
 // modification figée par son empreinte sha256 à 12 caractères — toute autre modification reste signalée).
 const FICHIERS_AUTORISES = {
+  "netlify/functions/odoo-price-sync.js": { empreinte: "29e664620846", motif: "barème général lu dans Odoo (08/12/2026) : bornes lues par l’API, calcul pur partagé et refus des prix non calculables" },
   "netlify/functions/order-list.js": "correctif de sécurité du 19/10/2026 (jeton obligatoire ; relecture finale : Supabase Auth en panne → 503 indisponible)",
   // correctif de sécurité du 19/10/2026 (jeton obligatoire), puis alertes retour (20/10/2026, docs/alertes-retour.md) :
   // modification figée par son empreinte (vaut contre master local, d'avant les correctifs, comme contre origin/master)
@@ -370,7 +371,9 @@ const FICHIERS_AUTORISES = {
 // (lecture seule : ce que la pharmacie peut encore commander, totaux pour l'onglet Promos) et _promo-limites.js (lecture des
 // limites et des commandes, contrôle) ; seule fonction existante modifiée : order-save.js (refus au-delà des limites,
 // FICHIERS_AUTORISES, empreinte). Règles et textes partagés avec le site : src/limites-promo.js.
-const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_portail-pml|_sonde-pml|pml-sonde-cron)\.js$/;
+// Barème général lu dans Odoo (branche bareme-odoo, 08/12/2026) : _prix-odoo.js centralise le calcul,
+// les bornes et les arrondis ; la synchro et la péremption refusent un barème illisible sans écraser les prix.
+const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|_prix-odoo|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_portail-pml|_sonde-pml|pml-sonde-cron)\.js$/;
 // clé → écart de nombre d'appels admis, par lot (ajoutés tant que la référence ne contient pas le lot : LOTS)
 const CLES_AUTORISEES = {
   // Déconnexion confirmée : seuls les deux jetons admin sont effacés ; session pharmacie et configuration conservées.

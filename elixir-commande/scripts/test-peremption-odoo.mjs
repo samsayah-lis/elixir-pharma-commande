@@ -64,12 +64,12 @@ eq("cible : % du prix de base (Zinnat −10 % : 3,37 €)", M.cibleRemise({ list
   eq("valeurs envoyées : nombre décimal en JSON (pas d'arrondi XML-RPC)", JSON.stringify(v.percent_price), "12.5");
 }
 {
-  // copie de applyRule (paliers) : même prix que prixUnitaire d'odoo-price-sync sur une règle seule
+  // Calcul partagé : même prix que prixUnitaire sur une règle seule, sans barème implicite.
   const regles = [{ ao: "1_product", cp: "fixed", fp: 3.06, tid: 9, mq: 0 }, { ao: "1_product", cp: "percentage", pp: 37, tid: 9, mq: 0 }, { ao: "1_product", cp: "formula", pd: 12, ps: -0.4, tid: 9, mq: 0 }];
   for (const r of regles) {
     const ix = indexRegles([{ ...r, pid: 0, cid: 0, ds: "", de: "" }], "2026-10-21");
     const lp = 6.12;
-    eq(`prixRegle = prixUnitaire d'odoo-price-sync (${r.cp})`, Math.min(M.prixRegle(r, lp), bareme5(lp)), prixUnitaire({ list_price: lp, odoo_pid: 0, odoo_tmpl_id: 9, categ_id: 0 }, ix, {}));
+    eq(`prixRegle = prixUnitaire d'odoo-price-sync (${r.cp})`, M.prixRegle(r, lp), prixUnitaire({ list_price: lp, odoo_pid: 0, odoo_tmpl_id: 9, categ_id: 0 }, ix, {}));
   }
 }
 {
@@ -195,10 +195,10 @@ const catDe = (S, cip) => S.table("odoo_catalog").find(c => c.cip === cip);
   eq("plafond d'une application en lot", el("ZINNAT", { remise: 12, sousCout: true, lot: 41 }).raisons.map(r => r.code), ["plafond_lot"]);
   eq("remise hors bornes (0, 91, 12,5)", [0, 91, 12.5].map(r => el("ZINNAT", { remise: r }).raisons[0].code), ["remise", "remise", "remise"]);
   {
-    // demi-centime (Oroken 200, banc du 20/10/2026) : 6,35 × 0,7 = 4,445 → Odoo 4,45 € (float_round), synchro du site 4,44 €
+    // demi-centime (Oroken 200, banc du 20/10/2026) : 6,35 × 0,7 = 4,445 → Odoo 4,45 € (float_round), synchro du site 4,45 €
     const oro = { ...faits[P.ZINNAT.cip], list_price: 6.35, cout: 5.94, prix_listes: { 5: 6.06, 15: 6.06, 1110: 6.06, 1112: 6.03, 1114: 6, 25: 6.13 } };
     eq("demi-centime : détecté en centimes exacts", [M.demiCentime(6.35, 30), M.demiCentime(6.3500000000000005, 30), M.demiCentime(6.35, 29), M.demiCentime(3.74, 12)], [true, true, false, false]);
-    eq("demi-centime : la synchro du site (applyRule, Math.round flottant) et Odoo divergent d'un centime", [M.prixRegle({ cp: "percentage", pp: 30 }, 6.35), (await import("./peremption-faux.mjs")).arrondiOdoo(6.35 * 0.7)], [4.44, 4.45]);
+    eq("demi-centime : le site arrondit comme Odoo", [M.prixRegle({ cp: "percentage", pp: 30 }, 6.35), (await import("./peremption-faux.mjs")).arrondiOdoo(6.35 * 0.7)], [4.45, 4.45]);
     eq("remise tombant sur un demi-centime : refusée, le pourcentage voisin passe", [M.eligibilite(oro, R, T0, { remise: 30, sousCout: true }).raisons.map(r => r.code), M.eligibilite(oro, R, T0, { remise: 29, sousCout: true }).ok],
       [["arrondi"], true]);
     eq("prix visé calculé en centimes (4,51 € pour −29 %)", M.cibleRemise(oro, 29, R).prix_vise, 4.51);
@@ -624,9 +624,10 @@ async function zinnatFacture(w, remise = 12) {   // aperçu puis application, me
   const plan = await essaiDates({ odoo: async () => { throw new Error("aucun appel attendu"); }, ecrire: false, journal: muet });
   eq("T1 sans --ecrire : plan seul, aucun appel à Odoo ; confirmation à taper", [plan, CONFIRMATION], [{ plan: true }, "ZINNAT-LISTE-2"]);
   const { S, porte } = porteDe(O);
+  const baremeAvant = [...O.items.values()];
   const r = await essaiDates({ odoo: O.odoo, porte, ecrire: true, maintenant: () => T0, journal: muet });
   eq("T1 : Odoo qui respecte les dates → normal, −10 %, normal, supprimée", [r.resultats.map(x => [x.prix, x.ok]), r.dates_respectees, r.supprimee, O.items.size],
-    [[[3.74, true], [3.37, true], [3.74, true], [3.74, true]], true, true, 0]);
+    [[[3.74, true], [3.37, true], [3.74, true], [3.74, true]], true, true, 3]);
   eq("T1 : 4 écritures (create, 2 write, unlink) sur la liste 2 seulement", [O.etat.ecritures.map(e => e.method), O.etat.ecritures[0].args[0][0].pricelist_id], [["create", "write", "write", "unlink"], 2]);
   eq("T1 : les 4 écritures au journal (intention puis résultat)", S.table("peremption_journal").filter(j => j.action === "essai_t1").map(j => j.resultat), ["en_cours", "ok", "en_cours", "ok", "en_cours", "ok", "en_cours", "ok"]);
   const Ov = fauxOdoo({ produits: [P.ZINNAT], prixListes: { 2: { [P.ZINNAT.id]: 3.74 } } }, { maintenant: () => T0 });
@@ -639,10 +640,11 @@ async function zinnatFacture(w, remise = 12) {   // aperçu puis application, me
   const Op = fauxOdoo({ produits: [P.ZINNAT], prixListes: { 2: { [P.ZINNAT.id]: 3.74 } } }, { maintenant: () => T0 });
   Op.etat.perdreReponse = 1;
   let arretP = null; try { await essaiDates({ odoo: Op.odoo, porte: porteDe(Op).porte, ecrire: true, maintenant: () => T0, journal: muet }); } catch (e) { arretP = e.message; }
-  eq("T1 réponse de la création perdue : règle retrouvée par son repère et supprimée, rien ne reste", [!!arretP, Op.items.size, Op.etat.ecritures.map(e => e.method)], [true, 0, ["create", "unlink"]]);
+  eq("T1 réponse de la création perdue : règle retrouvée par son repère et supprimée, seul le barème reste", [!!arretP, Op.items.size, Op.etat.ecritures.map(e => e.method)], [true, 3, ["create", "unlink"]]);
   const O2 = fauxOdoo({ produits: [P.ZINNAT], prixListes: { 2: { [P.ZINNAT.id]: 3.74 } }, ignorerDates: true }, { maintenant: () => T0 });
   const r2 = await essaiDates({ odoo: O2.odoo, porte: porteDe(O2).porte, ecrire: true, maintenant: () => T0, journal: muet });
-  eq("T1 : Odoo qui ignorerait les dates → « non », règle quand même supprimée", [r2.dates_respectees, r2.supprimee, O2.items.size], [false, true, 0]);
+  eq("T1 : Odoo qui ignorerait les dates → « non », règle quand même supprimée", [r2.dates_respectees, r2.supprimee, O2.items.size], [false, true, 3]);
+  eq("T1 : seules les règles globales initiales restent intactes", [O, Op, O2].map(o => [...o.items.values()]), [baremeAvant, baremeAvant, baremeAvant]);
   O2.ajouterRegleALaMain({ pricelist_id: 2, applied_on: "1_product", product_tmpl_id: P.ZINNAT.tmpl, compute_price: "fixed", fixed_price: 3, date_start: "2026-10-01 00:00:00" });
   const avant = O2.etat.ecritures.length;
   let arret = null; try { await essaiDates({ odoo: O2.odoo, porte: porteDe(O2).porte, ecrire: true, maintenant: () => T0, journal: muet }); } catch (e) { arret = e.message; }
@@ -1216,5 +1218,40 @@ eq("verrous : déploiement « deploy-preview » avec la variable → aucune écr
   vrai("sql/peremption-ecarts.sql : RLS activé, aucune policy, revoke anon, rejouable", (() => { const t = lire("sql/peremption-ecarts.sql"); return /enable row level security/.test(t) && !/create policy/i.test(t) && /revoke all on table peremption_ecarts from anon, authenticated/.test(t) && /create table if not exists peremption_ecarts/.test(t); })());
 }
 
+// Changement de configuration uniquement dans Odoo : reprise immédiate et refus fermé sans barème.
+{
+  const produit = { id: 1, tmpl: 1, cip: "0000000000001", list_price: 10 };
+  const O = fauxOdoo({ produits: [produit], bareme5: [] });
+  const S = fauxSupabase({ tables: { odoo_catalog: [{ ...produit, odoo_pid: 1, odoo_tmpl_id: 1 }] } });
+  const X = M.creerPeremption({ odoo: O.odoo, fetch: S.fetch, url: S.url, cle: S.cleService, env: {} });
+  O.changerBareme([{ compute_price: "formula", price_min: 0, price_max: 10, price_surcharge: -0.9 }]);
+  eq("barème modifié : prix repris d'Odoo", (await X.majPrixSite([produit.cip]))[produit.cip]?.apres?.discounted_price, 9.1);
+  O.changerBareme([]);
+  const avant = S.etat.requetes.filter(r => r.table === "odoo_catalog" && r.methode === "PATCH").length;
+  eq("barème absent : refus", (await X.majPrixSite([produit.cip]))[produit.cip]?.ok, false);
+  eq("barème absent : aucune écriture du catalogue", S.etat.requetes.filter(r => r.table === "odoo_catalog" && r.methode === "PATCH").length, avant);
+  vrai("barème absent : échec journalisé", S.table("peremption_journal").some(r => r.action === "prix_site" && r.resultat === "echec"));
+  eq("barème absent : simulation refusée", (await X.majPrixSite([produit.cip], { ecrire: false }))[produit.cip]?.ok, false);
+}
+// Tranches communes puis barème changé : le site suit le rapport pour les mêmes articles fictifs.
+{
+  const produits = [9.99, 10, 10.01, 200.01].map((list_price, i) => ({ id: i + 1, tmpl: i + 1, cip: `000000000000${i + 1}`, list_price }));
+  const O = fauxOdoo({ produits, bareme5: [] });
+  const S = fauxSupabase({ tables: { odoo_catalog: produits.map(p => ({ ...p, odoo_pid: p.id, odoo_tmpl_id: p.tmpl })) } });
+  const X = M.creerPeremption({ odoo: O.odoo, fetch: S.fetch, url: S.url, cle: S.cleService, env: {} });
+  const tranches = (price_min, price_max, price_discount, price_surcharge = 0) => ({ compute_price: "formula", price_min, price_max, price_discount, price_surcharge });
+  const baremes = [
+    { regles: [tranches(0, 10, 0, -0.9), tranches(10, 200, 8), tranches(200.01, 0, 0, -16)], attendus: [9.09, 9.1, 9.21, 184.01] },
+    { regles: [tranches(0, 6, 0, -0.3), tranches(6.01, 0, 8)], attendus: [9.19, 9.2, 9.21, 184.01] },
+  ];
+  for (const [i, bareme] of baremes.entries()) {
+    O.changerBareme(bareme.regles);
+    const reprise = await X.majPrixSite(produits.map(p => p.cip));
+    for (const [j, p] of produits.entries()) {
+      eq(`barème fictif ${i + 1}, article ${p.id} : site écrit et rapport cohérent`,
+        [reprise[p.cip].ok, catDe(S, p.cip).discounted_price, O.prixFacture(p.id, 5)], [true, bareme.attendus[j], bareme.attendus[j]]);
+    }
+  }
+}
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

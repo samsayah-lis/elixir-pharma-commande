@@ -129,9 +129,9 @@ sans rien faire. Le filet ne complète pas une décision d'un passage de l'admin
   automatique.
 - **Sous le coût** : impossible sans cocher, produit par produit, « Je vends sous le coût : perte X € par boîte, Y € sur
   les N boîtes ».
-- **Demi-centime** : une remise qui tombe exactement sur x,xx5 € est refusée (Odoo arrondit au centime supérieur, la
-  synchro « Prix remisés » du site au centime inférieur : le site afficherait 1 centime de moins que la facture) : prendre
-  le pourcentage voisin (exemple : Oroken 200 à −30 % = 4,445 € → refusé ; −29 % ou −31 %).
+- **Demi-centime** : une remise qui tombe exactement sur x,xx5 € est refusée par prudence (depuis le 08/12/2026 le site
+  arrondit comme Odoo, au centime supérieur) : prendre le pourcentage voisin (exemple : Oroken 200 à −30 % = 4,445 €
+  → refusé ; −29 % ou −31 %).
 
 ### 1.7 Retour arrière
 

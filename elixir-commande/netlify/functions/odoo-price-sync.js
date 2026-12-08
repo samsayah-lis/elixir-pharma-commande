@@ -1,74 +1,52 @@
-import { verifyAdmin, isCronAuthorized } from "./auth.js";
-// ── Sync prix — réplique fidèlement la liste de prix Odoo #5 ─────────────
-// step=load           → charge toutes les règles de #5 + l'arbre des catégories
+// ── Sync prix — réplique la liste de prix Odoo n° 5 (PRICELIST_ID) ─────────────
+// step=load           → lit toutes les règles de la liste (bornes price_min / price_max comprises) et l'arbre des
+//                       catégories → kv_store (pricelist_rules, category_parents)
 // step=apply&offset=0 → calcule le prix par produit et l'écrit (upsert groupé)
 //
-// Prix unité (min_quantity ≤ 1) = le PLUS BAS des prix donnés par les règles applicables : produit,
-// modèle, catégories (toute la hiérarchie) et barème GLOBAL — c'est ce que l'Odoo d'Elixir facture
-// (vérifié le 15/10/2026 sur les ventes réelles et le rapport de liste de prix d'Odoo : ex. Daktarin
-// règle produit 5,04 € mais facturé 1,78 € au barème global). Avant, la règle la plus spécifique
-// l'emportait et le site affichait parfois un prix plus haut que la facture.
+// Le calcul est celui de _prix-odoo.js (source unique, partagée avec _peremption.js) : MINIMUM des règles applicables
+// — produit, modèle, catégories (toute la hiérarchie) et barème GLOBAL — comme l'Odoo d'Elixir le facture (vérifié le
+// 15/10/2026 sur les ventes réelles et le rapport de liste de prix d'Odoo : ex. Daktarin règle produit 5,04 € mais
+// facturé 1,78 € au barème global). Depuis le 08/12/2026 le barème global n'est plus écrit en dur ici : ses règles et
+// leurs bornes sont lues dans Odoo ; une modification du barème dans Odoo est reprise à la synchro suivante.
+// Garde-fou : règles illisibles (lecture incomplète, aucune règle globale en vigueur, règle globale non calculable,
+// ou règles enregistrées par une ancienne version, sans bornes), ou cache non enregistré → AUCUNE écriture de prix,
+// console.error et réponse { error, done: false } en HTTP 200 : c'est la seule forme dont l'administration
+// (src/AdminPanel.jsx) affiche le texte, et scripts/run-sync.mjs s'arrête dessus (la chaîne de nuit passe au rouge).
+import { verifyAdmin, isCronAuthorized } from "./auth.js";
 import { authenticate, odooCall } from "./odoo.js";
 import { getCors } from "./cors.js";
+import { CHAMPS_REGLE_PRIX, regleCompacte, etatBareme, indexRegles, prixCatalogue } from "./_prix-odoo.js";
+export { indexRegles, prixUnitaire } from "./_prix-odoo.js";
+
+// Accès à Odoo de l'étape load. Le banc hors ligne (scripts/test-prix-odoo.mjs) remplace ces deux fonctions ;
+// la production n'y touche jamais.
+export const clientOdoo = { authenticate, odooCall };
 
 const PRICELIST_ID = parseInt(process.env.PRICELIST_ID || "5");
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const SB = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" };
 
-const round2 = (n) => Math.round(n * 100) / 100;
-
-// Barème global par palier (bornes 4,63 / 500 — champ de plage non lisible en RPC,
-// valeurs stables issues de la config #5). Priorité au + spécifique ci-dessous.
-function globalPrice(lp) {
-  if (lp < 4.63) return round2(lp - 0.23);
-  if (lp <= 500) return round2(lp * (1 - 4.51 / 100));
-  return round2(lp - 25.1);
-}
-
-// Applique une règle Odoo (fixed / percentage / formula) à un prix catalogue.
-function applyRule(r, lp) {
-  if (r.cp === "fixed") return r.fp > 0 ? round2(r.fp) : null;
-  if (r.cp === "percentage") return round2(lp * (1 - (r.pp || 0) / 100));
-  if (r.cp === "formula") return round2(lp * (1 - (r.pd || 0) / 100) + (r.ps || 0));
-  return null;
-}
-
-const dateOdoo = (v) => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v ?? "")); return m ? m[1] : ""; };
-const enVigueur = (r, jour) => {
-  const ds = dateOdoo(r.ds), de = dateOdoo(r.de);
-  return (!ds || ds <= jour) && (!de || de >= jour);
-};
-
-// Index des règles en vigueur : prix unité (mq ≤ 1) par cible, paliers de quantité (règles produit mq ≥ 2) à part
-export function indexRegles(rules, jour = new Date().toISOString().slice(0, 10)) {
-  const ix = { byPid: {}, byTid: {}, byCid: {}, tiersByPid: {}, tiersByTid: {} };
-  for (const r of rules) {
-    if (!enVigueur(r, jour)) continue;
-    if (r.mq > 1) {
-      if (!Number.isInteger(r.mq) || r.mq < 2) continue; // ex. « 5,92 » : saisie erronée
-      if (r.pid > 0) (ix.tiersByPid[r.pid] ||= []).push(r);
-      else if (r.tid > 0) (ix.tiersByTid[r.tid] ||= []).push(r);
-      continue;
-    }
-    if (r.ao.includes("3")) continue; // barème global : globalPrice()
-    if (r.pid > 0) (ix.byPid[r.pid] ||= []).push(r);
-    else if (r.tid > 0) (ix.byTid[r.tid] ||= []).push(r);
-    else if (r.cid > 0) (ix.byCid[r.cid] ||= []).push(r);
+export async function lireReglesOdoo({ authenticate, odooCall, liste = PRICELIST_ID }) {
+  const uid = await authenticate();
+  const rules = [];
+  let offset = 0;
+  while (true) {
+    const items = await odooCall(uid, "product.pricelist.item", "search_read", [["pricelist_id", "=", liste]],
+      { fields: CHAMPS_REGLE_PRIX, limit: 500, offset });
+    if (!Array.isArray(items) || !items.length) break;
+    rules.push(...items.map(regleCompacte));
+    if (items.length < 500) break;
+    offset += 500;
   }
-  return ix;
-}
-
-// Prix unité facturé par Odoo : minimum des règles applicables et du barème global
-export function prixUnitaire(p, ix, parentMap) {
-  const lp = parseFloat(p.list_price) || 0;
-  if (lp <= 0) return null;
-  const regles = [...(ix.byPid[p.odoo_pid] || []), ...(ix.byTid[p.odoo_tmpl_id] || [])];
-  let c = parseInt(p.categ_id) || 0, garde = 0;
-  while (c > 0 && garde++ < 20) { regles.push(...(ix.byCid[c] || [])); c = parentMap[c] || 0; }
-  const prix = regles.map(r => applyRule(r, lp)).filter(x => x != null && x > 0);
-  prix.push(globalPrice(lp));
-  return Math.min(...prix);
+  const compte = await odooCall(uid, "product.pricelist.item", "search_count", [["pricelist_id", "=", liste]], {});
+  const nombre = typeof compte === "number" || (typeof compte === "string" && compte.trim() !== "") ? Number(compte) : NaN;
+  const attendu = Number.isInteger(nombre) ? nombre : null;
+  const cats = await odooCall(uid, "product.category", "search_read", [], { fields: ["id", "parent_id"], limit: 1000 });
+  const parentMap = {};
+  (Array.isArray(cats) ? cats : []).forEach(c => { parentMap[parseInt(c.id)] = parseInt(c.parent_id) || 0; });
+  const distinctes = new Set(rules.map(r => r.id)).size;
+  return { rules, parentMap, attendu, distinctes };
 }
 
 export const handler = async (event) => {
@@ -84,50 +62,33 @@ export const handler = async (event) => {
   try {
     // ══ STEP LOAD : règles de #5 + arbre des catégories → kv_store ═══════
     if (step === "load") {
-      const uid = await authenticate();
-
-      const rules = [];
-      let offset = 0;
-      while (true) {
-        const items = await odooCall(uid, "product.pricelist.item", "search_read",
-          [["pricelist_id", "=", PRICELIST_ID]],
-          { fields: ["applied_on", "compute_price", "fixed_price", "percent_price", "price_discount", "price_surcharge", "min_quantity", "product_id", "product_tmpl_id", "categ_id", "date_start", "date_end"], limit: 500, offset });
-        if (!Array.isArray(items) || items.length === 0) break;
-        items.forEach(it => rules.push({
-          ao: it.applied_on || "",
-          cp: it.compute_price || "",
-          fp: parseFloat(it.fixed_price) || 0,
-          pp: parseFloat(it.percent_price) || 0,
-          pd: parseFloat(it.price_discount) || 0,
-          ps: parseFloat(it.price_surcharge) || 0,
-          mq: parseFloat(it.min_quantity) || 0,
-          pid: parseInt(it.product_id) || 0,
-          tid: parseInt(it.product_tmpl_id) || 0,
-          cid: parseInt(it.categ_id) || 0,
-          // XML-RPC : une date vide n'arrive pas toujours comme false → ne garder qu'une vraie date AAAA-MM-JJ
-          ds: dateOdoo(it.date_start),
-          de: dateOdoo(it.date_end),
-        }));
-        if (items.length < 500) break;
-        offset += 500;
+      const { rules, parentMap, attendu, distinctes } = await lireReglesOdoo(clientOdoo);
+      const etat = attendu !== rules.length || distinctes !== rules.length
+        ? { ok: false, motif: `lecture incomplète : ${rules.length} règle(s) lue(s), ${distinctes} distincte(s), ${attendu ?? "nombre inconnu"} attendue(s)` }
+        : !Object.keys(parentMap).length ? { ok: false, motif: "arbre des catégories illisible" } : etatBareme(rules);
+      if (!etat.ok) {
+        const error = `Règles de prix de la liste n° ${PRICELIST_ID} illisibles dans Odoo, prix du site inchangés : ${etat.motif}`;
+        console.error("[price-sync]", error);
+        return { statusCode: 200, headers: cors, body: JSON.stringify({ error, step: "load", done: false }) };
       }
 
-      // Arbre des catégories (pour la hiérarchie)
-      const cats = await odooCall(uid, "product.category", "search_read", [],
-        { fields: ["id", "parent_id"], limit: 1000 });
-      const parentMap = {};
-      (Array.isArray(cats) ? cats : []).forEach(c => { parentMap[parseInt(c.id)] = parseInt(c.parent_id) || 0; });
-
-      await Promise.all([
+      const enregistrements = await Promise.all([
         fetch(`${SUPABASE_URL}/rest/v1/kv_store`, { method: "POST", headers: { ...SB, Prefer: "resolution=merge-duplicates" },
           body: JSON.stringify({ key: "pricelist_rules", value: JSON.stringify(rules), updated_at: new Date().toISOString() }) }),
         fetch(`${SUPABASE_URL}/rest/v1/kv_store`, { method: "POST", headers: { ...SB, Prefer: "resolution=merge-duplicates" },
           body: JSON.stringify({ key: "category_parents", value: JSON.stringify(parentMap), updated_at: new Date().toISOString() }) }),
       ]);
 
+      const refus = enregistrements.find(reponse => !reponse.ok);
+      if (refus) {
+        const error = `Règles de prix de la liste n° ${PRICELIST_ID} lues dans Odoo mais non enregistrées (kv_store : HTTP ${refus.status}), prix du site inchangés : relancez la synchro des prix`;
+        console.error("[price-sync]", error);
+        return { statusCode: 200, headers: cors, body: JSON.stringify({ error, step: "load", done: false }) };
+      }
+
       return { statusCode: 200, headers: cors, body: JSON.stringify({
         step: "load", done: true, pricelist: PRICELIST_ID, total_rules: rules.length,
-        categories: Object.keys(parentMap).length,
+        categories: Object.keys(parentMap).length, global_rules: etat.globales,
       })};
     }
 
@@ -141,15 +102,17 @@ export const handler = async (event) => {
         fetch(`${SUPABASE_URL}/rest/v1/kv_store?key=eq.category_parents&select=value`, { headers: SB }),
       ]);
       const rulesRows = await rulesRes.json();
-      if (!rulesRows?.[0]?.value) {
-        return { statusCode: 400, headers: cors, body: JSON.stringify({ error: "Lancez step=load d'abord" }) };
+      const rules = rulesRows?.[0]?.value ? JSON.parse(rulesRows[0].value) : [];
+      const etat = etatBareme(rules);
+      if (!etat.ok) {
+        const error = `Règles de prix de la liste n° ${PRICELIST_ID} inutilisables, prix du site inchangés : ${etat.motif} ; relancez la synchro complète des prix (step=load)`;
+        console.error("[price-sync]", error);
+        return { statusCode: 200, headers: cors, body: JSON.stringify({ error, step: "apply", done: false }) };
       }
-      const rules = JSON.parse(rulesRows[0].value);
       const parRows = await parRes.json();
       const parentMap = parRows?.[0]?.value ? JSON.parse(parRows[0].value) : {};
 
       const ix = indexRegles(rules);
-      const { tiersByPid, tiersByTid } = ix;
 
       const prodRes = await fetch(
         `${SUPABASE_URL}/rest/v1/odoo_catalog?select=cip,odoo_pid,odoo_tmpl_id,categ_id,list_price,discounted_price&order=cip.asc`,
@@ -162,39 +125,14 @@ export const handler = async (event) => {
       }
 
       const rows = [];
+      const nonCalcules = [];
       for (const p of products) {
-        const lp = parseFloat(p.list_price) || 0;
-        if (lp <= 0) continue;
-
-        // Minimum des règles applicables (produit, modèle, catégories, barème global)
-        const price = prixUnitaire(p, ix, parentMap);
-
-        // Garde-fous : prix valable et < prix catalogue, sinon pas de remise.
-        // discount_pct est NOT NULL en base : on efface avec 0, jamais null
-        // (un null faisait rejeter le lot entier de 500 → étape prix à l'arrêt).
-        // Paliers de quantité (« moins cher dès N unités ») : règles produit mq ≥ 2,
-        // on ne garde que celles STRICTEMENT meilleures que le prix unitaire.
-        const unit = (price != null && price > 0 && price < lp) ? price : lp;
-        const tiers = [];
-        for (const r of [...(tiersByPid[p.odoo_pid] || []), ...(tiersByTid[p.odoo_tmpl_id] || [])]) {
-          const tp = applyRule(r, lp);
-          if (tp == null || tp <= 0 || tp >= unit) continue;
-          const prev = tiers.find(t => t.min_qty === r.mq);
-          if (prev) { if (tp < prev.price) prev.price = tp; }
-          else tiers.push({ min_qty: r.mq, price: tp });
-        }
-        tiers.sort((a, b) => a.min_qty - b.min_qty);
-        tiers.forEach(t => { t.pct = Math.round((1 - t.price / lp) * 1000) / 10; });
-        const priceTiers = tiers.length ? tiers : null;
-
-        // Chaque ligne est réécrite (remise ou effacement) → plus de valeur périmée.
-        if (price == null || price <= 0 || price >= lp) {
-          rows.push({ cip: p.cip, discounted_price: null, discount_pct: 0, price_tiers: priceTiers });
-          continue;
-        }
-        const discountPct = Math.round((1 - price / lp) * 1000) / 10;
-        rows.push({ cip: p.cip, discounted_price: price, discount_pct: discountPct, price_tiers: priceTiers });
+        const prix = prixCatalogue(p, ix, parentMap);
+        if (!prix) continue;
+        if (prix.non_calculable) { nonCalcules.push(p.cip); continue; }
+        rows.push({ cip: p.cip, ...prix });
       }
+      if (nonCalcules.length) console.error("[price-sync]", `${nonCalcules.length} articles non calculables ; premiers CIP : ${nonCalcules.slice(0, 5).join(", ")}`);
 
       let updated = 0;
       const failed = [];
@@ -233,6 +171,7 @@ export const handler = async (event) => {
       const nextOffset = offset + products.length;
       return { statusCode: 200, headers: cors, body: JSON.stringify({
         step: "apply", done: nextOffset >= total, offset, next_offset: nextOffset, updated, total,
+        ...(nonCalcules.length ? { non_calcules: nonCalcules.length } : {}),
         ...(failed.length ? { failed_count: failed.length, failed: failed.slice(0, 10) } : {}),
         ...(tiersColumnMissing ? { tiers_column_missing: true } : {}),
       })};
