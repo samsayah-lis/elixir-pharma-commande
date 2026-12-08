@@ -1,6 +1,6 @@
 // Tests hors ligne du client utilisé par les écrans, contre les vraies fonctions du banc.
 import assert from 'node:assert/strict';
-import { jourParis,semaine,mesEcheances,estEnRetard,alertesComptes,pipeline,repartition,activiteEquipe,agenda,contactsFiltres } from '../src/crm/logique.js';
+import { libelleMois,positionInfobulle,jourParis,semaine,mesEcheances,estEnRetard,alertesComptes,pipeline,repartition,activiteEquipe,agenda,contactsFiltres } from '../src/crm/logique.js';
 import { creerBancCrm } from './banc/crm-banc.mjs';
 import { creerClient, peutAfficher, csvPage, lireToutes, chargerEcran } from '../src/crm/client.js';
 globalThis.fetch = () => { throw new Error('Réseau interdit'); };
@@ -212,5 +212,29 @@ await test('grand volume : cinq écrans, un appel chacun et parité avec les lis
   }
   for(const ecran of ['contacts','activites','opportunites']) for(const l of nouveaux[ecran][ecran]) assert.equal(l.compte_nom,noms.get(l.compte_id));
 });
+await test('mois français : première barre, janvier et passage d’année', () => {
+  assert.deepEqual(libelleMois('2025-11',true), { complet:'novembre 2025',court:'nov.',annee:'2025' });
+  assert.deepEqual(libelleMois('2025-12'), { complet:'décembre 2025',court:'déc.',annee:'' });
+  assert.deepEqual(libelleMois('2026-01'), { complet:'janvier 2026',court:'janv.',annee:'2026' });
+  assert.equal(libelleMois('2026-02').complet,'février 2026');
+  assert.deepEqual(libelleMois('2026-13'), { complet:'Mois inconnu',court:'—',annee:'' });
+});
+await test('infobulle contenue dans le graphique, téléphone et grand écran', () => {
+  for (const largeur of [300,343,650,1000]) {
+    for (const centre of [largeur / 26,largeur / 2,largeur * 25 / 26]) {
+      for (const sommet of [80,210]) {
+        const p = positionInfobulle({ centre,sommet,largeur });
+        assert.ok(p.gauche >= 4);
+        assert.ok(p.gauche + p.largeur <= largeur - 4);
+        assert.ok(p.haut >= 4);
+        assert.ok(p.haut + 64 < sommet);
+      }
+    }
+  }
+  assert.deepEqual(positionInfobulle({ centre:150,sommet:210,largeur:300 }), { gauche:60,haut:138,largeur:180 });
+  assert.equal(positionInfobulle({ centre:20,sommet:10,largeur:100 }).largeur,92);
+  assert.equal(positionInfobulle({ centre:20,sommet:10,largeur:100 }).haut,4);
+});
+
 console.log(`CRM écrans / banc : ${ok} ok, ${ko} ko`);
 process.exit(ko?1:0);

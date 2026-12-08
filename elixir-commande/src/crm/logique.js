@@ -78,3 +78,21 @@ export function nombreOuvertes(lignes=[]) {
   // closed_at fait foi ; les états terminaux couvrent aussi les anciennes fiches sans date.
   return lignes.filter(r=>!r.closed_at && !['clos','close','closed','cloture','cloturee','termine','terminee','resolu','resolue','annule','annulee','cancelled','resolved'].includes(String(r.status || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase())).length;
 }
+
+// Le mois ISO est interprété sans fuseau horaire ni horloge.
+export function libelleMois(mois, premier = false) {
+  const correspondance = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(mois);
+  if (!correspondance) return { complet: 'Mois inconnu', court: '—', annee: '' };
+  const [, annee, numero] = correspondance;
+  const date = new Date(`${annee}-${numero}-01T12:00:00Z`);
+  return {
+    complet: new Intl.DateTimeFormat('fr-FR', { month:'long', year:'numeric', timeZone:'UTC' }).format(date),
+    court: new Intl.DateTimeFormat('fr-FR', { month:'short', timeZone:'UTC' }).format(date),
+    annee: premier || numero === '01' ? annee : '',
+  };
+}
+export function positionInfobulle({ centre, sommet, largeur, largeurBulle = 180, hauteurBulle = 64 }) {
+  const marge = 4, disponible = Math.max(0, largeur - 2 * marge);
+  const taille = Math.min(largeurBulle, disponible);
+  return { gauche: Math.max(marge, Math.min(centre - taille / 2, largeur - marge - taille)), haut: Math.max(marge, sommet - hauteurBulle - 8), largeur: taille };
+}

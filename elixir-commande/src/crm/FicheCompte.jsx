@@ -1,8 +1,9 @@
 import Reclamations, { nombreOuvertes } from './Reclamations';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { libelleMois, positionInfobulle } from './logique';
 import { STATUTS, ETAPES, dateFr, evolution, pourcent } from './client';
 import { Champ, Etat, Pagination, Vide, euros, useLecture } from './ui';
-const TABS = { activites: 'Activité', contacts: 'Contacts', opportunites: 'Opportunités', indicateurs: 'Indicateurs', commandes: 'Commandes du site', factures: 'Factures', reclamations: 'Réclamations', informations: 'Informations' };
+const TABS = { activites: 'Activité', contacts: 'Contacts', opportunites: 'Opportunités', commandes: 'Commandes du site', factures: 'Factures', reclamations: 'Réclamations', informations: 'Informations' };
 export default function FicheCompte({ id, appel, peut, utilisateur, retour, entrepotUrl }) {
   const [onglet, setOnglet] = useState('activites'), [revision, setRevision] = useState(0), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
   const etat = useLecture(appel, 'comptes.lire', { id }, revision), ind = useLecture(appel, 'indicateurs.compte', { id }, revision);
@@ -17,11 +18,11 @@ export default function FicheCompte({ id, appel, peut, utilisateur, retour, entr
   return <section><button onClick={retour}>← Comptes</button><Etat etat={etat} /><p role="status" className="crm-message">{message}</p>{c && <>
     <header className="crm-titre"><div><small>{STATUTS[c.statut]} · {c.ville || 'Ville non renseignée'}</small><h1>{c.nom}</h1>{reclamations.donnees?.etat === 'disponible' && <button className="crm-badge" onClick={() => setOnglet('reclamations')}>{nombreOuvertes(reclamations.donnees.reclamations)} réclamation(s) ouverte(s)</button>}{reclamations.erreur && <p>Réclamations indisponibles — consultez l’onglet pour réessayer.</p>}{entrepotUrl && <p><a href={entrepotUrl} target="_blank" rel="noopener noreferrer">Ouvrir l’outil entrepôt</a></p>}<p>Origine : {({annuaire:'Annuaire Santé',odoo:'Odoo',saisie:'Saisie'})[c.source] || 'Saisie'}{c.annuaire_maj && <> · Annuaire Santé mis à jour le {dateFr(c.annuaire_maj)}</>}</p><p>CIP {c.cip || '—'} · FINESS {c.finess || '—'}</p><p>Commercial : {c.commercial_email || 'Non attribué'} · Logiciel : {c.logiciel || 'Non renseigné'}</p><p>{c.etiquettes?.map(t => <span className="crm-badge" key={t}>{t}</span>)}</p></div><div><strong>{i?.profil || 'Profil non calculé'}</strong><p>{i?.action || 'Aucune action proposée'}</p></div></header>
     <Etat etat={ind} />{i ? <div className="crm-kpis">{[['CA 30 jours', euros(i.ca)], ['Évolution', pourcent(evolution(i.ca, i.prev))], ...(peut('marge','lire') ? [['Marge', euros(i.marge)]] : []), ['Références', i.refs], ['Jours facturés', i.jours], ['Non servi', euros(i.ns_fond + i.ns_cher + i.ns_glp)]].map(([nom,v]) => <div key={nom}><small>{nom}</small><strong>{v ?? '—'}</strong></div>)}</div> : !ind.chargement && <Vide>Aucun indicateur disponible pour ce compte.</Vide>}
+    {i && <Indicateurs key={id} i={i} />}
     <nav className="crm-onglets" aria-label="Rubriques du compte">{Object.entries(TABS).map(([k,v]) => <button key={k} aria-current={onglet === k ? 'page' : undefined} onClick={() => setOnglet(k)}>{v}</button>)}</nav>
     <h2>{TABS[onglet]}</h2>
     {['activites','contacts','opportunites'].includes(onglet) && <Objets key={`${onglet}-${id}-${revision}`} {...{ onglet, id, appel, revision, peut, utilisateur, mutation, busy }} />}
     {onglet === 'reclamations' && <Reclamations etat={reclamations} recharger={() => setRevision(v => v + 1)} />}
-    {onglet === 'indicateurs' && <Indicateurs i={i} />}
     {['commandes','factures'].includes(onglet) && <Documents key={onglet} {...{ appel, id, onglet }} />}
     {onglet === 'informations' && <Informations key={`${c.id}-${c.version}`} {...{ c, peut, mutation, busy, utilisateur }} />}
   </>}</section>;
@@ -52,10 +53,44 @@ function Objets({ onglet, id, appel, revision, peut, utilisateur, mutation, busy
   </>;
 }
 function Indicateurs({ i }) {
-  if (!i) return <Vide>Aucun instantané disponible.</Vide>;
-  const mois = i.ca_mois || [], max = Math.max(1, ...mois.map(m => m.ca));
-  return <><h3>CA des 13 derniers mois</h3><svg className="crm-chart" viewBox="0 0 650 190" role="img" aria-label="Chiffre d’affaires par mois, valeurs détaillées ci-dessous">{mois.map((m,j) => <g key={m.mois}><title>{m.mois} : {euros(m.ca)}</title><rect x={j * 50 + 6} y={150 - Math.max(0,m.ca) / max * 130} width="32" height={Math.max(0,m.ca) / max * 130} rx="3" /><text x={j * 50 + 22} y="175" textAnchor="middle">{m.mois.slice(2)}</text></g>)}</svg><details><summary>Valeurs mensuelles</summary><dl>{mois.map(m => <div key={m.mois}><dt>{m.mois}</dt><dd>{euros(m.ca)}</dd></div>)}</dl></details>
-    <h3>Familles</h3><dl>{[['Fond de rayon', i.ca - i.cher - i.mj - i.glp], ['Spécialités chères',i.cher], ['Mounjaro',i.mj], ['Autres GLP-1',i.glp]].map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{euros(v)}</dd></div>)}</dl><h3>Produits non servis</h3>{!i.non_servis?.length ? <Vide>Aucun produit non servi.</Vide> : <ul>{i.non_servis.map(p => <li key={p.produit_id}>{p.nom || p.produit || p.produit_id} · {euros(p.valeur)}</li>)}</ul>}</>;
+  const [deplie, setDeplie] = useState(false);
+  const produits = [...(i.non_servis || [])].sort((a,b) => b.valeur - a.valeur);
+  const listeId = useId();
+  return <section className="crm-indicateurs" aria-label="Indicateurs du compte">
+    <div className="crm-indicateurs-grille"><div><h3>CA des 13 derniers mois</h3><GraphiqueMois mois={i.ca_mois || []} /></div>
+      <div><h3>Familles</h3><dl>{[['Fond de rayon', i.ca - i.cher - i.mj - i.glp], ['Spécialités chères',i.cher], ['Mounjaro',i.mj], ['Autres GLP-1',i.glp]].map(([k,v]) => <div key={k}><dt>{k}</dt><dd>{euros(v)}</dd></div>)}</dl></div></div>
+    <h3>Produits non servis</h3>{!produits.length ? <Vide>Aucun produit non servi.</Vide> : <><ul id={listeId}>{(deplie ? produits : produits.slice(0,5)).map(p => <li key={p.produit_id}>{p.nom || p.produit || p.produit_id} · {euros(p.valeur)}</li>)}</ul>{produits.length > 5 && <button aria-expanded={deplie} aria-controls={listeId} onClick={() => setDeplie(v => !v)}>{deplie ? 'Voir moins' : `Voir les ${produits.length - 5} autres`}</button>}</>}
+  </section>;
+}
+function GraphiqueMois({ mois }) {
+  const conteneur = useRef(null), bulleId = useId();
+  const [largeur, setLargeur] = useState(650), [actif, setActif] = useState(null);
+  useEffect(() => {
+    const element = conteneur.current;
+    const mesurer = () => setLargeur(element.getBoundingClientRect().width || 650);
+    mesurer();
+    const observer = new ResizeObserver(mesurer); observer.observe(element);
+    const fermer = e => { if (!element.contains(e.target)) setActif(null); };
+    document.addEventListener('pointerdown', fermer);
+    return () => { observer.disconnect(); document.removeEventListener('pointerdown', fermer); };
+  }, []);
+  const max = Math.max(1, ...mois.map(m => m.ca)), pas = largeur / Math.max(1,mois.length);
+  const sommet = m => 210 - Math.max(0,m.ca) / max * 130;
+  const selection = mois[actif];
+  const texte = m => `${libelleMois(m.mois).complet} : ${m.ca === 0 ? 'aucun achat' : `${euros(m.ca)} HT`}`;
+  const position = selection && positionInfobulle({ centre: (actif + .5) * pas, sommet: sommet(selection), largeur });
+  return <><div className="crm-mois" ref={conteneur} onPointerLeave={e => { if (e.pointerType === 'mouse' && !conteneur.current.contains(document.activeElement)) setActif(null); }} onPointerDown={e => { if (!e.target.closest('[data-mois]')) setActif(null); }}>
+    <svg className="crm-chart crm-mois-svg" viewBox={`0 0 ${largeur} 245`} role="group" aria-label="Chiffre d’affaires mensuel HT">
+      {mois.map((m,j) => { const label = libelleMois(m.mois,j === 0); return <g key={m.mois} data-mois={j} tabIndex={0} role="button" aria-label={texte(m)} aria-describedby={actif === j ? bulleId : undefined} className={actif === j ? 'crm-mois-actif' : ''}
+        onPointerEnter={e => { if (e.pointerType !== 'touch') setActif(j); }} onPointerDown={() => setActif(j)} onFocus={() => setActif(j)} onBlur={() => setActif(null)}
+        onKeyDown={e => { if (e.key === 'Escape') setActif(null); if (['Enter',' '].includes(e.key)) { e.preventDefault(); setActif(j); } }}>
+        <title>{texte(m)}</title><rect className="crm-mois-cible" x={j * pas + 1} y="76" width={Math.max(1,pas - 2)} height="168" rx="3" />
+        {m.ca > 0 && <rect className="crm-mois-barre" x={(j + .2) * pas} y={sommet(m)} width={pas * .6} height={210 - sommet(m)} rx="3" />}
+        <text x={(j + .5) * pas} y="225" textAnchor="middle">{label.court}</text>{label.annee && <text x={(j + .5) * pas} y="240" textAnchor="middle">{label.annee}</text>}
+      </g>; })}
+    </svg>
+    {selection && <div id={bulleId} role="tooltip" className="crm-mois-bulle" style={{ left:position.gauche, top:position.haut, width:position.largeur }}><strong>{libelleMois(selection.mois).complet}</strong><span>{selection.ca === 0 ? 'aucun achat' : `${euros(selection.ca)} HT`}</span></div>}
+  </div>{!mois.length && <Vide>Aucune valeur mensuelle disponible.</Vide>}<details><summary>Valeurs mensuelles</summary><dl>{mois.map(m => <div key={m.mois}><dt>{libelleMois(m.mois).complet}</dt><dd>{euros(m.ca)}</dd></div>)}</dl></details></>;
 }
 function Documents({ appel, id, onglet }) {
   const etat = useLecture(appel, `comptes.${onglet}`, { id });
