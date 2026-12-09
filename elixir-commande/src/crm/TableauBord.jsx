@@ -4,7 +4,7 @@ import { Champ, Vide, euros } from './ui';
 import { STATUTS, dateFr } from './client';
 import { Cadre } from './Quotidien';
 import { CourbeCA } from './CourbeCA';
-import { ajouterJours, bornesMois, caCumule, erreurPeriode, eurosSignes, attenduCeSoir, jourParis, joursCalendaires,
+import { ajouterJours, alignerPrecedent, periodePrecedente, bornesMois, caCumule, erreurPeriode, eurosSignes, attenduCeSoir, jourParis, joursCalendaires,
   joursOuvres, libelleMois, libellePeriode, objectifPeriode, projectionMois, quotidienRestant } from './logique';
 
 let choixMemoire = { mode:'trente' };
@@ -49,6 +49,8 @@ function Chiffres({ appel, global, admin, actualisation }) {
   const debut = trente ? (finNuit ? ajouterJours(finNuit, -29) : ajouterJours(aujourdHui, -30)) : enMois ? mois.debut : choix.debut;
   const fin = trente ? finNuit || ajouterJours(aujourdHui, -1) : enMois ? aujourdHui : choix.fin;
   const periode = usePeriode(appel, 'tableau.periode', {debut, fin}, !trente, `${actualisation}:${revision}`);
+  const comparaison = !trente ? periodePrecedente(debut, fin, {mois:enMois}) : null;
+  const precedente = usePeriode(appel, 'tableau.periode', comparaison || {}, !!comparaison, `${actualisation}:${revision}`);
   const marge = usePeriode(appel, 'tableau.marge', {debut, fin}, !trente && admin, `${actualisation}:${revision}`);
   const nuit = global?.dernier?.donnees, i = trente ? nuit?.indicateurs : periode.donnees;
   const objectifMensuel = trente ? global?.objectif_mensuel_global : i?.objectif_mensuel;
@@ -59,6 +61,11 @@ function Chiffres({ appel, global, admin, actualisation }) {
   const attendu = enMois && objectif > 0 ? attenduCeSoir(objectif, aujourdHui) : null;
   const projection = enMois && i ? projectionMois(i.jours, aujourdHui) : null;
   const quotidien = enMois ? quotidienRestant(objectif, i?.ca, aujourdHui) : objectif > 0 ? objectif / joursOuvres(trente ? mois.debut : debut, trente ? mois.fin : fin) : null;
+  const axe = !trente ? joursCalendaires(debut, enMois ? mois.fin : fin) : [];
+  const precedent = precedente.donnees && !precedente.erreur ? alignerPrecedent(axe, precedente.donnees.jours) : undefined;
+  const nomPrecedent = comparaison && enMois ? libelleMois(comparaison.debut.slice(0,7)).complet.split(' ')[0] : null;
+  const libellePrecedent = nomPrecedent ? nomPrecedent[0].toUpperCase() + nomPrecedent.slice(1) : 'Mois précédent';
+  const legendePrecedent = precedente.erreur ? 'Comparaison avec le mois précédent indisponible.' : precedent?.length ? enMois ? `Trait clair : ${nomPrecedent}, au même jour du mois.` : `Trait clair : même période le mois précédent (du ${dateFr(comparaison.debut).slice(0,5)} au ${dateFr(comparaison.fin).slice(0,5)}).` : '';
   const trajectoire = !trente && objectifMensuel > 0 ? joursCalendaires(debut, enMois ? mois.fin : fin).map(jour => ({jour, attendu:objectifPeriode(objectifMensuel, debut, jour)})) : [];
   const lignes = trente ? [...(global?.historique || [])].filter(r => Number.isFinite(r.donnees?.indicateurs?.ca))
     .sort((a,b) => a.periode_fin.localeCompare(b.periode_fin)).map(r => ({jour:r.periode_fin, ca:r.donnees.indicateurs.ca})) :
@@ -112,7 +119,7 @@ function Chiffres({ appel, global, admin, actualisation }) {
         {admin && <Carte titre="Marge" valeur={!trente && !marge.donnees && !marge.erreur ? 'Calcul…' : euros(margeValeur)}>{marge.erreur && !trente ?  <>{marge.erreur} <button onClick={() => setRevision(n => n + 1)}>Réessayer</button></> : margeTaux == null ? 'sur les lignes avec coût connu' : `${pourcent(margeTaux)} du CA`}</Carte>}
       </div>
     </div>
-    <CourbeCA key={`${choix.mode}:${debut}:${fin}`} lignes={lignes} trajectoire={trajectoire} cumul={!trente} objectif={trente ? objectif : null} />
+    <CourbeCA key={`${choix.mode}:${debut}:${fin}`} axe={axe} precedent={precedent} libellePrecedent={libellePrecedent} legendePrecedent={legendePrecedent} lignes={lignes} trajectoire={trajectoire} cumul={!trente} objectif={trente ? objectif : null} />
   </section>;
 }
 

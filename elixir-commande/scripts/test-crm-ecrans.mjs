@@ -1,5 +1,10 @@
 // Tests hors ligne du client utilisé par les écrans, contre les vraies fonctions du banc.
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { libelleMois,positionInfobulle,jourParis,semaine,mesEcheances,estEnRetard,alertesComptes,pipeline,repartition,activiteEquipe,agenda,contactsFiltres } from '../src/crm/logique.js';
 import { creerBancCrm } from './banc/crm-banc.mjs';
 import { creerClient, peutAfficher, csvPage, lireToutes, chargerEcran } from '../src/crm/client.js';
@@ -234,6 +239,51 @@ await test('infobulle contenue dans le graphique, téléphone et grand écran', 
   assert.deepEqual(positionInfobulle({ centre:150,sommet:210,largeur:300 }), { gauche:60,haut:138,largeur:180 });
   assert.equal(positionInfobulle({ centre:20,sommet:10,largeur:100 }).largeur,92);
   assert.equal(positionInfobulle({ centre:20,sommet:10,largeur:100 }).haut,4);
+});
+
+// Compilation JSX en mémoire avec les dépendances déjà utilisées par Vite.
+const require = createRequire(import.meta.url);
+const compilation = await build({entryPoints:['src/crm/CourbeCA.jsx'],bundle:true,write:false,format:'esm',platform:'node',jsx:'automatic',
+  plugins:[{name:'react-partage',setup(b) { b.onResolve({filter:/^react(?:\/|$)/}, a => ({path:pathToFileURL(require.resolve(a.path)).href,external:true})); }}]});
+const { CourbeCA } = await import(`data:text/javascript;base64,${Buffer.from(compilation.outputFiles[0].text).toString('base64')}`);
+const lignesCA = [{jour:'2026-12-01',ca:100,cumul:100,attendu:100}];
+const precedentCA = [{jour:'2026-12-01',cumul:80,jourPrecedent:'2026-11-01'}, {jour:'2026-12-31',cumul:200,jourPrecedent:'2026-11-30'}];
+const rendreCourbe = props => {
+  // React prévient pour useLayoutEffect en SSR ; ici seule la sortie HTML/SVG est vérifiée.
+  const erreur = console.error;
+  console.error = (message, ...args) => { if (!String(message).startsWith('Warning: useLayoutEffect does nothing on the server')) erreur(message,...args); };
+  try { return renderToStaticMarkup(createElement(CourbeCA,props)); } finally { console.error = erreur; }
+};
+await test('graphique mois : comparaison sous la courbe, légende, colonne et étiquettes séparées', () => {
+  const html = rendreCourbe({lignes:lignesCA,cumul:true,precedent:precedentCA,libellePrecedent:'Novembre',
+    trajectoire:[{jour:'2026-12-01',attendu:100},{jour:'2026-12-31',attendu:200}],
+    legendePrecedent:'Trait clair : novembre, au même jour du mois.'});
+  assert.ok(html.indexOf('class="crm-ca-precedent"') < html.indexOf('class="crm-ca-trace"'));
+  assert.ok(html.includes('Trait clair : novembre, au même jour du mois.'));
+  assert.ok(html.includes('<th>Mois précédent</th>'));
+  const ordonnee = label => Number(html.match(new RegExp(`<text x="[^"]+" y="([^"]+)" text-anchor="end">${label}</text>`))[1]);
+  assert.ok(Math.abs(ordonnee('Novembre') - ordonnee('Objectif')) >= 14);
+  assert.equal((html.match(/<tbody>.*?<tr>/g) || []).length,1);
+});
+await test('graphique 30 jours : aucune comparaison ni colonne supplémentaire', () => {
+  const html = rendreCourbe({lignes:lignesCA,objectif:200});
+  assert.ok(!html.includes('crm-ca-precedent')); assert.ok(!html.includes('Trait clair'));
+  assert.ok(!html.includes('<th>Mois précédent</th>')); assert.ok(html.includes('CA sur 30 jours glissants'));
+});
+await test('lecture précédente en panne : CA principal conservé et légende sans alerte', async () => {
+  const appel = async filtres => {
+    const r = await banc.repondre({fn:'crm',corps:{action:'tableau.periode',filtres},entetes:{authorization:'Bearer crm-banc-admin'}});
+    if (r.statut !== 200) throw new Error('Lecture indisponible');
+    return JSON.parse(r.texte).donnees;
+  };
+  const [principal, comparaison] = await Promise.allSettled([
+    appel({debut:'2025-02-13',fin:'2025-02-14'}), appel({debut:'2025-01-13',fin:'2025-01-14'}),
+  ]);
+  assert.equal(principal.status,'fulfilled'); assert.equal(comparaison.status,'rejected');
+  const html = rendreCourbe({lignes:principal.value.jours.map(j => ({...j,cumul:j.ca})),cumul:true,
+    legendePrecedent:'Comparaison avec le mois précédent indisponible.'});
+  assert.ok(html.includes('crm-ca-trace')); assert.ok(html.includes('Comparaison avec le mois précédent indisponible.'));
+  assert.ok(!html.includes('crm-ca-precedent')); assert.ok(!html.includes('role="alert"')); assert.ok(!html.includes('<button'));
 });
 
 console.log(`CRM écrans / banc : ${ok} ok, ${ko} ko`);

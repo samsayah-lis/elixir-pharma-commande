@@ -154,6 +154,28 @@ export function caCumule(jours) {
   let cumul = 0;
   return jours.map(j => { cumul += j.ca; return { ...j, cumul:Math.round(cumul * 100) / 100 }; });
 }
+// Décalage calendaire : les fins de mois restent des fins de mois.
+export function periodePrecedente(debut, fin, { mois } = {}) {
+  if (erreurPeriode(debut, fin, fin)) return null;
+  const reculer = jour => {
+    const courant = bornesMois(jour), precedent = bornesMois(ajouterJours(courant.debut, -1));
+    return jour === courant.fin ? precedent.fin :
+      `${precedent.debut.slice(0, 7)}-${String(Math.min(Number(jour.slice(8)), Number(precedent.fin.slice(8)))).padStart(2, '0')}`;
+  };
+  const periode = mois ? bornesMois(ajouterJours(debut, -1)) : {debut:reculer(debut), fin:reculer(fin)};
+  return erreurPeriode(periode.debut, periode.fin, fin) ? null : periode;
+}
+export function alignerPrecedent(axe, joursPrecedents) {
+  if (!joursPrecedents.length) return [];
+  const sources = [...joursPrecedents].sort((a, b) => a.jour.localeCompare(b.jour));
+  const montants = new Map(sources.map(j => [j.jour, j.ca ?? 0]));
+  const cumuls = caCumule(joursCalendaires(sources[0].jour, sources.at(-1).jour)
+    .map(jour => ({jour, ca:montants.get(jour) ?? 0})));
+  return axe.map((jour, k) => {
+    const source = cumuls[k === axe.length - 1 ? cumuls.length - 1 : Math.min(k, cumuls.length - 1)];
+    return {jour, cumul:source.cumul, jourPrecedent:source.jour};
+  });
+}
 export function graduationsAxe(minimum, maximum) {
   const min = Math.min(0, minimum), max = Math.max(1, maximum), brut = (max - min) / 4;
   const puissance = 10 ** Math.floor(Math.log10(brut));
