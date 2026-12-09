@@ -11,7 +11,8 @@ const identique = (a, b) => !!a && !!b && courriel(a) === courriel(b);
 export function peut(u, action, ressource, r) {
   if (!ROLES.includes(u?.role)) return false;
   const admin = u.role === "admin", commercial = u.role === "commercial", service = u.role === "service_client";
-  if (["tableau", "accueil"].includes(ressource)) return action === "synthese";
+  if (ressource === "tableau") return ["synthese", "periode"].includes(action) || action === "marge" && admin;
+  if (ressource === "accueil") return action === "synthese";
   if (ressource === "import_suivi") return admin && ["apercu", "appliquer"].includes(action);
   if (ressource === "annuaire") return admin && ["etat", "relancer"].includes(action);
   if (ressource === "rapprochements") return admin && ["lister", "valider", "rejeter", "defaire"].includes(action);
@@ -41,7 +42,7 @@ export function peut(u, action, ressource, r) {
 export function droits(u) {
   // Les valeurs « propres » et « prospects » sont des conditions, jamais des autorisations globales.
   return Object.fromEntries(["tableau", "accueil", "comptes", "contacts", "activites", "opportunites", "equipe", "reglages", "journal", "marge", "ca", "indicateurs", "annuaire", "rapprochements", "import_suivi"].map(r => [r,
-    Object.fromEntries(["synthese", "apercu", "appliquer", "defaire", "valider", "rejeter", "chercher", "lire", "lister", "creer", "modifier", "terminer", "attribuer", "archiver", "enregistrer", "compte", "global", "relancer", "etat"].map(a => [a,
+    Object.fromEntries(["synthese", "periode", "marge", "apercu", "appliquer", "defaire", "valider", "rejeter", "chercher", "lire", "lister", "creer", "modifier", "terminer", "attribuer", "archiver", "enregistrer", "compte", "global", "relancer", "etat"].map(a => [a,
       peut(u, a, r) || (u.role === "commercial" && r === "comptes" && ["creer", "modifier"].includes(a) ? "prospects" :
         ["commercial", "service_client"].includes(u.role) && r === "activites" && ["modifier", "terminer"].includes(a) ? "propres" :
           u.role === "commercial" && r === "opportunites" && ["creer", "modifier"].includes(a) ? "propres" : false)]))]));

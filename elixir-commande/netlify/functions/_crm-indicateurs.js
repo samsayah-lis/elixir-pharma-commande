@@ -87,6 +87,13 @@ export function calculerIndicateurs(donnees, { date, cibles, territoire = TERRIT
     a.mq = Math.max(a.mq, Math.max(0, Math.min(l[4], 200) - l[3])); a.srv += l[3];
   }
   const prix = new Map([...nomProd.keys()].map(prod => [prod, arrondir(prixObs.has(prod) ? mediane(prixObs.get(prod)) : PR.get(prod)?.list_price || 0, 2)]));
+  const faits_jours = { jours:Object.fromEntries(Array.from({ length:30 }, (_, n) => [decalerJour(W0, n), { demandes:0, servies:0, manques:[] }])), prix:Object.fromEntries(prix) };
+  for (const [cle, { k, prod, mq }] of day) {
+    const j = faits_jours.jours[JSON.parse(cle)[2]];
+    if (!j) continue;
+    j.demandes++;
+    if (mq > 0) j.manques.push([k, prod, mq]); else j.servies++;
+  }
   const pp = new Map();
   for (const { k, prod, mq, srv } of day.values()) {
     const a = obtenir(pp, JSON.stringify([k, prod]), () => ({ k, prod, mq: 0, srv: 0, n: 0, ok: 0 }));
@@ -170,6 +177,6 @@ export function calculerIndicateurs(donnees, { date, cibles, territoire = TERRIT
     ca_jour_ouvre: joursOuvres.size ? caOuvre / joursOuvres.size : 0, part_servie: controle.demandes ? controle.ok / controle.demandes : 0,
     part_servie_coeur: controle.coeur_dem ? controle.coeur_ok / controle.coeur_dem : 0, non_servi: controle.ns_total,
     demandes_isolees: arrondir(sum(produits.filter(x => x.n_dem === 1 && x.q_ns * x.prix >= params.seuil_isolee).map(x => x.q_ns * x.prix)), 2) };
-  return { pharmacies, pharmacies_historiques, produits, laboratoires, controle, indicateurs, params, periode: [W0, date], precedente: [V0, V1],
+  return { faits_jours, pharmacies, pharmacies_historiques, produits, laboratoires, controle, indicateurs, params, periode: [W0, date], precedente: [V0, V1],
     lu_le: donnees.meta?.lu_le || date, releve_logiciels: null, codes_postaux_a_corriger: pharmacies.filter(x => !/^\d{5}$/.test(x.zip)).map(x => x.nom) };
 }

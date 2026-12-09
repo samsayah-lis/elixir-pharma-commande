@@ -11,13 +11,14 @@ export function creerCacheCrm(deps = {}) {
   const prefixe = empreinte(['crm-v2', deps.url ?? process.env.SUPABASE_URL ?? 'non-configure']);
   const generation = `${prefixe}/generation`;
   const magasin = () => deps.cacheMagasin === undefined ? getStore({ name:'crm-cache',consistency:'strong' }) : deps.cacheMagasin;
-  async function limite(promesse) {
+  async function limite(appel) {
+    if (deps.budget) return deps.budget.executer(() => appel(), 750);
     let timer;
-    try { return await Promise.race([promesse,new Promise((_,rejeter)=>{timer=setTimeout(()=>rejeter(new Error('Cache indisponible')),750);})]); }
+    try { return await Promise.race([Promise.resolve().then(appel),new Promise((_,rejeter)=>{timer=setTimeout(()=>rejeter(new Error('Cache indisponible')),750);})]); }
     finally { clearTimeout(timer); }
   }
   async function lireGeneration(store) {
-    const r = await limite(store.getWithMetadata(generation,{type:'json',consistency:'strong'}));
+    const r = await limite(() => store.getWithMetadata(generation,{type:'json',consistency:'strong'}));
     if (r && (!Number.isSafeInteger(r.data?.numero) || r.data.numero<0)) throw new Error('Génération illisible');
     return r;
   }
@@ -27,7 +28,7 @@ export function creerCacheCrm(deps = {}) {
         const store=magasin();
         for(let n=0;n<12;n++){
           const r=await lireGeneration(store);
-          const e=await limite(store.setJSON(generation,{numero:(r?.data.numero || 0)+1},r?{onlyIfMatch:r.etag}:{onlyIfNew:true}));
+          const e=await limite(() => store.setJSON(generation,{numero:(r?.data.numero || 0)+1},r?{onlyIfMatch:r.etag}:{onlyIfNew:true}));
           if(e.modified)return;
         }
       } catch { /* l'écriture métier reste réussie même si Blobs est indisponible */ }
@@ -37,7 +38,7 @@ export function creerCacheCrm(deps = {}) {
       try {
         store=magasin();g=(await lireGeneration(store))?.data.numero || 0;
         cle=`${prefixe}/${g}/${empreinte([action,params])}`;
-        const entree=await limite(store.get(cle,{type:'json',consistency:'strong'}));
+        const entree=await limite(() => store.get(cle,{type:'json',consistency:'strong'}));
         const age=maintenant().getTime()-entree?.date;
         if(entree && age>=0 && age<DUREE_CACHE && entree.generation===g)return entree.donnees;
       } catch { return calculer(); }
@@ -45,7 +46,7 @@ export function creerCacheCrm(deps = {}) {
       try {
         // Une écriture survenue pendant le calcul rend ce résultat non réutilisable.
         if(((await lireGeneration(store))?.data.numero || 0)===g)
-          await limite(store.setJSON(cle,{generation:g,date:maintenant().getTime(),donnees}));
+          await limite(() => store.setJSON(cle,{generation:g,date:maintenant().getTime(),donnees}));
       } catch { /* aucun message de cache dans la réponse publique */ }
       return donnees;
     },

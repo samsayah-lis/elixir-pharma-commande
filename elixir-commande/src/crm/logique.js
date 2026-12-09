@@ -96,3 +96,105 @@ export function positionInfobulle({ centre, sommet, largeur, largeurBulle = 180,
   const taille = Math.min(largeurBulle, disponible);
   return { gauche: Math.max(marge, Math.min(centre - taille / 2, largeur - marge - taille)), haut: Math.max(marge, sommet - hauteurBulle - 8), largeur: taille };
 }
+
+// Calendrier national français (hors particularités locales), dates ISO inclusives.
+export function joursCalendaires(debut, fin) {
+  const jours = [];
+  for (let j = debut; j <= fin; j = ajouterJours(j, 1)) jours.push(j);
+  return jours;
+}
+export function bornesMois(jour) {
+  const debut = `${jour.slice(0, 7)}-01`, suivant = new Date(`${debut}T12:00:00Z`);
+  suivant.setUTCMonth(suivant.getUTCMonth() + 1);
+  return { debut, fin:ajouterJours(suivant.toISOString().slice(0, 10), -1) };
+}
+function feries(annee) {
+  // Comput grégorien de Meeus : dimanche de Pâques.
+  const a = annee % 19, b = Math.floor(annee / 100), c = annee % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  const paques = `${annee}-${String(Math.floor(n / 31)).padStart(2, '0')}-${String(n % 31 + 1).padStart(2, '0')}`;
+  return new Set([...['01-01','05-01','05-08','07-14','08-15','11-01','11-11','12-25'].map(j => `${annee}-${j}`), ...[1,39,50].map(n => ajouterJours(paques, n))]);
+}
+export function joursOuvres(debut, fin) {
+  const annees = new Map();
+  return joursCalendaires(debut, fin).filter(j => {
+    const annee = Number(j.slice(0, 4));
+    if (!annees.has(annee)) annees.set(annee, feries(annee));
+    return ![0,6].includes(new Date(`${j}T12:00:00Z`).getUTCDay()) && !annees.get(annee).has(j);
+  }).length;
+}
+export function objectifPeriode(objectifMensuel, debut, fin) {
+  if (!(objectifMensuel > 0)) return null;
+  let objectif = 0;
+  for (let j = debut; j <= fin;) {
+    const mois = bornesMois(j), dernier = fin < mois.fin ? fin : mois.fin;
+    objectif += objectifMensuel * joursOuvres(j, dernier) / joursOuvres(mois.debut, mois.fin);
+    j = ajouterJours(mois.fin, 1);
+  }
+  return objectif;
+}
+export function attenduCeSoir(objectif, aujourdHui) {
+  return objectifPeriode(objectif, bornesMois(aujourdHui).debut, aujourdHui);
+}
+export function projectionMois(jours, aujourdHui) {
+  const mois = bornesMois(aujourdHui), hier = ajouterJours(aujourdHui, -1), ecoules = joursOuvres(mois.debut, hier);
+  if (!ecoules) return null;
+  const ca = jours.filter(j => j.jour >= mois.debut && j.jour <= hier && joursOuvres(j.jour, j.jour)).reduce((s, j) => s + j.ca, 0);
+  return ca / ecoules * joursOuvres(mois.debut, mois.fin);
+}
+export function quotidienRestant(objectif, ca, aujourdHui) {
+  if (!(objectif > 0) || ca == null) return null;
+  const restants = joursOuvres(ajouterJours(aujourdHui, 1), bornesMois(aujourdHui).fin);
+  return restants ? Math.max(0, objectif - ca) / restants : null;
+}
+export function caCumule(jours) {
+  let cumul = 0;
+  return jours.map(j => { cumul += j.ca; return { ...j, cumul:Math.round(cumul * 100) / 100 }; });
+}
+export function graduationsAxe(minimum, maximum) {
+  const min = Math.min(0, minimum), max = Math.max(1, maximum), brut = (max - min) / 4;
+  const puissance = 10 ** Math.floor(Math.log10(brut));
+  const pas = [1, 2, 2.5, 5, 10, 20].map(n => n * puissance).find(n => n >= brut && Math.ceil(max / n) - Math.floor(min / n) <= 4);
+  const bas = Math.floor(min / pas) * pas, haut = Math.ceil(max / pas) * pas;
+  return Array.from({length:Math.round((haut - bas) / pas) + 1}, (_, n) => Number((bas + n * pas).toPrecision(12)));
+}
+export function montantCourt(n) {
+  const diviseur = Math.abs(n) >= 1e6 ? 1e6 : Math.abs(n) >= 1e3 ? 1e3 : 1;
+  return `${(n / diviseur).toLocaleString('fr-FR', {maximumFractionDigits:1})}\u00a0${diviseur === 1e6 ? 'M€' : diviseur === 1e3 ? 'k€' : '€'}`;
+}
+export function erreurPeriode(debut, fin, aujourdHui) {
+  const valide = j => /^\d{4}-\d{2}-\d{2}$/.test(j) && Number.isFinite(new Date(j).getTime()) && new Date(j).toISOString().slice(0,10) === j;
+  if (!valide(debut) || !valide(fin) || debut < '2025-01-01' || fin > aujourdHui || debut > fin || (new Date(fin) - new Date(debut)) / 86400000 >= 366)
+    return 'Choisissez des dates valides du 1er janvier 2025 à aujourd’hui, dans l’ordre, sur 366 jours au maximum.';
+  return '';
+}
+export function libellePeriode(debut, fin) {
+  const format = (j, options) => new Date(`${j}T12:00:00Z`).toLocaleDateString('fr-FR', {timeZone:'UTC', ...options}).replace(/^1\b/, '1er');
+  const memeMois = debut.slice(0,7) === fin.slice(0,7);
+  return `Du ${format(debut, memeMois ? {day:'numeric'} : {day:'numeric', month:'long', year:'numeric'})} au ${format(fin, {day:'numeric', month:'long', year:'numeric'})}`;
+}
+
+export const eurosSignes = n => n == null ? '—' : `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('fr-FR', {style:'currency', currency:'EUR', maximumFractionDigits:0})}`;
+export const dateLongueCA = jour => new Date(`${jour}T12:00:00Z`).toLocaleDateString('fr-FR', {
+  weekday:'long', day:'numeric', month:'long', year:'numeric', timeZone:'UTC',
+}).replace(/\b1\b/, '1er');
+export function positionBulleCA({ centre, sommet, largeur, hauteur = 260, largeurBulle = 220, hauteurBulle }) {
+  const marge = 4, ecart = 14, taille = Math.min(largeurBulle, largeur - 2 * marge);
+  const droite = centre + ecart, gauche = centre - ecart - taille;
+  if (droite + taille <= largeur - marge || gauche >= marge) return {
+    gauche:droite + taille <= largeur - marge ? droite : gauche,
+    haut:Math.max(marge, Math.min(sommet - hauteurBulle / 2, hauteur - marge - hauteurBulle)), largeur:taille, hauteurCadre:hauteur,
+  };
+  // Le composant réserve cette hauteur sur les petits écrans : même au milieu,
+  // le texte complet tient dans la moitié opposée, à distance du point.
+  const hauteurCadre = Math.max(hauteur, 2 * (hauteurBulle + ecart + marge));
+  return { gauche:Math.max(marge, Math.min(centre - taille / 2, largeur - taille - marge)),
+    haut:sommet < hauteur / 2 ? Math.max(hauteurCadre / 2, sommet + ecart) : Math.min(marge, sommet - ecart - hauteurBulle),
+    largeur:taille, hauteurCadre };
+}
+export function pointsEspaces(abscisses, minimum = 14) {
+  return abscisses.every((x, n) => !n || x - abscisses[n - 1] >= minimum);
+}

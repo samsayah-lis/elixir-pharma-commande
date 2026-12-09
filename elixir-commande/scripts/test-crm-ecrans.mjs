@@ -137,7 +137,7 @@ await test('banc : toutes les rubriques lisibles, réglages et recherche réserv
   for(const nom of ['admin','commercial','service','lecture']){
     const client=creerClient({http,session:null,enregistrer:()=>{}});await client.connexion(`${nom}@banc.test`,'inventé');
     for(const r of ['comptes','contacts','activites','opportunites'])assert.ok((await lireToutes(client.appel,r)).length>0);
-    const global=(await client.appel('indicateurs.global')).donnees;assert.ok(global.objectif_mensuel_global>0);assert.equal(global.historique.length,5);assert.equal(Object.hasOwn(global.dernier.donnees,'marge'),nom==='admin');
+    const global=(await client.appel('indicateurs.global')).donnees;assert.ok(global.objectif_mensuel_global>0);assert.equal(global.historique.length,17);assert.equal(Object.hasOwn(global.dernier.donnees,'marge'),nom==='admin');
     for(const [action,extra] of [['equipe.lister',{}],['reglages.lire',{}],['journal.lister',{}],['equipe.chercher',{donnees:{email:'nouveau@banc.test'}}]]){
       if(nom==='admin')assert.ok((await client.appel(action,extra)).donnees);else await assert.rejects(()=>client.appel(action,extra),e=>e.status===403);
     }

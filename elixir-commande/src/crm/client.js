@@ -111,7 +111,7 @@ export function cacheEcran(appel,ecran,filtres={}) {
   return entree ? {donnees:transformerEcran(ecran,entree.valeur.donnees),maj:entree.date} : null;
 }
 const normaliser=v=>Array.isArray(v)?v.map(normaliser):v && typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normaliser(v[k])])):v;
-export const estLectureCrm=action=>/\.(lister|lire|synthese|compte|global|etat|commandes|factures|reclamations)$/.test(action);
+export const estLectureCrm=action=>/\.(lister|lire|synthese|periode|marge|compte|global|etat|commandes|factures|reclamations)$/.test(action);
 export function creerMemoireCrm(maintenant=()=>Date.now()) {
   const entrees=new Map(),enCours=new Map();let generation=0,identite;
   const cle=(action,params)=>JSON.stringify([action,normaliser(params)]);

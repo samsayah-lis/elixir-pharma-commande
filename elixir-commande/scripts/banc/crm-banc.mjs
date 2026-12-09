@@ -1,3 +1,6 @@
+import { creerJoursCrm } from '../../netlify/functions/_crm-jours.js';
+import { decalerJour } from '../../netlify/functions/_crm-indicateurs.js';
+import { jourParis } from '../../netlify/functions/_crm-synthese.js';
 import { creerCacheCrm } from '../../netlify/functions/_crm-cache.js';
 // Développement seulement : données et montants inventés, aucun accès à un service.
 import { createHmac, randomUUID } from 'node:crypto';
@@ -111,7 +114,7 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
   utilisateurs.nouveau = { id:identifiant(950),email:'nouveau@banc.test',app_metadata:{} };
   const membres = ['admin','commercial','service','lecture'];
   tables.crm_equipe = membres.map((k,n) => ({ id:identifiant(5000+n),utilisateur_id:utilisateurs[k].id,email:utilisateurs[k].email,nom_affiche:`Membre fictif ${n+1}`,role:utilisateurs[k].app_metadata.role,territoires:n%2?['75']:['69'],objectif_mensuel:1234+n*111,actif:true,version:1,created_at:jour(-60),updated_at:jour(-10) }));
-  tables.crm_reglages.push({ id:identifiant(6000),version:1,created_at:jour(-60),updated_at:jour(-5),objectif_mensuel_global:65432,jalons:{ [jour(15).slice(0,10)]:76543 },cibles_indicateurs:{ fond_de_rayon:321,specialites_cheres:234,glp1:123,seuil_demande_isolee:45,origine:'Cibles inventées du banc' },territoire_indicateurs:['75','69'] });
+  tables.crm_reglages.push({ id:identifiant(6000),version:1,created_at:jour(-60),updated_at:jour(-5),objectif_mensuel_global:15000000,jalons:{ [jour(15).slice(0,10)]:76543 },cibles_indicateurs:{ fond_de_rayon:321,specialites_cheres:234,glp1:123,seuil_demande_isolee:45,origine:'Cibles inventées du banc' },territoire_indicateurs:['75','69'] });
   tables.crm_synchros.push({ id:identifiant(7000),version:1,debut:jour(0,4),fin:jour(0,5),statut:'termine',compteurs:{crees:45,modifies:0,ignores:0,instantanes:46},erreur:null,created_at:jour(0,4),updated_at:jour(0,5) });
   const etapes=['a_qualifier','premier_contact','rdv','proposition','ouverture_compte','gagnee','perdue'];
   tables.crm_comptes.forEach(c=>{c.created_at=jour(-60);});
@@ -125,8 +128,15 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
   });
   tables.crm_opportunites.forEach((o,n)=>{o.etape=etapes[n%7];o.probabilite=[0,20,40,65,80,100,0][n%7];o.date_visee=jour(15).slice(0,10);o.proprietaire_email=n%3?'commercial@banc.test':'admin@banc.test';o.motif_perte=o.etape==='perdue'?'Projet fictif reporté':null;});
   for(const i of tables.crm_indicateurs){const n=i.odoo_id,p=i.donnees;p.depuis=jour(n%5===0?-20:-150).slice(0,7);if(n%7===0){p.ca=0;p.profil='E – Sans achat depuis 30 jours';p.action='1 – Rappeler : aucun achat depuis 30 jours';}else if(n%5===0)p.action='2 – Accueil : cliente depuis moins de deux mois';else if(n%3===0){p.prev=p.ca*3;p.action='1 – Rappeler : achats en baisse de plus de moitié';}p.marge=p.ca*.17;p.ca_avec_cout=p.ca;}
-  const periodes=[...new Set(tables.crm_indicateurs.map(i=>i.periode_fin))];
-  for(const periode_fin of periodes){const lignes=tables.crm_indicateurs.filter(i=>i.periode_fin===periode_fin).map(i=>i.donnees),ca=lignes.reduce((s,p)=>s+p.ca,0),ns=lignes.reduce((s,p)=>s+p.ns_fond+p.ns_cher+p.ns_glp,0);tables.crm_indicateurs.push({odoo_id:0,periode_fin,calcule_le:periode_fin+'T05:00:00Z',donnees:{indicateurs:{date:periode_fin,ca,ca_jour_ouvre:ca/21,pharmacies_actives:lignes.filter(p=>p.ca>0).length,part_servie:.83,non_servi:ns},marge:ca*.17,ca_avec_cout:ca,marge_taux:.17,controle:{ca,ns_total:ns},periode:[jour(-29).slice(0,10),periode_fin],produits:[],laboratoires:[]}});}
+  // 17 instantanés quotidiens ; montants entièrement inventés pour éprouver les cartes.
+  for (let n = 0; n < 17; n++) {
+    const periode_fin = decalerJour(jourParis(date), -1 - n), ca = 12345678 - n * 111111;
+    tables.crm_indicateurs.push({odoo_id:0, periode_fin, calcule_le:periode_fin+'T05:00:00Z', donnees:{
+      indicateurs:{date:periode_fin, ca, ca_moyen:ca/42, ca_jour_ouvre:ca/21, pharmacies_actives:42, part_servie:.83, non_servi:2345678},
+      marge:ca*.024, ca_avec_cout:ca, marge_taux:.024, controle:{ca, ns_total:2345678},
+      periode:[decalerJour(periode_fin, -29), periode_fin], produits:[], laboratoires:[],
+    }});
+  }
   tables.crm_journal.push(...['comptes','contacts','activites','opportunites','equipe','reglages'].map((objet,n)=>({id:identifiant(8000+n),objet,objet_id:tables[`crm_${objet}`][0].id,action:`${objet}.creer`,acteur_email:'admin@banc.test',created_at:jour(-n),avant:null,apres:structuredClone(tables[`crm_${objet}`][0])})));
   if (volume === 'grand') {
     // Uniquement des copies fictives : même distribution de cas que le petit banc.
@@ -229,14 +239,33 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
     return json(sorties);
   }
   async function fauxOdoo(model,method,args,kw) {
+    if (model === 'res.partner' && method === 'search_read' && args[0][0] === '|') return [{id:1,cip:'2000001'}, {id:2,ref:'2000002'}];
+    if (method === 'read_group' && ['account.move','account.move.line'].includes(model)) {
+      const domaine = args[0], champ = model === 'account.move' ? 'invoice_date' : 'date';
+      const debut = domaine.find(x => x[0] === champ && x[1] === '>=')[2];
+      const fin = domaine.find(x => x[0] === champ && x[1] === '<=')[2];
+      await new Promise(resolve => setTimeout(resolve, 600));
+      // Scénario d'erreur documenté : toute plage commençant le 13 janvier 2025.
+      if (debut === '2025-01-13') throw new Error('Panne Odoo fictive');
+      const jours = [];
+      for (let j = debut; j <= fin; j = decalerJour(j, 1)) jours.push(j);
+      if (model === 'account.move.line') {
+        const avoir = domaine.some(x => x[0] === 'move_type' && x[2] === 'out_refund');
+        return [{purchase_price:100, quantity:jours.length * (avoir ? 1 : 100), price_subtotal:jours.length * (avoir ? 120 : 15000)}];
+      }
+      if (args[2][0] === 'commercial_partner_id') return [{commercial_partner_id:[1],amount_untaxed_signed:jours.length * 456789}];
+      return jours.map(j => ({__range:{'invoice_date:day':{from:j}},amount_untaxed_signed:456789}));
+    }
     if(model==='res.partner' && method==='search_read'){const id=args[0].find(x=>x[0]==='commercial_partner_id')[2];return [{id:10000+id}];}
     if (model !== 'account.move' || method !== 'search_read') throw new Error('Lecture non simulée');
     if (kw.offset) return [];
     const n = args[0].find(x => x[0] === 'partner_id.commercial_partner_id')?.[2];
     return [{ id:n*10,name:`FACT-FICTIVE-${n}`,invoice_date:'2026-11-10',move_type:'out_invoice',amount_untaxed:150+n,is_move_sent:true },{ id:n*10+1,name:`AVOIR-FICTIF-${n}`,invoice_date:'2026-11-12',move_type:'out_refund',amount_untaxed:12,is_move_sent:false }];
   }
-  const cacheMagasin=creerBlobsMemoire();
-  const deps = { cacheMagasin, entrepotUrl:'https://entrepot-fictif.test',reclamationsSecret:'secret-de-banc-reclamations-invente-uniquement',siteUrl:'https://site-fictif.test',cronSecret:'cron-fictif',fetch:fauxFetch,url:'https://supabase-fictif.test',cle:'serveur-fictif',authCle:'auth-fictive',adminEmail:'',maintenant,odoo:fauxOdoo,rateLimit:() => null };
+  const cacheMagasin=creerBlobsMemoire(), joursMagasin=creerBlobsMemoire();
+  const deps = { cacheMagasin, joursMagasin, entrepotUrl:'https://entrepot-fictif.test',reclamationsSecret:'secret-de-banc-reclamations-invente-uniquement',siteUrl:'https://site-fictif.test',cronSecret:'cron-fictif',fetch:fauxFetch,url:'https://supabase-fictif.test',cle:'serveur-fictif',authCle:'auth-fictive',adminEmail:'',maintenant,odoo:fauxOdoo,rateLimit:() => null };
+  await creerJoursCrm(deps).enregistrer({jours:Object.fromEntries(Array.from({length:30}, (_, n) =>
+    [decalerJour(jourParis(date), -1 - n), {demandes:100, servies:83, manques:[[1,1,7 + n % 3]]}])), prix:{1:12345}});
   const handlerAnnuaire=creerHandlerAnnuaire({...deps,autoriser:e=>e.headers?.['x-cron-secret']==='cron-fictif'});
   const handlers = { crm:creerHandlerCrm(deps),'crm-login':creerHandlerLogin(deps) };
   return { tables,utilisateurs,deps,annuaire,handlerAnnuaire,appels,cacheMagasin,async repondre({ fn,methode='POST',corps,entetes={} }) {

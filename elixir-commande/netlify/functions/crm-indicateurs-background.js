@@ -1,3 +1,4 @@
+import { creerJoursCrm } from './_crm-jours.js';
 import { creerCacheCrm, initialiserCacheCrm } from "./_crm-cache.js";
 // Synchronisation nocturne, lecture Odoo seule. Aucun appel lors de l'import du module.
 import { odoo } from "./_odoo-rpc.js";
@@ -103,7 +104,7 @@ export function creerHandlerIndicateurs(deps = {}) {
         // hors_cible : ni fiche ni instantané du compte réécrit ; le global reste celui du plan.
         if (resultat !== "ignores") instantanes.push({ odoo_id: p.id, donnees: p });
       }
-      const { pharmacies: lignes, pharmacies_historiques: historiques, ...global } = r;
+      const { pharmacies: lignes, pharmacies_historiques: historiques, faits_jours, ...global } = r;
       // Les anciennes clientes sont stockées individuellement ; le global reste celui du plan.
       void historiques;
       global.marge = arrondir(lignes.reduce((n, p) => n + p.marge, 0), 2);
@@ -112,6 +113,7 @@ export function creerHandlerIndicateurs(deps = {}) {
       instantanes.push({ odoo_id: 0, donnees: global }); compteurs.instantanes = instantanes.length;
       verifierDelai();
       await stock.publierIndicateurs(passage.id, instantanes, compteurs);
+      try { await creerJoursCrm(deps).enregistrer(faits_jours); } catch { /* publication déjà réussie */ }
       return reponse(200, { termine: true, compteurs });
     } catch {
       if (passage) await stock.echouerSynchro(passage.id, compteurs).catch(() => {});
