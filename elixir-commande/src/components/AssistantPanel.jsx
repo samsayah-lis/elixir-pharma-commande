@@ -20,12 +20,12 @@ import { ouvrir, nouvelle, envoyer, decider, attendreReponse, telecharger, litMe
 import { heureFr, nomFichier, libelleCommande } from "./assistant/format.js";
 
 const LONGUEUR_MAX = 2000, SEUIL_COMPTEUR = 1800;
-// pastilles d'accueil : libellé affiché → phrase envoyée (retour et réclamation séparés le 21/11/2026, demande de Zineb)
+// Raccourcis : libellé affiché → phrase envoyée (retour et réclamation séparés le 21/11/2026, demande de Zineb)
 const PASTILLES = [
+  ["Demander un retour", "Je voudrais faire une demande de retour."],
   ["Faire une réclamation", "Je voudrais faire une réclamation."],
-  ["Faire un retour", "Je voudrais faire une demande de retour."],
-  ["Bon de livraison", "Je voudrais un bon de livraison."],
-  ["Duplicata d'une facture", "Je voudrais le duplicata d'une facture."],
+  ["Duplicata de facture", "Je voudrais le duplicata d'une facture."],
+  ["BL de ma dernière livraison", "Je voudrais les bons de livraison de ma dernière livraison."],
   ["Relevé de facturation", "Je voudrais un relevé de facturation."],
   ["Où en est ma commande ?", "Où en est ma commande ?"],
 ];
@@ -37,6 +37,22 @@ const masque = { position: "absolute", width: 1, height: 1, overflow: "hidden", 
 const pastille = { ...ui.pill(false), background: undefined, color: undefined };   // fond et survol : classe ex-filtre
 const pastilleLigne = { ...ui.btn("ligne", "s"), background: undefined, height: 36, fontSize: 13, fontWeight: 600, boxShadow: `inset 0 0 0 1.5px ${T.lineField}` };
 const FOCUSABLES = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+// Même liste à l'accueil et au-dessus de la saisie ; le conseiller garde son bouton à filet.
+function Pastilles({ conseillerSeul, occupe, envoyerTexte, compact = false }) {
+  const liste = [...(conseillerSeul ? [] : PASTILLES), DIGIPHARMACIE, CONSEILLER];
+  return liste.map(([lib, phrase]) => {
+    const conseiller = lib === CONSEILLER[0];
+    const style = conseiller ? pastilleLigne : pastille;
+    return (
+      <button key={lib} type="button" className={conseiller ? "ex-btn-ligne" : "ex-filtre"}
+        style={compact ? { ...style, flexShrink: 0, whiteSpace: "nowrap", height: 32, minHeight: 32 } : style}
+        disabled={occupe} onClick={() => envoyerTexte(phrase)}>
+        {conseiller && <Icone nom="bulle" taille={15} />}{lib}
+      </button>
+    );
+  });
+}
 
 // élément encore affiché (le tiroir de menu fermé est masqué par visibility) : là où le focus peut revenir
 const visible = (el) => !!el && el.isConnected && el !== document.body && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
@@ -423,13 +439,7 @@ function Conversation({ identite, auth, mobile, pharmacyName, acting, contexte, 
               Bonjour{nomPharmacie ? `, ${nomPharmacie}` : ""}. {conseillerSeul ? "Je peux transmettre votre demande à l'équipe Elixir." : "Je peux vous aider pour :"}
             </p>
             <div className="ex-assistant__pastilles">
-              {!conseillerSeul && PASTILLES.map(([lib, phrase]) => (
-                <button key={lib} type="button" className="ex-filtre" style={pastille} disabled={occupe} onClick={() => envoyerTexte(phrase)}>{lib}</button>
-              ))}
-              <button type="button" className="ex-filtre" style={pastille} disabled={occupe} onClick={() => envoyerTexte(DIGIPHARMACIE[1])}>{DIGIPHARMACIE[0]}</button>
-              <button type="button" className="ex-btn-ligne" style={pastilleLigne} disabled={occupe} onClick={() => envoyerTexte(CONSEILLER[1])}>
-                <Icone nom="bulle" taille={15} />{CONSEILLER[0]}
-              </button>
+              <Pastilles conseillerSeul={conseillerSeul} occupe={occupe} envoyerTexte={envoyerTexte} />
             </div>
             <div style={{ ...ui.encart("neutral"), fontSize: 12, marginTop: 16 }}>
               Assistant automatique. Il consulte vos factures et commandes Elixir ; il ne voit pas vos règlements. Aucune demande n'est envoyée sans votre confirmation.{" "}
@@ -481,6 +491,13 @@ function Conversation({ identite, auth, mobile, pharmacyName, acting, contexte, 
             <button type="button" className="ex-btn-discret" onClick={() => setAvis(null)} aria-label="Masquer ce message" title="Masquer"
               style={{ ...ui.rond(28), flexShrink: 0 }}><Icone nom="fermer" taille={14} /></button>
           )}
+        </div>
+      )}
+
+      {phase === "pret" && messages.length > 0 && (
+        <div role="group" aria-label="Raccourcis" style={{ display: "flex", flexWrap: "nowrap", alignItems: "center", gap: 8,
+          flexShrink: 0, overflowX: "auto", scrollbarWidth: "thin", padding: "5px 16px 6px", borderTop: `1px solid ${T.lineSoft}`, background: T.paper }}>
+          <Pastilles conseillerSeul={conseillerSeul} occupe={occupe} envoyerTexte={envoyerTexte} compact />
         </div>
       )}
 

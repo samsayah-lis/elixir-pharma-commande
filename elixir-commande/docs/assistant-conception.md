@@ -83,12 +83,16 @@ Poids : 216 octets de plus dans le bundle des pharmacies (part de l'assistant : 
 
 **Accueil**
 - « Bonjour, PHARMACIE DE L'AVENIR. Je peux vous aider pour : »
-- Cinq pastilles `ui.pill(false)` qui envoient une phrase toute faite :
-  - « Duplicata d'une facture » ;
+- Huit raccourcis qui envoient une phrase toute faite, dans cet ordre :
+  - « Demander un retour » ;
+  - « Faire une réclamation » ;
+  - « Duplicata de facture » ;
+  - « BL de ma dernière livraison » ;
   - « Relevé de facturation » ;
   - « Où en est ma commande ? » ;
-  - « Demande de retour ou réclamation » ;
-  - « Parler à un conseiller » (bouton à filet).
+  - « Recevoir mes codes Digipharmacie » ;
+  - « Parler à un conseiller » (bouton à filet avec icône).
+- Les comptes limités voient uniquement Digipharmacie et le conseiller. Dès le premier message, les mêmes raccourcis restent accessibles après la ligne d'état et les avis, juste au-dessus de la saisie : une seule rangée défilant horizontalement, d'environ 44 px, nommée « Raccourcis ». Les boutons sont désactivés pendant une réponse.
 - Encart `ui.encart("neutral")`, 12 px : « Assistant automatique. Il consulte vos factures et commandes Elixir ; il ne voit pas vos règlements. Aucune demande n'est envoyée sans votre confirmation. » Suivi du lien « Vos données ».
 
 **Messages**

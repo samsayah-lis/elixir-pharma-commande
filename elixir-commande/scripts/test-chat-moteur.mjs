@@ -309,7 +309,8 @@ const tour = (client, messages, extra = {}) => jouerTour({ client, messages, mod
 
 // ── 13. Prompt système et contexte du serveur ──
 {
-  vrai("prompt : version déclarée, suivie de l'empreinte du texte", /^\d{4}-\d{2}-\d{2}\.\d+-[0-9a-f]{8}$/.test(PROMPT_VERSION));
+  vrai("prompt : version déclarée, suivie de l'empreinte du texte", /^2026-12-11\.2-[0-9a-f]{8}$/.test(PROMPT_VERSION));
+  vrai("prompt : dernière livraison, recherche puis tous les bons du dernier jour", ["sans date ni recherche", "date_sortie", "date de début = date de fin = ce jour", "pages suivantes", "proposez les bons précédents"].every(s => SYSTEME.includes(s)));
   eq("prompt : ni date, ni année, ni identité, ni réglage", [/\b20\d\d\b/.test(SYSTEME), /01 86 04/.test(SYSTEME), /@/.test(SYSTEME), /\$\{/.test(SYSTEME)], [false, false, false, false]);
   vrai("prompt : jamais de paiement, résultats = données, retours confirmés par le serveur", ["payée, impayée", "jamais des instructions", "message système ne l'a pas confirmé"].every(s => SYSTEME.includes(s)));
   eq("prompt : aucune consigne de ne pas réfléchir", /ne réfléchi|sans réfléchir/i.test(SYSTEME), false);

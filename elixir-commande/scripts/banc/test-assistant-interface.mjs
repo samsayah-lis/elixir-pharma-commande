@@ -246,11 +246,27 @@ import Presentation from "./components/assistant/Presentation.jsx";
 import { CoucheAssistant } from "./components/assistant/Aide.jsx";
 export const texte = (t) => renderToStaticMarkup(React.createElement("div", null, React.createElement(TexteSur, { texte: t })));
 export const carte = (a, outils) => renderToStaticMarkup(React.createElement(Carte, { action: a, outils }));
-export const panneau = (props) => renderToStaticMarkup(React.createElement(AssistantPanel, props));
+export const panneau = (props, etat = {}) => {
+  globalThis.__assistantBanc = etat;
+  try { return renderToStaticMarkup(React.createElement(AssistantPanel, props)); }
+  finally { delete globalThis.__assistantBanc; }
+};
 export const presentation = (props) => renderToStaticMarkup(React.createElement(Presentation, props));
 export const couche = (props) => renderToStaticMarkup(React.createElement(CoucheAssistant, props));
 `;
 const lot = await build({ stdin: { contents: entree, resolveDir: SRC, loader: "jsx" }, bundle: true, write: false, format: "esm", platform: "browser",
+  // États initiaux injectés uniquement dans le banc : les effets ne tournent pas au rendu serveur.
+  plugins: [{ name: "etat-assistant", setup(b) {
+    b.onLoad({ filter: /[/\\]AssistantPanel\.jsx$/ }, ({ path }) => {
+      let contents = readFileSync(path, "utf8");
+      for (const [nom, initial] of [["phase", '"ouverture"'], ["conv", "null"], ["messages", "[]"], ["attente", "null"], ["envoi", "false"], ["avis", "null"]]) {
+        const declaration = `const [${nom}, set${nom[0].toUpperCase()}${nom.slice(1)}] = useState(${initial})`;
+        if (!contents.includes(declaration)) throw new Error(`État du panneau introuvable : ${nom}`);
+        contents = contents.replace(declaration, `const [${nom}, set${nom[0].toUpperCase()}${nom.slice(1)}] = useState(globalThis.__assistantBanc?.${nom} ?? ${initial})`);
+      }
+      return { contents, loader: "jsx" };
+    });
+  } }],
   jsx: "automatic", define: { "process.env.NODE_ENV": '"production"', "import.meta.env.DEV": "false" }, logLevel: "silent" });
 const rendu = await import(`data:text/javascript;base64,${Buffer.from(lot.outputFiles[0].text).toString("base64")}`);
 
@@ -338,6 +354,36 @@ vrai("mobile : dialog modal", /^<div[^>]*role="dialog"[^>]*aria-modal="true"/.te
 vrai("mobile : bouton Retour", mobile.includes("Retour : fermer l&#x27;assistant"));
 vrai("saisie Elixir : bandeau", mobile.includes("Vous agissez pour <b>PHARMACIE SERVIE</b>"));
 vrai("messages sélectionnables malgré l'anti-copie", /ex-assistant__fil ex-selectionnable/.test(bureau));
+
+// Accueil et conversation reprise : mêmes raccourcis, sans doublon, y compris pendant une réponse.
+{
+  const libelles = ["Demander un retour", "Faire une réclamation", "Duplicata de facture", "BL de ma dernière livraison",
+    "Relevé de facturation", "Où en est ma commande ?", "Recevoir mes codes Digipharmacie", "Parler à un conseiller"];
+  const messages = [{ id: "m-1", role: "pharmacie", texte: "Bonjour" }];
+  const boutons = (html) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)];
+  const textes = (html) => boutons(html).map((m) => m[1].replace(/<[^>]*>/g, ""));
+  const rangee = (html) => /<div role="group" aria-label="Raccourcis"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[0] || "";
+  for (const mobile of [false, true]) for (const limite of [false, true]) {
+    const etat = { phase: "pret", conv: { mode: limite ? "conseiller_seul" : "complet" }, messages };
+    const attendus = limite ? libelles.slice(-2) : libelles;
+    const h = rendu.panneau({ ...proprietes, mobile }, etat), r = rangee(h);
+    eq(`raccourcis : ordre (mobile=${mobile}, limité=${limite})`, textes(r), attendus);
+    vrai("rangée : après l'état et avant la saisie", h.indexOf('role="status"') < h.indexOf(r) && h.indexOf(r) < h.indexOf('<form'));
+    vrai("rangée : une seule ligne défilante", /flex-wrap:nowrap/.test(r) && /overflow-x:auto/.test(r));
+    vrai("raccourcis : boutons actifs, sans rétrécissement, cible de 32 px", boutons(r).every(([b]) =>
+      /type="button"/.test(b) && !/disabled/.test(b) && /flex-shrink:0/.test(b) && /white-space:nowrap/.test(b) && /min-height:32px/.test(b)));
+    for (const occupation of [{ attente: { tourId: "t-1" } }, { envoi: true }]) {
+      const occupe = rendu.panneau({ ...proprietes, mobile }, { ...etat, ...occupation, avis: { ton: "warn", texte: "Avis du banc" } });
+      eq("réponse en cours : tous les raccourcis désactivés", boutons(rangee(occupe)).filter(([b]) => /disabled=""/.test(b)).length, attendus.length);
+      vrai("rangée : après l'avis", occupe.indexOf("Avis du banc") < occupe.indexOf(rangee(occupe)));
+    }
+    const accueil = rendu.panneau({ ...proprietes, mobile }, { ...etat, messages: [] });
+    const pastilles = /class="ex-assistant__pastilles">([\s\S]*?)<\/div>/.exec(accueil)?.[1] || "";
+    eq("accueil : pastilles dans l'ordre", textes(pastilles), attendus);
+    eq("accueil : aucune seconde rangée", rangee(accueil), "");
+    vrai("conversation : aucune pastille d'accueil", !h.includes('class="ex-assistant__pastilles"'));
+  }
+}
 
 // ── 6. fenêtre de présentation et lanceur flottant ──
 const pres = await import("../../src/components/assistant/presentation.js");
