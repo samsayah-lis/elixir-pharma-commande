@@ -303,6 +303,7 @@ export function creerStock(deps = {}) {
   const depuis = (d) => `created_at=gte.${enc(d)}`;
   const somme = (rows) => Math.round(rows.reduce((s, r) => s + (Number(r.cout_eur) || 0), 0) * 1e6) / 1e6;
   const compter = {
+    accesDigipharmacie: (odooId, depuisIso) => sb(`chat_tours?odoo_id=eq.${entier(odooId) || 0}&${depuis(depuisIso)}&outils=like.*acces_digipharmacie*&select=id`, { compter: true }),
     // messages de la pharmacie elle-même (ceux d'un admin en saisie Elixir comptent pour l'admin : messagesAdmin)
     messages: (odooId, depuisIso) => sb(`chat_tours?odoo_id=eq.${entier(odooId) || 0}&admin_email=is.null&${depuis(depuisIso)}&select=id`, { compter: true }),
     messagesAdmin: (admin, depuisIso) => sb(`chat_tours?admin_email=eq.${enc(admin)}&${depuis(depuisIso)}&select=id`, { compter: true }),

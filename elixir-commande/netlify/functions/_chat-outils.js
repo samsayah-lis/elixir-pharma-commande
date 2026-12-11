@@ -1,10 +1,11 @@
-// ── Assistant Elixir : les 8 outils (définitions, validation, exécution) ──
+// ── Assistant Elixir : les 9 outils (définitions, validation, exécution) ──
 // Contrat : docs/assistant-contrat.md (« Outils », « Cartes UiAction ») ; conception § 2.5 et § 1.3.
 // Définitions JSON (`strict: true`, ordre et octets stables) : _chat-outils-liste.js, réexportées ici. Le mode strict
 // ne prend ni bornes (min/max, longueurs) ni motifs : ils sont vérifiés ici par Zod.
-// Les lectures passent toutes par _chat-perimetre.js (filtres de la fiche imposés). Le modèle ne reçoit qu'une
+// Les documents passent par _chat-perimetre.js ; le portail par _chat-portail.js (fiche imposée). Le modèle ne reçoit qu'une
 // liste blanche de champs (≤ 20 éléments, textes libres ≤ 120 caractères) ; les chiffres qui font foi sont
 // ceux des cartes (ui_actions), construites ici, jamais à partir du texte du modèle.
+import { activerAccesPortail } from "./_chat-portail.js";
 import { z } from "zod";
 import { MOTIFS, SOUHAITS, CATEGORIES } from "./_chat-outils-liste.js";
 import {
@@ -25,6 +26,7 @@ const texte = (max) => z.string().trim().max(max, `${max} caractères au plus`);
 const texteNul = (max) => texte(max).nullable().transform(v => (v ? v : null));
 const page = z.number().int("nombre entier attendu").min(1, "1 au moins").max(50, "50 au plus");
 const SCHEMAS = {
+  acces_digipharmacie: z.strictObject({}),
   rechercher_factures: z.strictObject({ date_debut: date.nullable(), date_fin: date.nullable(), type_document: z.enum(["factures", "avoirs", "tous"]),
     recherche: texteNul(60), page }),
   duplicata_facture: z.strictObject({ numero: texteNul(40), date: date.nullable(), envoi: z.enum(["telechargement", "email_compte"]) }),
@@ -118,6 +120,23 @@ function periode(debut, fin, defautJours, profondeurMois, d) {
 
 // ═══ Exécutants ═════════════════════════════════════════════════════════
 const EXECUTANTS = {
+  async acces_digipharmacie(e, ctx, d) {
+    if (d.stock?.compter?.accesDigipharmacie) {
+      const n = await d.stock.compter.accesDigipharmacie(ctx.odooId, new Date(d.maintenant().getTime() - 86400e3).toISOString());
+      if (Number(n) >= 3) return ok({ etat: "limite", message: "Un e-mail a déjà été envoyé plusieurs fois aujourd'hui. Vérifiez vos courriers indésirables ; sinon, je peux transmettre votre demande à un conseiller (catégorie compte)." });
+    }
+    const r = await activerAccesPortail(ctx, d);
+    const messages = {
+      cree: "Votre accès au portail des factures est activé. Un e-mail a été envoyé à l'adresse de votre fiche client pour définir votre mot de passe.",
+      renvoye: "Votre accès existait déjà. L'e-mail vient d'être renvoyé à l'adresse de votre fiche client pour définir un nouveau mot de passe.",
+      email_invalide: "L'accès n'a pas pu être activé automatiquement : l'adresse e-mail de la fiche est à vérifier. Je peux transmettre votre demande à un conseiller (catégorie compte).",
+      email_deja_utilise: "L'accès n'a pas pu être activé automatiquement : l'adresse e-mail de la fiche est à vérifier. Je peux transmettre votre demande à un conseiller (catégorie compte).",
+      mail_echec: "L'envoi de l'e-mail n'a pas pu être confirmé. Je peux transmettre votre demande à un conseiller (catégorie compte).",
+      incertain: "L'envoi de l'e-mail n'a pas pu être confirmé. Je peux transmettre votre demande à un conseiller (catégorie compte).",
+    };
+    return ok({ ...r, message: messages[r.etat] || "L'accès n'a pas pu être activé automatiquement. Je peux transmettre votre demande à un conseiller (catégorie compte)." });
+  },
+
   async rechercher_factures(e, ctx, d, R) {
     if (e.date_debut && e.date_fin && e.date_debut > e.date_fin) return echec("La date de début est postérieure à la date de fin.");
     // un numéro cherché sans période : toute la profondeur (24 mois), sinon 90 jours

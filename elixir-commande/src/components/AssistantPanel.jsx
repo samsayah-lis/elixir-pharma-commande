@@ -29,8 +29,8 @@ const PASTILLES = [
   ["Relevé de facturation", "Je voudrais un relevé de facturation."],
   ["Où en est ma commande ?", "Où en est ma commande ?"],
 ];
-// simple transmission à l'équipe : proposée aussi aux comptes limités (« conseiller seul »)
-const DIGIPHARMACIE = ["Accès Digipharmacie", "Je voudrais demander mes accès Digipharmacie."];
+// Accès portail ; les comptes limités restent orientés vers un conseiller.
+const DIGIPHARMACIE = ["Recevoir mes codes Digipharmacie", "Je voudrais recevoir mes codes Digipharmacie."];
 const CONSEILLER = ["Parler à un conseiller", "Je voudrais parler à un conseiller."];
 const TEXTE_RECONNEXION = "Pour protéger vos documents, l'assistant demande une connexion par code reçu par e-mail.";
 const masque = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" };

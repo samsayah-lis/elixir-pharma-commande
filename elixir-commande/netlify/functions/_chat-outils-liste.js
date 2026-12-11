@@ -1,4 +1,4 @@
-// ── Assistant Elixir : définitions des 8 outils (sans dépendance) ──
+// ── Assistant Elixir : définitions des 9 outils (sans dépendance) ──
 // Séparées de _chat-outils.js (Zod, relevé PDF/Excel) pour que chat.js, appelé à chaque attente de réponse, ne charge
 // que ces définitions (VERSION_OUTILS) : son paquet passe d'environ 2 Mo à quelques dizaines de Ko.
 // _chat-outils.js les réexporte (contrat : docs/assistant-contrat.md, « Outils »). Définitions JSON écrites à la main,
@@ -82,11 +82,15 @@ export const OUTILS = gel([
         reference: { anyOf: [{ type: "string" }, { type: "null" }] },
         urgence: { type: "string", enum: ["normale", "urgente"] },
         rappel: { type: "string", enum: ["email", "telephone", "indifferent"] } } } },
+  { name: "acces_digipharmacie", strict: true,
+    description: "Active l'accès de la pharmacie connectée au portail des factures Elixir Pharma et lui envoie, à l'adresse e-mail de sa fiche client uniquement, l'e-mail qui permet de définir son mot de passe. Ces identifiants (adresse e-mail et mot de passe) sont ceux à renseigner dans Digipharmacie. À appeler dès que la pharmacie demande ses codes, ses identifiants ou son accès Digipharmacie, ou son accès au portail des factures. Ne prend aucune adresse : l'e-mail ne part jamais vers une adresse dictée.",
+    input_schema: { type: "object", additionalProperties: false, required: [], properties: {} } },
 ]);
 export const VERSION_OUTILS = `outils-${createHash("sha256").update(JSON.stringify(OUTILS)).digest("hex").slice(0, 12)}`;
 
 // Texte d'attente affiché pendant l'outil (jamais écrit par le modèle)
 export const ETAPES = Object.freeze({
+  acces_digipharmacie: "J'active votre accès au portail des factures…",
   rechercher_factures: "Je recherche vos factures…",
   duplicata_facture: "Je prépare votre document…",
   releve_facturation: "Je prépare votre relevé de facturation…",

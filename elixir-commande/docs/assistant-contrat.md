@@ -19,9 +19,9 @@ Conception détaillée : `docs/assistant-conception.md` (copie de l'étude du 16
 
 1. **Identité = jeton vérifié côté serveur.** Aucun outil, aucune action HTTP n'accepte un identifiant de pharmacie, un CIP, un e-mail ou une URL venant du navigateur ou du modèle (seule exception : l'admin, avec `pour_odoo_id`, revalidé dans Odoo).
 2. **Toute lecture Odoo de factures** : `company_id = 2` ∧ `commercial_partner_id = P` ∧ `state = posted` ∧ `move_type in (out_invoice, out_refund)`. **Commandes** : `company_id = 2` ∧ `partner_id child_of P`. **Bons de livraison** (`stock.picking`) : `company_id = 2` ∧ `partner_id child_of P` ∧ `picking_type_code = outgoing` ∧ `state = done` ∧ `location_dest_id.usage = customer` (lignes, reliquats, commande et adresse : le filtre de la fiche redoublé sur chaque lecture). Toujours `context.allowed_company_ids = [2]`. Jamais `read([id])` sur un id venu du modèle sans ce domaine.
-3. **Jamais** d'état de paiement (`payment_state`, `amount_residual`, `credit`…), ni `access_token`, ni notes/fil de discussion, ni e-mail/téléphone, ni prix d'achat dans ce qui sort vers le modèle ou l'écran.
+3. **Jamais** d'état de paiement (`payment_state`, `amount_residual`, `credit`…), ni `access_token`, ni notes/fil de discussion, ni e-mail/téléphone en clair (adresse et identifiant masqués pour le portail), ni prix d'achat dans ce qui sort vers le modèle ou l'écran.
 4. Référence inconnue **ou** d'une autre pharmacie → **même** réponse (« Aucun document de ce numéro pour votre pharmacie »).
-5. Rien n'est envoyé (demande, e-mail) sans **clic** de la pharmacie, sauf la transmission à un conseiller (demandée explicitement, bornée par quotas).
+5. Rien n'est envoyé (demande, e-mail) sans **clic** de la pharmacie, sauf la transmission à un conseiller et l'e-mail d'accès Digipharmacie (demandés explicitement, bornés par quotas).
 6. Hôte d'aperçu (`/^[a-z0-9-]+--commandes-elixir\.netlify\.app$/`) : **aucun** appel au modèle, aucune écriture, aucun e-mail → réponses fictives.
 7. Journaux : JSON une ligne, **jamais** le texte des messages, montants, e-mails, secrets.
 8. Aucune fusion vers `master` sans accord : tout part en production.
@@ -87,7 +87,7 @@ ctx = {
 ## Outils (`_chat-outils.js`)
 
 ```js
-export const OUTILS;            // tableau figé des 8 définitions JSON (strict: true), ordre et octets stables (réexporté de _chat-outils-liste.js)
+export const OUTILS;            // tableau figé des 9 définitions JSON (strict: true), ordre et octets stables (réexporté de _chat-outils-liste.js)
 export const VERSION_OUTILS;    // chaîne, change si une définition change
 export const ETAPES;            // { nom_outil: "Je recherche vos factures…" } (texte d'attente affiché)
 // Valide `entree` (Zod), applique le périmètre de ctx, renvoie toujours un objet (ne lève pas pour une erreur métier)
@@ -98,7 +98,7 @@ export async function executerOutil(nom, entree, ctx, deps) → {
 }
 // deps = { odoo, sb, stock, demandes, maintenant: () => Date }   (injectables pour les tests)
 ```
-Noms (ordre figé) : `rechercher_factures`, `duplicata_facture`, `releve_facturation`, `rechercher_commandes`, `detail_commande`, `bons_de_livraison`, `preparer_demande_retour`, `transmettre_a_un_conseiller`. Schémas : ceux de la conception § 2.5 (sauf `duplicata_facture.envoi` : garder l'énumération `telechargement | email_compte`).
+Noms (ordre figé) : `rechercher_factures`, `duplicata_facture`, `releve_facturation`, `rechercher_commandes`, `detail_commande`, `bons_de_livraison`, `preparer_demande_retour`, `transmettre_a_un_conseiller`, `acces_digipharmacie`. Schémas : ceux de la conception § 2.5 (sauf `duplicata_facture.envoi` : garder l'énumération `telechargement | email_compte`).
 
 - `bons_de_livraison` (22/10/2026) : `{ date_debut: "AAAA-MM-JJ"|null, date_fin: "AAAA-MM-JJ"|null, recherche: string|null (≤ 60), page: entier ≥ 1 }`. Période = jours de **sortie de l'entrepôt** à l'heure de Paris (14 jours par défaut, toute la profondeur `factures_mois` si une recherche est donnée). `recherche` : n° de bon (`EP/OUT/…`, « BL 1003 », « BL n°1003 », « OUT/1003 », ou le nombre lu sur le papier), commande `S…`, référence du site (13 chiffres), n° de facture (ses commandes), CIP13/CIP7 ou mot du nom d'un produit (ce qui est **sorti**). Renvoie 20 bons par page, les plus récents d'abord : `{ numero, date_sortie, heure_sortie, commande (relue dans le domaine des commandes, sinon null), nb_produits, produits (3 au plus : { produit, cip }), renvoi?, reste_a_livrer? }` — jamais la référence client, l'adresse ni l'id Odoo. `note` : seulement si une date de début demandée a été ramenée à la profondeur, si la recherche par produit a atteint 5 000 mouvements (les plus récents d'abord), ou si la période dépasse le fichier unique (60 bons). Un jour sans sortie : `jours_proches` (le jour de sortie précédent et le suivant). Crée **une** autorisation `chat_fichiers` de type `bl` (bons de la période si elle en compte 60 au plus, sinon ceux de la page) et la carte `bons_livraison`.
 - `detail_commande` : en plus, `bons_de_livraison: [{ numero, date }]` (sorties validées de la commande) vers le modèle, et `livraisons` sur la carte `commande`. Ligne avec un reliquat encore ouvert : `a_livrer` (quantité des mouvements sortants ouverts), et `non_servi = commandé − servi − a_livrer`.
@@ -106,6 +106,16 @@ Noms (ordre figé) : `rechercher_factures`, `duplicata_facture`, `releve_factura
 - `preparer_demande_retour` : `_chat-outils` résout et contrôle dans Odoo (document → livraison validée, lignes, lots, quantité ≤ livrée − déjà retournée, date de sortie d'entrepôt), puis appelle `deps.demandes.creerBrouillon(ctx, brouillon)` → `{ demande_id, expire_at }` et renvoie l'action `recap_retour`.
 - `transmettre_a_un_conseiller` : appelle `deps.demandes.transmettre(ctx, { categorie, resume, reference, urgence, rappel, conversation_id })` → `{ numero, delai, deja_transmise?, complement?, complement_envoye? }` et renvoie l'action `transmission`. Une transmission ouverte par conversation **et par catégorie** (une alerte qualité n'est jamais rattachée à une autre catégorie) ; même catégorie avec un nouveau texte = complément (e-mail « Complément à T-… ») ; même texte = rien de nouveau, jamais annoncé comme « transmis ». Appelé seulement avec l'accord explicite de la pharmacie, sauf qualité (immédiat).
 - Fichiers (duplicata, relevé) : `deps.stock.fichiers.creer({ odoo_id, type, params, ttl_min: 15, usages_max: 3 })` → `id` (128 bits aléatoires, hex 32). Bons de livraison : `type: "bl"`, `params: { picking_ids: number[] (60 au plus, ordre de la liste) }`, `ttl_min: 15`, `usages_max: min(60, 3 × (n + 1))` (n = bons de la page : 3 par bon et 3 pour l'ensemble). `deps.stock.fichiers.lire(id, odoo_id)` lit une autorisation sans la consommer. `compter.fichiers` compte les fichiers préparés (facture, relevé) et les autorisations `bl` **utilisées** (`usages > 0`) : une liste de bons parcourue ne consomme pas le quota.
+
+### Accès Digipharmacie
+
+Neuvième outil, ajouté en dernier : `acces_digipharmacie`, entrée `{}` stricte, sans adresse ni identifiant. Aucune carte `ui_actions`. Sortie réussie d'outil même lorsque l'accès ne peut être activé : `{ etat, adresse_masquee, identifiant_masque, deja_connecte, message }` (pour `limite`, seulement `etat` et `message`). États : `cree`, `renvoye`, `email_invalide`, `email_deja_utilise`, `interne`, `mail_echec`, `incertain`, `indisponible`, `limite`.
+
+`_chat-portail.js` crée l'assistant Odoo pour `ctx.odooId` imposé par le serveur, puis sélectionne et recontrôle uniquement la ligne de cette fiche, jamais un contact enfant. Liste blanche stricte : `portal.wizard/create`, `portal.wizard.user/search_read`, `portal.wizard.user/action_grant_access`, `portal.wizard.user/action_invite_again`, `mail.mail/search_count`, `res.users/read`. Contexte société imposée et français ; coupure 6 s en lecture, 25 s pour création et actions. Aucune révocation, modification d'adresse ou écriture sur une fiche. Jamais d'adresse dictée : Odoo envoie l'invitation à l'adresse de la ligne de la fiche.
+
+L'état interne et les adresses invalides ou déjà utilisées empêchent l'activation ; un accès portail existant reçoit une nouvelle invitation. Après l'action, les mails en échec sont contrôlés, puis l'identifiant réel est relu. Toute erreur après le début de l'action donne `incertain`, sans nouvelle tentative ; avant l'action, `indisponible`. Les sorties masquent l'adresse et l'identifiant (ce dernier seulement s'il diffère) ; les journaux portail ne contiennent que l'état et la durée, sans donnée de pharmacie.
+
+Limite de 3 tours sur 24 h glissantes par fiche, comptés dans `chat_tours` via `compter.accesDigipharmacie` (`outils=like.*acces_digipharmacie*`), sans changement SQL. Stock absent : pas de blocage. Ce comptage des tours terminés ne constitue pas un verrou entre appels simultanés ou répétés dans un même tour. En compte limité, l'outil est refusé avant tout appel Odoo : transmission à un conseiller uniquement. Les échecs proposent un conseiller en catégorie `compte`, sans raison technique ; seule l'adresse de la fiche à vérifier peut être mentionnée. L'envoi confirmé déclenche les instructions pour choisir un mot de passe puis renseigner ces identifiants dans Digipharmacie.
 
 ## Stockage (`_chat-stock.js`, clé `SUPABASE_SERVICE_ROLE_KEY`)
 

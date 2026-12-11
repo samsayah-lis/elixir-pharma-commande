@@ -1,8 +1,8 @@
-// Tests des 8 outils de l'Assistant Elixir et de chat-fichier : node scripts/test-chat-outils.mjs
+// Tests des 9 outils de l'Assistant Elixir et de chat-fichier : node scripts/test-chat-outils.mjs
 // (bons de livraison, outil et fichiers : scripts/test-chat-bl.mjs)
 // Hors ligne : faux Odoo et faux Supabase de test-chat-perimetre.mjs, faux stock (autorisations de fichiers), fausses
 // demandes (brouillons, transmissions). Aucun appel au modèle, aucune écriture réelle.
-//  • définitions : 8 outils dans l'ordre, strict, toutes propriétés requises, additionalProperties false, aucun mot-clé
+//  • définitions : 9 outils dans l'ordre, strict, toutes propriétés requises, additionalProperties false, aucun mot-clé
 //    non pris en charge par le mode strict ; empreinte stable ; texte d'attente pour chaque outil ;
 //  • validation Zod (bornes) → is_error ; fiche sans CIP → seul « transmettre » ;
 //  • référence inconnue = référence d'une autre pharmacie (même sortie, pour chaque outil qui en prend une) ;
@@ -26,8 +26,8 @@ const vrai = (label, cond, detail = "") => { if (cond) ok++; else { ko++; consol
 
 // ── Définitions ─────────────────────────────────────────────────────────
 const NOMS = ["rechercher_factures", "duplicata_facture", "releve_facturation", "rechercher_commandes", "detail_commande", "bons_de_livraison", "preparer_demande_retour",
-  "transmettre_a_un_conseiller"];
-eq("8 outils, ordre figé", OUTILS.map(o => o.name), NOMS);
+  "transmettre_a_un_conseiller", "acces_digipharmacie"];
+eq("9 outils, ordre figé", OUTILS.map(o => o.name), NOMS);
 eq("strict partout", OUTILS.every(o => o.strict === true), true);
 const CLES_OK = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "anyOf", "description", "format"]);
 const fautesSchema = [];
