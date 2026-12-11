@@ -5,6 +5,7 @@
 // Sans jeton valide → 401 { error: "reconnexion" } ; jeton pharmacie sans CIP → 403 { error: "fiche" } ;
 // Supabase Auth en panne → 503 { error: "indisponible" } (« Mes commandes » : erreur de lecture, pas de reconnexion).
 // L'ancien accès sans jeton (?pharmacy_cip=, ?source= : commandes de toutes les pharmacies) est fermé.
+import { retirerAvisRetour } from "./_retour-stock.js";
 import { verifierJeton, reponseIndisponible } from "./auth.js";
 import { frise, etatCommandeDemande } from "./_lab-justif.js";
 import { resumeTache } from "./_relais.js";
@@ -110,6 +111,10 @@ export const handler = async (event) => {
       for (const row of kr.ok ? await kr.json() : []) { let v = row.value; if (typeof v === "string") { try { v = JSON.parse(v); } catch { continue; } } avis[row.key.slice("pmlr:avis:".length)] = v; }
     } catch { /* sans avis */ }
 
+    if (isAdmin) for (const r of rows) if (r.processed && avis[String(r.id)]?.code === "recommande") {
+      await retirerAvisRetour(r.id).catch(() => {});
+      delete avis[String(r.id)];
+    }
     const orders = rows.map(r => ({
       id: r.id,
       date: r.date,

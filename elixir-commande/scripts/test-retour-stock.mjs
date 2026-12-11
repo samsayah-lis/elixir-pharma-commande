@@ -1,0 +1,220 @@
+// Banc intégral hors ligne : vrai relais, faux HTTP Supabase/Odoo, horloge maîtrisée, données FICTIVES.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+process.env.SUPABASE_URL = "https://supabase.test";
+process.env.SUPABASE_KEY = "sb-test";
+process.env.ODOO_URL = "https://odoo.test";
+process.env.ODOO_DB = "test";
+process.env.ODOO_USER = "test";
+process.env.ODOO_APIKEY = "test";
+const NativeDate = Date;
+let clock = NativeDate.parse("2026-11-08T10:00:00Z");
+globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
+const avance = ms => { clock += ms; };
+let tables, hook, requetes;
+let stock, ventes, bloque, absent, panne, lectures, refusId;
+const logs = [], ecritures = [];
+for (const method of ["log", "warn", "error"]) { const original = console[method]; console[method] = (...args) => { logs.push(args.map(String).join(" ")); original(...args); }; }
+const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
+function reset() {
+  tables = { kv_store: [], elixir_orders: [], ec_config: [], elixir_pharmacies: [{ email: "pharmacie@example.test", cip: "9900001" }] };
+  hook = null; requetes = [];
+  stock = [{ id: 1, barcode: "9900000000001", free_qty: 5 }, { id: 2, barcode: "9900000000002", free_qty: 5 }]; ventes = []; bloque = false; absent = false; panne = ""; lectures = []; ecritures.length = 0; refusId = null;
+  avance(1000);
+}
+reset();
+globalThis.fetch = async (input, options = {}) => {
+  const u = new URL(input), method = options.method || "GET";
+  if (u.origin === "https://supabase.test") {
+    if (u.pathname === "/auth/v1/user") return json({ id: "admin", email: "admin@example.test", app_metadata: { role: "admin" } });
+    if (method === "GET") requetes.push(u);
+    const table = u.pathname.replace("/rest/v1/", ""), rows = tables[table];
+    assert.ok(rows, `table inattendue ${table}`);
+    const filters = [...u.searchParams].filter(([k]) => !["select", "order", "limit", "on_conflict", "offset"].includes(k));
+    const match = row => filters.every(([k, v]) => {
+      if (k === "or") return v === "(source.eq.catalogue,source.is.null)" ? row.source == null || row.source === "catalogue" : row.source == null || row.source !== "a_verifier";
+      if (v.startsWith("gte.")) return Date.parse(row[k]) >= Date.parse(v.slice(4));
+      if (v.startsWith("gt.")) return Date.parse(row[k]) > Date.parse(v.slice(3));
+      return v.startsWith("eq.") ? String(row[k]) === v.slice(3) : v.startsWith("like.") ? String(row[k]).startsWith(v.slice(5, -1)) : assert.fail(`filtre ${k}`);
+    });
+    let selected = rows.filter(match);
+    const prefer = options.headers?.Prefer || "";
+    if (method === "POST") {
+      const body = JSON.parse(options.body); ecritures.push(body); const old = rows.find(r => r.key === body.key);
+      if (body.key?.startsWith(`pmlr:tache:${refusId}`)) return json({}, 409);
+      if (old && !prefer.includes("merge-duplicates")) return json({ message: "duplicate key" }, 409);
+      if (old) Object.assign(old, body); else rows.push(body);
+      return prefer.includes("return=representation") ? json([body]) : new Response(null, { status: 201 });
+    }
+    if (method === "PATCH") { const body = JSON.parse(options.body); ecritures.push(body); selected.forEach(r => Object.assign(r, body)); }
+    if (method === "DELETE") { ecritures.push({ suppression: table }); tables[table] = rows.filter(r => !match(r)); }
+    if (method === "GET") {
+      if (u.searchParams.get("order") === "updated_at.desc") selected.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+      selected = selected.slice(Number(u.searchParams.get("offset") || 0));
+      if (u.searchParams.has("limit")) selected = selected.slice(0, Number(u.searchParams.get("limit")));
+      if (u.searchParams.has("select")) selected = selected.map(r => Object.fromEntries(u.searchParams.get("select").split(",").map(k => [k, r[k]])));
+    }
+    return prefer.includes("return=minimal") ? new Response(null, { status: 204 }) : json(selected);
+  }
+  if (u.origin === "https://odoo.test" && u.pathname === "/jsonrpc") {
+    const p = JSON.parse(options.body).params;
+    if (p.method === "login" || p.method === "authenticate") return json({ result: 7 });
+    const [, , , model, operation, args] = p.args;
+    lectures.push({ model, operation, args });
+    if (hook) { const h = hook; hook = null; await h(); }
+    if (panne === model) throw new Error("panne fictive");
+    let result;
+    if (model === "product.product") {
+      result = stock;
+      if (args[0]?.[0]?.[1] === "=") { const [k, , v] = args[0][0]; result = stock.filter(r => r[k] === v).slice(0, 1); }
+    } else if (model === "res.partner") result = absent ? [] : [{ id: 42, name: "Pharmacie Fictive", cip: "9900001", active: !bloque, company_id: [2, "Fictive"] }];
+    else if (model === "sale.order.line") {
+      const dom = args[0];
+      assert.deepEqual(dom.find(x => x[0] === "order_id.partner_id"), ["order_id.partner_id", "child_of", 42]);
+      assert.deepEqual(dom.find(x => x[0] === "company_id"), ["company_id", "=", 2]);
+      assert.deepEqual(dom.find(x => x[0] === "state"), ["state", "!=", "cancel"]);
+      const since = dom.find(x => x[0] === "create_date")[2];
+      assert.match(since, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+      result = ventes.filter(l => !l.create_date || l.create_date > since).filter(l => l.state !== "cancel");
+    } else assert.fail(`Odoo inattendu ${model} ${operation}`);
+    return json({ result });
+  }
+  throw new Error("réseau interdit : destination non simulée");
+};
+const R = await import("../netlify/functions/_relais.js");
+const K = await import("../netlify/functions/_lab-justif.js");
+const { passageRetour, retirerAvisRetour } = await import("../netlify/functions/_retour-stock.js");
+const { handler } = await import("../netlify/functions/pml-relais.js");
+const cip = "9900000000001", cip2 = "9900000000002";
+let id = 1000000, count = 0;
+function order(age = 864e5, qty = 3) {
+  const o = { id: String(++id), date: new Date(clock - age).toISOString(), pharmacy_cip: "9900001", pharmacy_name: "Pharmacie Fictive", source: "catalogue", processed: false, items: [{ cip, qty, pn: 1, name: "Produit fictif" }] };
+  tables.elixir_orders.push(o); return o;
+}
+const run = opts => passageRetour({ finAvant: clock + 22000, ...opts });
+const test = async (nom, fn) => { reset(); await K.kvSet("pmlr:config", { autoRetour: true, voie: "agent", retourJours: 15 }); await K.kvSet("pmlr:agent", { vuA: new Date().toISOString() }); ecritures.length = 0; await fn(); console.log(`OK ${++count} — ${nom}`); };
+const motif = (r, m) => r.ecartees.some(e => e.motif === m) || r.totaux?.[m] > 0;
+await test("désactivé : rien", async () => { order(); await K.kvSet("pmlr:config", {}); ecritures.length = 0; assert.equal((await run()).actif, false); assert.equal(ecritures.length, 0); assert.equal(lectures.length, 0); });
+await test("simulation désactivée : aucune écriture ni journal", async () => { order(); await K.kvSet("pmlr:config", {}); ecritures.length = 0; const before = JSON.stringify(tables), n = logs.length; const r = await run({ simuler: true }); assert.equal(r.envoyees.length, 1); assert.equal(JSON.stringify(tables), before); assert.equal(ecritures.length, 0); assert.equal(logs.length, n); });
+await test("retour : tâche auto-retour, référence P2 après envoi partiel", async () => { const o = order(); o.items.unshift({ cip: cip2, qty: 1, synced_at: new Date(clock - 3600e3).toISOString(), synced_ref: o.id }); const r = await run(); assert.equal(r.envoyees[0].ref, `${o.id}P2`); const t = await R.lireTache(`${o.id}P2`); assert.equal(t.creePar, "auto-retour"); assert.deepEqual(t.idx, [1]); assert.ok(await K.kvGet("pmlr:retour:dernier")); assert.equal(await K.kvGet("pmlr:retour:verrou"), null); });
+await test("stock partiel : attend", async () => { order(864e5, 6); const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "stock")); });
+await test("stock partagé : plus ancienne", async () => { const jeune = order(); jeune.pharmacy_cip = "9900002"; const ancien = order(2 * 864e5); const r = await run(); assert.deepEqual(r.envoyees.map(x => x.orderId), [ancien.id]); assert.equal(r.totaux.stock, 1); });
+await test("âge maximal et précommande inactive jusqu'à 120 jours", async () => { order(16 * 864e5); assert.ok(motif(await run(), "age")); tables.ec_config.push({ key: "admin_promos", value: JSON.stringify([{ active: false, sansStock: true, products: [{ cip }] }]) }); assert.equal((await run()).envoyees.length, 1); const o = order(121 * 864e5); assert.ok(!(await run({ simuler: true })).commandes.some(c => c.orderId === o.id)); });
+await test("sources exclues, récente, CIP invalide, lignes faites", async () => { for (const source of ["justificatif", "a_verifier", "api", "ulabs", "inconnue"]) order().source = source; order(30 * 60e3); order().pharmacy_cip = "invalide"; order().items[0].handled_at = new Date().toISOString(); order().items[0].cip = "invalide"; assert.equal((await run()).examinees, 0); });
+await test("source absente acceptée", async () => { delete order().source; assert.equal((await run()).envoyees.length, 1); });
+await test("client bloqué ou absent", async () => { order(); bloque = true; assert.ok(motif(await run(), "client")); bloque = false; absent = true; assert.ok(motif(await run(), "client")); });
+await test("avis double préservé", async () => { const o = order(); await K.kvSet(`pmlr:avis:${o.id}`, { code: "double" }); assert.ok(motif(await run(), "double")); assert.equal((await K.kvGet(`pmlr:avis:${o.id}`)).code, "double"); });
+await test("tâches en attente, prises ou incertaines : écartées", async () => { for (const etat of ["a_envoyer", "prise", "incertaine"]) { const o = order(); await K.kvSet(`pmlr:tache:${o.id}`, { orderId: o.id, etat }); } const r = await run(); assert.equal(r.ecartees.filter(e => e.motif === "tache").length, 3); assert.equal(r.envoyees.length, 0); });
+await test("recommandé depuis : une seule lecture, avis par ligne", async () => { const o = order(); o.items.push({ cip: cip2, qty: 2 }); ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE" }]; const r = await run(); assert.ok(motif(r, "recommande")); assert.equal(r.envoyees[0].lignes, 1); assert.deepEqual((await K.kvGet(`pmlr:avis:${o.id}`)).lignes, [0]); assert.equal(lectures.filter(x => x.model === "sale.order.line").length, 1); });
+await test("références propres id, P2, P12 exclues ; autre suffixe non exclu", async () => { const o = order(); ventes = [o.id, `${o.id}P2`, `${o.id}P12`].map(pml_order_ref => ({ product_id: [1, "Fictif"], pml_order_ref })); assert.equal((await run({ simuler: true })).envoyees.length, 1); ventes.push({ product_id: [1, "Fictif"], pml_order_ref: `${o.id}P1` }); assert.ok(motif(await run({ simuler: true }), "recommande")); assert.equal(ecritures.length, 0); });
+await test("commande Odoo antérieure ou annulée ignorée", async () => { order(); ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE", create_date: "2020-01-01 00:00:00" }, { product_id: [1, "Fictif"], state: "cancel" }]; assert.equal((await run()).envoyees.length, 1); });
+await test("panne Odoo garde ou stock : pas d'envoi ni avis", async () => { const o = order(); for (const model of ["sale.order.line", "product.product", "res.partner"]) { panne = model; const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "odoo")); assert.equal(await K.kvGet(`pmlr:avis:${o.id}`), null); } });
+await test("pause et agent muet", async () => { order(); await K.kvSet("pmlr:pause", { at: new Date().toISOString() }); assert.equal((await run()).motif, "pause"); await K.kvDel("pmlr:pause"); await K.kvSet("pmlr:agent", { vuA: new Date(clock - 16 * 60e3).toISOString() }); assert.equal((await run()).motif, "agent"); });
+await test("verrou actif, simulation sans écriture, reprise du verrou périmé", async () => { order(); await K.kvSet("pmlr:retour:verrou", { jusqua: clock + 120000 }); ecritures.length = 0; assert.equal((await run()).motif, "verrou"); assert.equal((await run({ simuler: true })).motif, "verrou"); assert.equal(ecritures.length, 0); await K.kvSet("pmlr:retour:verrou", { jusqua: clock - 1 }); assert.equal((await run()).envoyees.length, 1); });
+await test("deux passages concurrents : une seule tâche", async () => { order(); const rs = await Promise.all([run(), run()]); assert.equal(rs.reduce((n, r) => n + r.envoyees.length, 0), 1); });
+await test("finAvant dépassé ou atteint pendant Odoo", async () => { order(); assert.equal((await run({ finAvant: clock })).envoyees.length, 0); hook = () => { clock += 23000; }; assert.equal((await run()).envoyees.length, 0); assert.equal(tables.kv_store.filter(r => r.key.startsWith("pmlr:tache:")).length, 0); });
+await test("10 commandes au plus et suivantes restantes", async () => { stock[0].free_qty = 100; for (let i = 0; i < 12; i++) order(); const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 2); });
+await test("ligne réservée : jamais reprise", async () => { const o = order(); await K.kvSet(`pmlr:ligne:${o.id}:0`, { ref: "AUTRE", at: new Date().toISOString() }); const r = await run(); assert.ok(motif(r, "deja")); assert.equal(r.envoyees.length, 0); });
+await test("stock groupé identique au relais : priorité barcode, fallback, en vol", async () => { const o = order(); stock = [{ id: 2, default_code: cip, free_qty: 99 }, { id: 1, barcode: cip, qty_available: 4 }]; await K.kvSet("pmlr:tache:AUTRE", { etat: "a_envoyer", creeA: new Date().toISOString(), corps: [{ lignes: [{ CIP: cip, quantiteCommandee: 2 }] }] }); const simple = await R.stockLibre([cip]); assert.equal(simple.get(cip), 2); const r = await run(); assert.equal(r.totaux.stock, 1); });
+await test("réglages validés, autoSite et depuis préservés", async () => { const c = await R.ecrireConfig({ autoSite: true }, "test"); const n = await R.ecrireConfig({ autoRetour: true, retourJours: 90 }, "test"); assert.equal(n.depuis, c.depuis); assert.equal(n.autoSite, true); for (const retourJours of [0, 91, 1.5, "15"]) await assert.rejects(() => R.ecrireConfig({ retourJours }, "test")); await assert.rejects(() => R.ecrireConfig({ autoRetour: "oui" }, "test")); });
+await test("aperçu admin, refus sans jeton", async () => { order(); const event = { httpMethod: "POST", headers: { authorization: "Bearer test" }, body: JSON.stringify({ action: "retour_apercu" }) }; const r = await handler(event); assert.equal(r.statusCode, 200); assert.equal(JSON.parse(r.body).envoyees.length, 1); assert.equal(ecritures.length, 0); assert.notEqual((await handler({ ...event, headers: {} })).statusCode, 200); });
+await test("nettoyage avis recommandé, jamais double", async () => { const o = order(); await K.kvSet(`pmlr:avis:${o.id}`, { code: "recommande" }); await retirerAvisRetour(o.id); assert.equal(await K.kvGet(`pmlr:avis:${o.id}`), null); await K.kvSet(`pmlr:avis:${o.id}`, { code: "double" }); await retirerAvisRetour(o.id); assert.equal((await K.kvGet(`pmlr:avis:${o.id}`)).code, "double"); });
+await test("refus de référence : le passage poursuit la commande suivante", async () => {
+  const o = order(2 * 864e5); refusId = o.id; const suivant = order(); suivant.pharmacy_cip = "9900002"; const r = await run();
+  assert.ok(motif(r, "reference")); assert.deepEqual(r.envoyees.map(x => x.orderId), [suivant.id]);
+});
+await test("même date : id puis ordre des lignes, sans partager le même stock", async () => {
+  const a = order(); a.items.push({ cip, qty: 3 }); const b = order(); tables.elixir_orders.reverse();
+  const r = await run(); assert.deepEqual(r.envoyees.map(x => [x.orderId, x.lignes]), [[a.id, 1]]);
+  assert.deepEqual((await R.lireTache(a.id)).idx, [0]); assert.equal(r.totaux.stock, 2);
+});
+await test("avis double apparu pendant la lecture : jamais écrasé", async () => {
+  const o = order(); ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE" }];
+  hook = () => K.kvSet(`pmlr:avis:${o.id}`, { code: "double" });
+  assert.equal((await run()).envoyees.length, 0); assert.equal((await K.kvGet(`pmlr:avis:${o.id}`)).code, "double");
+});
+await test("pause apparue pendant les lectures : aucun envoi", async () => {
+  order(); hook = () => K.kvSet("pmlr:pause", { at: new Date().toISOString() }); assert.equal((await run()).envoyees.length, 0);
+});
+await test("le moteur historique est inchangé hors réglages et export", async () => {
+  const normaliser = s => s.replace(/export const CONFIG_DEFAUT = .*;\n/, "")
+    .replace(/export async function ecrireConfig\(c, par\) \{[\s\S]*?\nexport async function ecrireVoie/, "export async function ecrireVoie")
+    .replace("export async function stockLibre(", "async function stockLibre(");
+  const avant = execFileSync("git", ["show", "origin/master:elixir-commande/netlify/functions/_relais.js"], { encoding: "utf8" });
+  assert.equal(normaliser(readFileSync(new URL("../netlify/functions/_relais.js", import.meta.url), "utf8")), normaliser(avant));
+});
+await test("voie portail : aperçu possible sans agent, résumé sans pharmacie", async () => {
+  order(); await K.kvDel("pmlr:agent"); await K.kvSet("pmlr:config", { autoRetour: true, voie: "portail", retourJours: 15 });
+  ecritures.length = 0; const r = await run({ simuler: true }); assert.equal(r.envoyees.length, 1); assert.equal(ecritures.length, 0);
+  await K.kvSet("pmlr:pause", { at: new Date().toISOString() }); await run();
+  const dernier = await K.kvGet("pmlr:retour:dernier"); assert.equal(dernier.motif, "pause"); assert.ok(!JSON.stringify(dernier).includes("Pharmacie"));
+});
+await test("charge : stock groupé avant contrôles, commandes filtrées, pas de balayage des tâches", async () => {
+  for (let i = 0; i < 600; i++) order(864e5, 6);
+  const prete = order(864e5, 2);
+  for (let i = 0; i < 1200; i++) await K.kvSet(`pmlr:tache:autre-${i}`, { etat: "envoyee" });
+  await run({ simuler: true });
+  const selection = requetes.find(u => u.searchParams.get("processed") === "eq.false");
+  assert.equal(selection.searchParams.get("or"), "(source.eq.catalogue,source.is.null)");
+  assert.equal(selection.searchParams.get("date"), `gte.${new Date(clock - 120 * 864e5).toISOString()}`);
+  assert.ok(!requetes.some(u => u.searchParams.has("offset")));
+  const globales = requetes.filter(u => u.searchParams.get("key") === "like.pmlr:tache:*");
+  // Seule exception nécessaire : enVolRelais(), inchangé, lit les 400 tâches récentes comme envoiAuto.
+  assert.equal(globales.length, 1); assert.equal(globales[0].searchParams.get("limit"), "400");
+  const locales = requetes.filter(u => u.searchParams.get("key")?.startsWith("like.pmlr:tache:") && !globales.includes(u));
+  assert.ok(locales.length > 0); assert.ok(locales.every(u => u.searchParams.get("key") === `like.pmlr:tache:${prete.id}*`));
+  assert.equal(requetes.filter(u => u.searchParams.get("key") === "like.pmlr:avis:*").length, 1);
+  assert.equal(lectures.filter(x => x.model === "product.product").length, 1);
+  assert.equal(lectures.filter(x => x.model === "res.partner").length, 1);
+});
+for (const etat of ["expiree", "refusee", "annulee", "non_envoyee", "envoyee"]) await test(`réservation ${etat} : règle de réessai`, async () => {
+  const o = order(); await R.envoyerCommande({ orderId: o.id, par: "test" });
+  const t = await R.lireTache(o.id); await K.kvSet(`pmlr:tache:${o.id}`, { ...t, etat });
+  const before = JSON.stringify(tables); const sim = await run({ simuler: true }); assert.equal(JSON.stringify(tables), before);
+  const r = await run();
+  if (etat === "expiree") { assert.equal(sim.envoyees.length, 1); assert.equal(r.envoyees[0].ref, `${o.id}P2`); }
+  else { assert.equal(r.envoyees.length, 0); assert.ok(motif(r, etat === "envoyee" ? "deja" : "manuel")); }
+});
+await test("cinq tâches : reprise manuelle, même si toutes sont expirées", async () => {
+  const o = order();
+  for (let i = 1; i <= 5; i++) await K.kvSet(`pmlr:tache:${o.id}${i === 1 ? "" : `P${i}`}`, { orderId: o.id, etat: "expiree" });
+  const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "manuel"));
+});
+await test("site : la commande la plus récente part, l'ancienne reçoit un avis", async () => {
+  const ancienne = order(2 * 864e5), recente = order();
+  const r = await run(); assert.deepEqual(r.envoyees.map(x => x.orderId), [recente.id]);
+  assert.ok(r.ecartees.some(x => x.orderId === ancienne.id && x.motif === "recommande"));
+  assert.equal((await K.kvGet(`pmlr:avis:${ancienne.id}`)).code, "recommande");
+  const q = requetes.find(u => u.searchParams.get("pharmacy_cip") === "eq.9900001");
+  assert.equal(q.searchParams.get("date"), `gt.${ancienne.date}`); assert.equal(q.searchParams.get("select"), "id,items");
+  assert.equal(q.searchParams.get("processed"), null);
+});
+for (const marque of ["synced_at", "handled_at", null]) await test(`site postérieur : ligne ${marque || "retenue"} bloque même si commande traitée`, async () => {
+  order(2 * 864e5); const recente = order(); recente.processed = true; if (marque) recente.items[0][marque] = new Date().toISOString();
+  const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "recommande"));
+});
+await test("site postérieur : quarantaine exclue, pharmacie et produit distincts ignorés", async () => {
+  const a = order(2 * 864e5); order().source = "a_verifier";
+  order().pharmacy_cip = "9900002"; order().items[0].cip = cip2;
+  assert.ok((await run()).envoyees.some(x => x.orderId === a.id));
+});
+await test("identité : avant le 21 octobre exclue, frontière exacte admise", async () => {
+  const date = Date.parse("2026-10-21T00:00:00+02:00");
+  const avant = order(clock - date + 1), apres = order(clock - date);
+  avant.pharmacy_cip = "9900002"; await K.kvSet("pmlr:config", { autoRetour: true, retourJours: 90 });
+  const r = await run({ simuler: true }); assert.ok(r.ecartees.some(x => x.orderId === avant.id && x.motif === "ancienne"));
+  assert.ok(r.envoyees.some(x => x.orderId === apres.id));
+});
+await test("journal compact et aperçu sans détails stock/âge", async () => {
+  order(864e5, 6); order(16 * 864e5); const r = await run();
+  assert.deepEqual(r.totaux, { stock: 1, age: 1 }); assert.deepEqual(r.ecartees, []);
+  const dernier = await K.kvGet("pmlr:retour:dernier"); assert.deepEqual(dernier.ecartees, { stock: 1, age: 1 });
+  const sim = await run({ simuler: true }); assert.deepEqual(sim.commandes, []);
+});
+await test("aperçu : 50 commandes prêtes au plus, réel : 10", async () => {
+  stock[0].free_qty = 1000; for (let i = 0; i < 55; i++) order();
+  const sim = await run({ simuler: true }); assert.equal(sim.envoyees.length, 50); assert.equal(sim.restantes, 5); assert.equal(ecritures.length, 0);
+  const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 45);
+});
+console.log(`${count} scénarios retour en stock réussis (hors ligne).`);

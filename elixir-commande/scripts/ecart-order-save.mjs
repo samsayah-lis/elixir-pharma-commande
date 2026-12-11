@@ -40,13 +40,31 @@ export const LIGNES_LIMITES = [
   "",
 ];
 
-// order-save.js identique à `ref`, à l'écart des limites près → true ; autre écart → false ; git illisible → null
+export const LIGNES_STOCK = [
+  'import { controleStock } from "./_stock-limite.js";',
+  '// Stock libre : un renvoi identique ne doit pas compter contre le stock déjà parti.',
+  'if (await memeCommande(row) !== true) {',
+  'const cStock = await controleStock({ items: row.items, source: row.source });',
+  'if (cStock.over.length) return json(400, { success: false, error: cStock.message, stock: cStock.over });',
+  '}',
+  '',
+];
+
+// Aucune suppression admise ; liste exacte des ajouts, selon les lots présents dans la référence.
 export function orderSaveAdmis(ref, cwd) {
-  let d;
-  try { d = execFileSync("git", ["diff", "-U0", ref, "--", "netlify/functions/order-save.js"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); }
-  catch { return null; }
+  let d, avant;
+  try {
+    d = execFileSync("git", ["diff", "-U0", ref, "--", "netlify/functions/order-save.js"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    avant = execFileSync("git", ["show", `${ref}:./netlify/functions/order-save.js`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch { return null; }
   const lignes = d.split("\n").filter(l => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
   if (!lignes.length) return true;
   const ajoutees = lignes.filter(l => l.startsWith("+")).map(l => l.slice(1).trim());
-  return lignes.every(l => l.startsWith("+")) && JSON.stringify(ajoutees) === JSON.stringify(LIGNES_LIMITES);
+  const attendu = avant.includes('import { controleLimites, pharmacie }') ? [] : [...LIGNES_LIMITES];
+  if (!avant.includes('import { controleStock }')) {
+    attendu.splice(attendu.length ? 1 : 0, 0, LIGNES_STOCK[0]);
+    const pos = attendu.findIndex(l => l.startsWith('// Limites : nouveau contrôle'));
+    attendu.splice(pos < 0 ? attendu.length : pos, 0, ...LIGNES_STOCK.slice(1));
+  }
+  return lignes.every(l => l.startsWith("+")) && JSON.stringify(ajoutees) === JSON.stringify(attendu);
 }

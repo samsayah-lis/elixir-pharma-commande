@@ -1508,6 +1508,11 @@ function SitePharmacie() {
   const limiteLigne = (cip, style) => limitesPromo[cip]
     ? <modLimites.Pastille l={limitesPromo[cip]} e={limitesVues?.[cip]} auPanier={limitesCheck.panier[cip] || 0} style={style} /> : null;
 
+  // Stock : module chargé uniquement à l'ouverture du panier, sans toucher à l'envoi.
+  const [modStock, setModStock] = useState(null), [stockCheck, setStockCheck] = useState({});
+  useEffect(() => { if (cartOpen && !modStock) import("./components/stock/StockLimite.jsx").then(setModStock, () => {}); }, [cartOpen, modStock]);
+  const stockBloque = Object.keys(stockCheck).length > 0;
+
   // ── Saisie de commande (lot E2) : l'ajout n'ouvre plus le panier, un message le confirme ──
   // Le contingentement, que rechargeait l'ouverture du panier, est rechargé ici à chaque ajout : un dépassement
   // est signalé aussitôt (le panier l'affiche toujours et l'envoi le contrôle encore avec les chiffres du moment).
@@ -3131,6 +3136,8 @@ function SitePharmacie() {
                     const qty = quantities[key] || 0;
                     const { step, min: stepMin, multiple } = getStepMin(activeTab, p);
                     const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
+                  const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                  const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                     const groupTotal = activeTab === "ulabs" ? groupOrders.filter(r => r.cip === p.cip).reduce((s,r) => s + (parseInt(r.qty)||0), 0) : 0;
                     const groupPharm = activeTab === "ulabs" ? new Set(groupOrders.filter(r => r.cip === p.cip).map(r => r.pharmacy_cip)).size : 0;
                     const remisePct = (() => { const _cr = getCampaign(activeTab); return _cr ? (_cr.palier_remise ?? 33) : 0; })();
@@ -3312,7 +3319,7 @@ function SitePharmacie() {
                               <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 4 : 6, maxWidth: "100%" }}>
                                 <button className="ex-qte-moins ex-ico ex-ico-moins" onClick={handleMinus} aria-label={`Diminuer la quantité de ${p.name}`} style={qtyBtnStyle("moins", 32)} />
                                 <input
-                                  type="number"
+                                  {...stockAttributs} type="number"
                                   min={stepMin || 0}
                                   step={m > 1 ? m : step}
                                   value={quantities[key] ?? ""}
@@ -3322,7 +3329,7 @@ function SitePharmacie() {
                                   aria-label={`Quantité ${p.name}`}
                                   className="ex-qte-champ"
                                   style={{ ...ui.qtyInput(qty > 0), height: 32, fontSize: 14 }}/>
-                                <button className="ex-qte-plus ex-ico ex-ico-plus" onClick={handlePlus} aria-label={`Augmenter la quantité de ${p.name}`} style={qtyBtnStyle("plus", 32)} />
+                                <button {...stockAttributs} className="ex-qte-plus ex-ico ex-ico-plus" onClick={handlePlus} aria-label={`Augmenter la quantité de ${p.name}`} style={qtyBtnStyle("plus", 32)} />
                               </div>
                               {/* contingentement (src/components/quota/) : sous les boutons, texte court — le « + » ne bouge pas */}
                               <Quota cip={p.cip} forme="courte" pas={m > 1 ? m : step} style={{ marginTop: 0 }} />
@@ -3367,6 +3374,8 @@ function SitePharmacie() {
                   const key = `${activeTab}-${realIdx}`;
                   const qty = quantities[key] || 0;
                   const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
+                    const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                    const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                   const step = getStep(activeTab, p);
                   // jauge des paliers sous le nom et les quantités, prix du panier (hors campagne, hors rupture : petit badge) ; revue du
                   // 22/10 : compacte avec une quantité et un palier à viser, une ligne sinon (à 0, au meilleur prix)
@@ -3397,7 +3406,7 @@ function SitePharmacie() {
                         <button className="ex-qte-moins" aria-label={`Diminuer la quantité de ${p.name}`} onClick={() => setQuantities(q => ({ ...q, [key]: Math.max(0, (q[key]||0) - step) }))}
                           style={qtyBtnStyle("moins", 30)}><Icone nom="moins" taille={15} epaisseur={2.4} /></button>
                         <span className="num" style={{ width: 28, textAlign: "center", fontWeight: 700, fontSize: 15, color: qty > 0 ? T.ink : T.inkMute }}>{qty}</span>
-                        <button className="ex-qte-plus" aria-label={`Augmenter la quantité de ${p.name}`} onClick={() => setQuantities(q => ({ ...q, [key]: (q[key]||0) + step }))}
+                        <button {...stockAttributs} className="ex-qte-plus" aria-label={`Augmenter la quantité de ${p.name}`} onClick={() => setQuantities(q => ({ ...q, [key]: (q[key]||0) + step }))}
                           style={qtyBtnStyle("plus", 30)}><Icone nom="plus" taille={15} epaisseur={2.4} /></button>
                       </div>
                       {/* contingentement : rangée à part sous les boutons (le « + » ne bouge pas quand le texte change) */}
@@ -3439,6 +3448,8 @@ function SitePharmacie() {
                     const subtotal = p.pn != null ? pnLigne * qty : null;
                     const pasLigne = getStep(activeTab, p);
                     const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
+                    const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                    const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                     // quantité en cours de frappe, arrondie au pas comme à la validation (setQty) ; jauge hors rupture (petit badge).
                     // Revue du 22/10 : complète une fois une quantité enregistrée avec un palier à viser, une ligne sinon (à 0, au
                     // meilleur prix) — le passage de l'une à l'autre se fait à la validation, jamais pendant la frappe
@@ -3578,7 +3589,7 @@ function SitePharmacie() {
                               <div style={{ display: "flex", alignItems: "center", gap: 2, justifyContent: "center", flexDirection: "column" }}>
                                 <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                                   <button className="ex-qte-moins" aria-label={`Diminuer la quantité de ${p.name}`} onClick={() => setQty(key, (quantities[key] || 0) - step, step)} style={qtyBtnStyle("moins")}><Icone nom="moins" taille={14} epaisseur={2.4} /></button>
-                                  <ChampQteColis
+                                  <ChampQteColis {...stockAttributs}
                                     min="0" step={step} valeur={quantities[key]}
                                     onValider={v => setQty(key, v, step)}
                                     onFrappe={jauge ? (v => setFrappe(v == null ? null : { key, q: Math.max(0, parseInt(v) || 0), base: qty })) : undefined}
@@ -3586,7 +3597,7 @@ function SitePharmacie() {
                                     aria-label={`Quantité ${p.name}`}
                                     style={{ ...ui.qtyInput(qty > 0), height: 26 }}
                                   />
-                                  <button className="ex-qte-plus" aria-label={`Augmenter la quantité de ${p.name}`} onClick={() => setQty(key, (quantities[key] || 0) + step, step)} style={qtyBtnStyle("plus")}><Icone nom="plus" taille={14} epaisseur={2.4} /></button>
+                                  <button {...stockAttributs} className="ex-qte-plus" aria-label={`Augmenter la quantité de ${p.name}`} onClick={() => setQty(key, (quantities[key] || 0) + step, step)} style={qtyBtnStyle("plus")}><Icone nom="plus" taille={14} epaisseur={2.4} /></button>
                                 </div>
                                 {step > 1 && <span style={{ fontSize: 11, lineHeight: 1.1, color: T.inkMute }}>par {step}</span>}
                               </div>
@@ -3977,13 +3988,7 @@ function SitePharmacie() {
                         <JustifCartBlock rule={justifProducts[item.cip]} info={justifInfo[item.cip]} onChange={(patch) => updateJustif(item.cip, patch)}
                           auth={actingFor ? { token: localStorage.getItem("admin_token"), odooId: actingFor.odoo_id } : { getToken: freshPharmacyToken }} />
                       )}
-                      {/* Avertissement rupture */}
-                      {item.cip && !(!estPeremption(item) && needsJustif(item, justifProducts, cartTotalsByCip)) && (stockData[item.cip]?.dispo === 0 || stockData[item.cip]?.dispo === false) && (
-                        <div style={{ ...encart("danger"), ...ligneEncart }}>
-                          <Icone nom="alerte" taille={14} style={iconeEncart} />
-                          <span><strong>Rupture de stock</strong> — ce produit peut ne pas être disponible à la livraison</span>
-                        </div>
-                      )}
+                      {modStock && stockCheck[item.key] != null && <modStock.Encart max={stockCheck[item.key]} onQte={q => setItemQty(item, q)} />}
                     </li>
                   ); })}
                   </ul>
@@ -4028,12 +4033,9 @@ function SitePharmacie() {
                     </div>
                   </div>
 
-                  {quotaCheck.over.length > 0 && (
-                    <div role="alert" style={{ ...encart("danger"), ...ligneEncart, gap: 8, marginTop: 0, marginBottom: 10, fontWeight: 600 }}>
-                      <Icone nom="cadenas" taille={16} style={{ marginTop: 1 }} />
-                      <span>Contingentement dépassé : {quotaCheck.over.map(o => `${o.name} (${o.qty} demandés, reste ${o.remaining})`).join(" ; ")}. Ajustez ces lignes pour envoyer la commande.</span>
-                    </div>
-                  )}
+                  {modStock && quotaCheck.over.length > 0 && <modStock.AlerteQuota over={quotaCheck.over} encart={encart} ligneEncart={ligneEncart} />}
+                  {modStock && cartOpen && <modStock.Controle items={cartItems} promos={promoSections} justifs={justifProducts} regle={regleSaisie} appel={appelAuthentifie} identite={cleQuota} statut={sendStatus} onEtat={setStockCheck} />}
+                  {stockBloque && <modStock.Alerte />}
                   {limitesCheck.over.length > 0 && <modLimites.AlerteLimites over={limitesCheck.over} />}
                   {justifCheck.length > 0 && (
                     <div role="alert" style={{ ...encart("labo"), ...ligneEncart, gap: 8, marginTop: 0, marginBottom: 10, fontWeight: 600 }}>
@@ -4066,12 +4068,12 @@ function SitePharmacie() {
                   <button
                     className="ex-btn-or"
                     onClick={envoyerCommande}
-                    disabled={sendStatus === "sending" || sendStatus === "success" || quotaCheck.over.length > 0 || limitesCheck.over.length > 0 || justifCheck.length > 0}
+                    disabled={sendStatus === "sending" || sendStatus === "success" || quotaCheck.over.length > 0 || limitesCheck.over.length > 0 || stockBloque || justifCheck.length > 0}
                     style={{
                       ...ui.btn("or", "l"), width: "100%", gap: 10,
                       ...(sendStatus === "success" ? { background: T.ok, color: T.paper }
                         : sendStatus === "error" ? { background: T.danger, color: T.paper }
-                        : quotaCheck.over.length > 0 || limitesCheck.over.length > 0 || justifCheck.length > 0 ? { background: T.sand, color: T.inkSoft, cursor: "not-allowed" }
+                        : quotaCheck.over.length > 0 || limitesCheck.over.length > 0 || stockBloque || justifCheck.length > 0 ? { background: T.sand, color: T.inkSoft, cursor: "not-allowed" }
                         : { background: undefined, color: undefined, cursor: sendStatus === "sending" ? "progress" : "pointer" }),
                     }}>
                     {sendStatus === "sending" ? <><Icone nom="horloge" />Envoi en cours…</> :

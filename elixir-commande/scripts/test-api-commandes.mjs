@@ -17,6 +17,7 @@
 //     croisent, ruptures retirées ou gardées, relais coupé, interrupteur refermé, retard, réservations en suspens ;
 // 12. admin (commandes, états de l'onglet Commandes, produits exclus) ; 13. rien d'interne ne sort, écritures bornées ;
 // 14. order-save.js et le chemin du site inchangés.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -856,14 +857,23 @@ h = routeur();
   const ref = git("rev-parse", "--verify", `${BASE}^{commit}`);
   if (!ref) console.log(`· ${BASE} absent de git : comparaisons avec la production sautées`);
   else {
-    for (const f of ["submit-order.js", "pml-relais.js", "quota-status.js", "_quota.js", "order-update.js", "order-list.js"]) {
+    for (const f of ["quota-status.js", "_quota.js"]) {
       eq(`${f} : identique à la production (${BASE})`, git("diff", "--name-only", BASE, "--", `netlify/functions/${f}`)?.trim(), "");
     }
     // seul écart admis : les limites des menus promo (26/10/2026, scripts/ecart-order-save.mjs), lignes ajoutées après l'API
     eq(`order-save.js : identique à la production (${BASE}), limites des menus promo exceptées`, orderSaveAdmis(BASE, APP), true);
-    const d = (git("diff", "-U0", BASE, "--", "netlify/functions/_relais.js") || "").split("\n").filter(l => /^[+-][^+-]/.test(l));
-    eq("_relais.js : deux lignes AJOUTÉES (commentaire + source « api » par user.api), aucune retirée", [d.filter(l => l.startsWith("-")).length, d.filter(l => l.startsWith("+")).length,
-      d.some(l => /o\.source === "api" && user\?\.api === true/.test(l))], [0, 2, true]);
+    // Écarts ultérieurs figés : portail (déjà sur master), puis retour en stock (docs/retour-stock.md).
+    // Une nouvelle modification exige toujours une revue explicite de l'empreinte.
+    const admis = {
+      "submit-order.js": "e946b19bae78756ac6536d3871a8e8712efd82238a6c5966cfb89c0ae4ab2d1d",
+      "_relais.js": "c04364bae1b488f44e0b38b3b09bf37b41804a02d860b4c4074981a1c88c29f4",
+      "pml-relais.js": "64a63355087416c8832ff8c4918e716127f387b783aa72a99dac6e55b007c0c6",
+      "order-update.js": "588e77bae15a41ffb59b4ac86b679aedee63586d44bdb4163f7da4a740923ce1",
+      "order-list.js": "68f6eb1e44ed811ad6521e91a69db9a256046ec07c3aa03e306394ad65772409"
+};
+    for (const [f, sha] of Object.entries(admis)) eq(`${f} : version admise portail / retour en stock`,
+      createHash("sha256").update(readFileSync(join(APP, "netlify/functions", f))).digest("hex"), sha);
+
   }
   // order-save : toujours le même comportement (sans jeton → 401, rien d'écrit)
   const n = db.appels.length;

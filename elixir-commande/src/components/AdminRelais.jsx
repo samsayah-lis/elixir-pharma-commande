@@ -50,7 +50,7 @@ export function RelaisCommande({ taches, adminFetch, flash, onChange }) {
         <div key={t.ref} style={{ fontSize: 11, color: T.inkSoft, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           <Badge etat={t.etat} />
           <span style={{ fontFamily: "monospace" }}>{t.ref}</span>
-          <span>{t.creePar === "auto" ? "auto" : t.creePar?.startsWith("auto-saisie") ? "auto (saisie Elixir)" : "synchro admin"} · {dt(t.renduA || t.priseA || t.creeA)}</span>
+          <span>{t.creePar === "auto-retour" ? "auto (retour en stock)" : t.creePar === "auto" ? "auto" : t.creePar?.startsWith("auto-saisie") ? "auto (saisie Elixir)" : "synchro admin"} · {dt(t.renduA || t.priseA || t.creeA)}</span>
           {t.message && t.etat !== "envoyee" && <span title={t.message} style={{ maxWidth: 360, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>— {t.message}</span>}
           {t.etat === "a_envoyer" && <button onClick={async () => { try { await appel(adminFetch, { action: "annuler", ref: t.ref }); flash?.(`✓ ${t.ref} annulée`); onChange?.(); } catch (e) { flash?.(`⚠ ${e.message}`); } }}
             style={{ background: "none", border: "none", color: T.teal, cursor: "pointer", fontSize: 11, fontWeight: 700, textDecoration: "underline", padding: 0 }}>annuler</button>}
@@ -65,6 +65,8 @@ export default function AdminRelais({ adminFetch, flash }) {
   const [st, setSt] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [apercu, setApercu] = useState(null);
+  const [jours, setJours] = useState("");
   const [test, setTest] = useState("");
   const charger = useCallback(async () => {
     try { setSt(await appel(adminFetch, { action: "statut" })); setErr(""); } catch (e) { setErr(e.message); }
@@ -84,6 +86,14 @@ export default function AdminRelais({ adminFetch, flash }) {
     try { await appel(adminFetch, { action: "config_save", autoSite: actif, alertes: st.config?.alertes }); flash?.(actif ? "✓ Envoi automatique activé" : "Envoi automatique arrêté"); await charger(); }
     catch (e) { flash?.(`⚠ ${e.message}`); } finally { setBusy(false); }
   };
+  const sauverRetour = async valeurs => {
+    setBusy(true);
+    try { await appel(adminFetch, { action: "config_save", ...valeurs }); setJours(""); await charger(); }
+    catch (e) { flash?.(`⚠ ${e.message}`); } finally { setBusy(false); }
+  };
+  const motifs = { stock: "stock insuffisant", age: "âge maximal dépassé", client: "client absent ou bloqué", double: "possible doublon", tache: "envoi en cours ou incertain", ancienne: "commande antérieure au correctif d’identité", manuel: "vérification et reprise manuelles requises", recommande: "recommandée depuis (site ou autre canal)", odoo: "lecture Odoo impossible", deja: "ligne déjà réservée", reference: "référence indisponible", rien: "aucune ligne à envoyer", pause: "relais en pause", agent: "agent sans contact depuis 15 min", verrou: "passage déjà en cours", budget: "budget de temps atteint", lecture: "lecture impossible", inactif: "envoi automatique désactivé pendant le passage", modifiee: "commande modifiée pendant le passage" };
+  const boutonRetour = { background: T.surface2, color: T.petrol, border: "1px solid var(--line)", borderRadius: 8, padding: "4px 10px", cursor: busy ? "wait" : "pointer", fontSize: 12, fontWeight: 700 };
+  const blocRetour = { marginTop: 10, padding: "10px 12px", background: T.surface2, color: T.inkSoft, border: "1px solid var(--line)", borderRadius: 8 };
   return (
     <div style={{ background: T.surface, border: "1px solid var(--line)", borderRadius: 12, padding: "10px 14px", marginBottom: 12, fontSize: 12 }}>
       <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
@@ -105,6 +115,15 @@ export default function AdminRelais({ adminFetch, flash }) {
           <input type="checkbox" checked={!!st.config?.autoSite} disabled={busy} onChange={basculer} />
           Envoi automatique des commandes du site{st.config?.autoSite && st.config?.depuis ? ` (depuis le ${dt(st.config.depuis)})` : ""}
         </label>
+        <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <input type="checkbox" checked={!!st.config?.autoRetour} disabled={busy} onChange={() => {
+            const actif = !st.config?.autoRetour;
+            if (window.confirm(actif ? `Les lignes retenues de moins de ${st.config?.retourJours || 15} jours (120 jours pour les précommandes) partiront automatiquement si tout leur stock est disponible et sans nouvelle commande du produit par un autre canal : activer ?` : "Arrêter l’envoi automatique au retour en stock ?")) sauverRetour({ autoRetour: actif });
+          }} />Envoi automatique au retour en stock
+        </label>
+        <label>Âge maximal (jours) <input aria-label="Âge maximal (jours)" type="number" min="1" max="90" step="1" value={jours === "" ? st.config?.retourJours || 15 : jours} disabled={busy} onChange={e => setJours(e.target.value)} style={{ width: 55, padding: "4px 6px", border: "1px solid var(--line)", borderRadius: 6, background: T.surface, color: T.ink }} /></label>
+        <button style={boutonRetour} disabled={busy || jours === "" || !Number.isInteger(Number(jours)) || Number(jours) < 1 || Number(jours) > 90} onClick={() => sauverRetour({ retourJours: Number(jours) })}>Enregistrer l’âge</button>
+        <button style={boutonRetour} disabled={busy} onClick={async () => { setBusy(true); try { setApercu(await appel(adminFetch, { action: "retour_apercu" })); } catch (e) { flash?.(`⚠ ${e.message}`); } finally { setBusy(false); } }}>Voir ce qui partirait</button>
         <button onClick={async () => {
             setBusy(true);
             try {
@@ -130,6 +149,22 @@ export default function AdminRelais({ adminFetch, flash }) {
       </div>
       {direct && st.direct && <div style={{ marginTop: 6, color: T.acting }}>Dernier incident direct ({dt(st.direct.at)}) : {st.direct.erreur}</div>}
       {test && <div style={{ marginTop: 6, fontSize: 12, color: /^✓/.test(test) ? T.ok : T.acting }}>{test}</div>}
+      {st.retourDernier && <div style={blocRetour}>
+        <b style={{ color: T.petrol }}>Dernier passage</b> · {dt(st.retourDernier.at)}
+        <div style={{ marginTop: 4 }}>{st.retourDernier.examinees} commande(s) examinée(s), {st.retourDernier.envoyees.length} mise(s) en file, {st.retourDernier.restantes} restante(s).</div>
+        <div style={{ marginTop: 4 }}>{Object.entries(Array.isArray(st.retourDernier.ecartees) ? st.retourDernier.ecartees.reduce((a, x) => ({ ...a, [x.motif]: (a[x.motif] || 0) + 1 }), {}) : st.retourDernier.ecartees || {}).filter(([, n]) => n > 0).map(([m, n]) => `${motifs[m] || m} : ${n}`).join(" · ") || "Aucune ligne écartée."}</div>
+      </div>}
+      {apercu && <div style={blocRetour}>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
+          <b style={{ color: T.petrol }}>Aperçu sans envoi</b><button style={boutonRetour} onClick={() => setApercu(null)}>Fermer</button>
+        </div>
+        <p>{apercu.examinees} commande(s) examinée(s), {apercu.restantes} restante(s) ; {apercu.totaux?.stock || 0} ligne(s) avec stock insuffisant et {apercu.totaux?.age || 0} ligne(s) trop anciennes.</p>
+        {(apercu.motif || apercu.limiteLecture) && <p style={{ color: T.acting }}>{motifs[apercu.motif] || apercu.motif}{apercu.limiteLecture ? " · Fenêtre de lecture limitée aux 1 000 premières commandes." : ""}</p>}
+        {(apercu.commandes || []).map(c => <div key={c.orderId} style={{ background: T.surface, borderRadius: 6, padding: "7px 9px", marginTop: 6 }}>
+          <b style={{ color: T.petrol }}>Commande {c.orderId}</b> · {c.pharmacie} · {apercu.envoyees.find(x => x.orderId === c.orderId)?.lignes || 0} ligne(s) prête(s)
+          {apercu.ecartees.filter(x => x.orderId === c.orderId).map((x, i) => <div key={i} style={{ marginTop: 3, color: T.acting }}>{x.i !== undefined ? `Ligne ${x.i + 1} : ` : ""}{motifs[x.motif] || x.motif}</div>)}
+        </div>)}
+      </div>}
       {st.pause?.at && (
         <div style={{ marginTop: 8, background: T.dangerBg, border: "1px solid #fecaca", borderRadius: 8, padding: "6px 10px", color: T.danger }}>
           ⛔ Envois suspendus ({st.pause.voie === "portail" ? "portail maison" : "agent du Mac"}) depuis le {dt(st.pause.at)} : {st.pause.motif}{" "}

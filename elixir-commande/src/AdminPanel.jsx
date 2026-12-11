@@ -775,7 +775,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   // celles qui restent (gardées « à vérifier ») se valident une par une
   const bulkPending = orders.filter(o => !o.processed && o.source !== "justificatif" && o.source !== "a_verifier" && o.source !== "api" && !(o.items || []).some(lineDone)
     && !(o.relais || []).some(t => ["a_envoyer", "prise", "incertaine"].includes(t.etat))   // en cours ou à vérifier : pas en masse
-    && o.avisAuto?.code !== "double");                                                       // possible doublon : une par une, après vérification
+    && !["double", "recommande"].includes(o.avisAuto?.code));                                                       // possible doublon : une par une, après vérification
   const syncAllPending = async () => {
     if (syncingAll) return;
     setSyncingAll(true);
@@ -1489,6 +1489,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                     <div style={{flex:1}}>
                       <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                         <span style={{fontWeight:700,fontSize:14,color:T.petrol}}>{o.pharmacyName}</span>
+                        {o.avisAuto?.code === "recommande" && !o.processed && <span title={o.avisAuto.error} style={{background:tone("acting").bg,color:tone("acting").fg,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ {o.avisAuto.error}</span>}
                         {o.avisAuto?.code === "double" && !o.processed && <span title={o.avisAuto.error} style={{background:T.dangerBg,color:T.danger,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ POSSIBLE DOUBLON{o.avisAuto.doubleDe ? ` de n° ${o.avisAuto.doubleDe}` : ""} : à vérifier</span>}
                         {o.source === "a_verifier" && <span title="Envoyée sans connexion par une page ouverte avant le correctif de sécurité du 19/10/2026 : identité NON vérifiée. Confirmez par téléphone avec la pharmacie avant de la saisir (Commander pour une pharmacie)." style={{background:T.dangerBg,color:T.danger,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ À VÉRIFIER PAR TÉLÉPHONE</span>}
                         {o.enteredBy && <span title={`Saisie par ${o.enteredBy}`} style={{background:tone("acting").bg,color:tone("acting").fg,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>🛠 SAISIE ELIXIR</span>}

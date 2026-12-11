@@ -130,6 +130,10 @@
 [functions."submit-order"]
   timeout = 26
 
+# Enregistrement d'une commande : contrôle du stock libre dans Odoo avant l'écriture (docs/stock-limite.md)
+[functions."order-save"]
+  timeout = 26
+
 [functions."pml-relais"]
   timeout = 26
 
@@ -140,3 +144,7 @@
 # Annuaire Santé : le 1er du mois à 05:00 Paris (filtre été/hiver dans la fonction).
 [functions."crm-annuaire-cron"]
   schedule = "0 3,4 1 * *"
+
+# Lignes retenues : nouvel examen du stock, seulement si activé dans le relais.
+[functions."pml-retour-cron"]
+  schedule = "*/10 * * * *"

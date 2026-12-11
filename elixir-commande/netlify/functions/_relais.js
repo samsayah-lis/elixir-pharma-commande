@@ -36,7 +36,7 @@ const ORPHELINE_MS = 5 * 60e3;                  // réservation de ligne sans t�
 const SANS_CR_MS = 15 * 60e3;                   // tâche prise sans compte rendu depuis 15 min : « à vérifier »
 const CLE_V = (ref) => `pmlr:averifier:${ref}`; // index des envois à l'issue inconnue (bandeau de l'admin)
 const DOUBLE_MS = 2 * 3600e3;                   // même pharmacie, mêmes lignes en moins de 2 h = à vérifier
-export const CONFIG_DEFAUT = { voie: "agent", autoSite: false, depuis: null, alertes: "pharmacien@elixirpharma.fr" };
+export const CONFIG_DEFAUT = { voie: "agent", autoSite: false, autoRetour: false, retourJours: 15, depuis: null, alertes: "pharmacien@elixirpharma.fr" };
 const ALERTE_H = 2;
 
 const maintenant = () => new Date().toISOString();
@@ -109,10 +109,14 @@ async function modifierConfig(modifier) {
 }
 export async function ecrireConfig(c, par) {
   return modifierConfig(cur => {
-    const autoSite = !!c.autoSite;
+    const autoSite = c.autoSite === undefined ? cur.autoSite : !!c.autoSite;
+    const autoRetour = c.autoRetour === undefined ? cur.autoRetour : c.autoRetour;
+    const retourJours = c.retourJours === undefined ? cur.retourJours : c.retourJours;
+    if (typeof autoRetour !== "boolean" || !Number.isInteger(retourJours) || retourJours < 1 || retourJours > 90)
+      throw Object.assign(new Error("réglages retour en stock invalides"), { status: 400 });
     const alertes = String(c.alertes ?? cur.alertes).trim();
     if (!/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}([\s,;]+[^@\s,;]+@[^@\s,;]+\.[a-z]{2,})*$/i.test(alertes)) throw Object.assign(new Error("adresse(s) d'alerte invalide(s)"), { status: 400 });
-    return { ...cur, autoSite, depuis: autoSite ? (cur.autoSite && cur.depuis ? cur.depuis : maintenant()) : null, alertes, majPar: par, majA: maintenant() };
+    return { ...cur, autoSite, autoRetour, retourJours, depuis: autoSite ? (cur.autoSite && cur.depuis ? cur.depuis : maintenant()) : null, alertes, majPar: par, majA: maintenant() };
   });
 }
 export async function ecrireVoie(voie, par) {
@@ -422,7 +426,7 @@ export async function enVolRelais({ sauf = null } = {}) {
   return m;
 }
 // Stock libre Odoo (société d'Elixir) par CIP, moins ce qui part déjà par le relais (site et Sanofi Pro)
-async function stockLibre(cips) {
+export async function stockLibre(cips) {
   const out = new Map();
   for (const cip of cips) {
     const champs = ["id", "free_qty", "qty_available"];

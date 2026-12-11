@@ -3,6 +3,7 @@
 //   - rien n'est modifié ni supprimé pendant qu'un envoi de la commande est en cours (en file ou pris par l'agent) ;
 //   - les marques d'envoi d'une ligne (synced_at, synced_ref) ne sont jamais effacées : une ligne envoyée
 //     ne peut pas repartir (« Rouvrir » ne remet plus la commande à synchroniser).
+import { retirerAvisRetour } from "./_retour-stock.js";
 import { verifyAdmin } from "./auth.js";
 import { getCors } from "./cors.js";
 import { kvList } from "./_lab-justif.js";
@@ -81,5 +82,6 @@ export const handler = async (event) => {
   });
 
   if (!res.ok) return json(500, { error: await res.text() });
+  if (patch.processed === true) await retirerAvisRetour(id).catch(() => {});
   return json(200, { success: true, ...(patch.items ? { items: patch.items, processed: patch.processed } : {}) });
 };

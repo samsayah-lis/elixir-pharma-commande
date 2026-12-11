@@ -227,6 +227,8 @@ eq("order-save jeton admin SANS enteredByAdmin (adresse admin qui commande comme
   [r.statut, "entered_by" in (ecrite() || {})], [200, false]);
 
 // ── pages ouvertes avant la mise en ligne (ni jeton ni X-Elixir-Session) : quarantaine jusqu'à FIN_TRANSITION ──
+const horlogeTransition = Date.now;
+Date.now = () => Date.parse("2026-10-25T10:00:00Z"); // scénario historique, indépendant de la date du banc
 r = await sauve({ ancienne: true, corps: COMMANDE });
 ligne = ecrite();
 eq("order-save page ancienne sans jeton → 200 aVerifier (l'ancienne page ne perd pas la commande)", [r.statut, r.corps.success, r.corps.aVerifier], [200, true, true]);
@@ -258,6 +260,8 @@ eq("order-save site à jour sans jeton → 401, jamais de quarantaine", [r.statu
   Date.now = vrai;
   eq("order-save page ancienne après la fin de la transition → 401, rien écrit", [r.statut, r.corps.error, appelsVers("elixir_orders").length], [401, "reconnexion", 0]);
 }
+
+Date.now = horlogeTransition;
 
 // ── source et lignes « justificatif » d'une pharmacie (disponibilité affichée à toutes) ──
 const LORVIQUA = "3400930177006";   // Pfizer : 1 par commande (CONFIG_DEFAUT, lj:config absente)
@@ -651,7 +655,10 @@ Date.now = dateReelle;
   r = await sauve({ jeton: "jeton-a", corps: { ...C, source: "ulabs" } });
   eq("order-save : même numéro, autre source → 409", r.statut, 409);
   // numéro pris par une commande en quarantaine (sans jeton) : jamais confondue avec celle de la pharmacie
+  const avantQuarantaine = Date.now;
+  Date.now = () => Date.parse("2026-10-25T10:00:00Z");
   r = await sauve({ ancienne: true, corps: { ...C, id: 1792000000002 } });
+  Date.now = avantQuarantaine;
   r = await sauve({ jeton: "jeton-a", corps: { ...C, id: 1792000000002 } });
   eq("order-save : numéro d'une commande en quarantaine → 409", r.statut, 409);
   commandesEnPanne = true;

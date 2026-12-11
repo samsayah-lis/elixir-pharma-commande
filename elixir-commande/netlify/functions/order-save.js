@@ -4,6 +4,7 @@ import { verifierJeton, reponseIndisponible } from "./auth.js";
 import { validCip } from "./_pharmacies.js";
 import { lireConfig, indexProduits } from "./_lab-justif.js";
 import { controleLimites, pharmacie } from "./_promo-limites.js";
+import { controleStock } from "./_stock-limite.js";
 // Sauvegarde une commande dans Supabase + décrémentation stock (non-bloquante)
 // Correctif de sécurité du 19/10/2026 : jeton obligatoire (avant, n'importe qui pouvait enregistrer une commande au nom
 // de n'importe quelle pharmacie : « Mes commandes », stock, contingentement).
@@ -191,6 +192,12 @@ export const handler = async (event) => {
   } catch (e) {
     console.error("[order-save] limites :", e.message);
     return limitesIllisibles();
+  }
+
+  // Stock libre : un renvoi identique ne doit pas compter contre le stock déjà parti.
+  if (await memeCommande(row) !== true) {
+    const cStock = await controleStock({ items: row.items, source: row.source });
+    if (cStock.over.length) return json(400, { success: false, error: cStock.message, stock: cStock.over });
   }
 
   try {

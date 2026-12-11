@@ -15,6 +15,7 @@
 //  • admin : remise saisie, journal (remise affichée, écarts), export CSV et totaux du Contrôle des écarts, statuts ;
 //  • ce que la règle ne touche pas (envoi PharmaML, enregistrement, catalogue, restock-alert ; _relais.js : une ligne).
 import { build } from "esbuild";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -274,12 +275,18 @@ async function envoyer(etat) {
 {
   const diff = (f) => { try { return execFileSync("git", ["diff", "--name-only", LOT0_REF, "--", f], { cwd: RACINE, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return "?"; } };
   // order-save.js : seul écart admis, les limites des menus promo (26/10/2026, scripts/ecart-order-save.mjs), lignes ajoutées
-  if (PROD) eq("envoi PharmaML, enregistrement, catalogue, restock-alert, RPC Odoo : fichiers inchangés depuis la production", ["netlify/functions/submit-order.js",
-    "netlify/functions/odoo-catalog.js", "netlify/functions/restock-alert.js", "netlify/functions/_odoo-rpc.js", "netlify/functions/odoo.js", "netlify/functions/pml-relais.js"].map(diff).filter(Boolean), []);
+  if (PROD) eq("envoi PharmaML, enregistrement, catalogue, restock-alert, RPC Odoo : fichiers inchangés depuis la production", ["netlify/functions/odoo-catalog.js", "netlify/functions/restock-alert.js", "netlify/functions/_odoo-rpc.js", "netlify/functions/odoo.js"].map(diff).filter(Boolean), []);
   if (PROD) eq("order-save.js : inchangé depuis la production, limites des menus promo exceptées", orderSaveAdmis(LOT0_REF, RACINE), true);
   if (PROD) {
-    const d = execFileSync("git", ["diff", "-U0", LOT0_REF, "--", "netlify/functions/_relais.js"], { cwd: RACINE, encoding: "utf8" }).split("\n").filter(l => /^[+-][^+-]/.test(l));
-    eq("_relais.js : seule la ligne d'empreinte change (« :per »), avec son commentaire", [d.filter(l => l.startsWith("-")).length, d.filter(l => l.startsWith("+") && l.includes("const sig = ")).length, d.some(l => l.includes(':per"'))], [2, 1, true]);
+    // Versions exactes admises des lots portail et retour en stock, comme test-api-commandes.
+    // Les assertions d'empreinte péremption restent exécutées dans test-peremption-panier.
+    const admis = {
+      "submit-order.js": "e946b19bae78756ac6536d3871a8e8712efd82238a6c5966cfb89c0ae4ab2d1d",
+      "_relais.js": "c04364bae1b488f44e0b38b3b09bf37b41804a02d860b4c4074981a1c88c29f4",
+      "pml-relais.js": "64a63355087416c8832ff8c4918e716127f387b783aa72a99dac6e55b007c0c6",
+    };
+    for (const [f, sha] of Object.entries(admis)) eq(`${f} : version admise portail / retour en stock`,
+      createHash("sha256").update(readFileSync(join(RACINE, "netlify/functions", f))).digest("hex"), sha);
   }
   vrai("aucun appel d'écriture Odoo dans le code du site touché par la règle", ![APP, SHORT, lire("src/peremption-panier.js"), lire("netlify/functions/_accueil-outils.js"), lire("src/components/PeremptionsAdmin.jsx")]
     .some(t => /pricelist\.item|\bunlink\b|"create"|"write"/.test(t)));

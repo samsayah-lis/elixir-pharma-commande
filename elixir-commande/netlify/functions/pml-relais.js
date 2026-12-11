@@ -17,6 +17,7 @@ import { getCors } from "./cors.js";
 import { verifyAdmin } from "./auth.js";
 import { kvDel, kvGet } from "./_lab-justif.js";
 import { testerPortail } from "./_portail-pml.js";
+import { passageRetour } from "./_retour-stock.js";
 import * as R from "./_relais.js";
 
 export const handler = async (event) => {
@@ -78,7 +79,8 @@ export const handler = async (event) => {
         const r = await R.confirmerApresVerification(String(b.ref || ""), qui);
         return json(r.ok ? 200 : 409, r);
       }
-      case "statut": return json(200, await R.statut());
+      case "statut": return json(200, { ...await R.statut(), retourDernier: await kvGet("pmlr:retour:dernier") });
+      case "retour_apercu": return json(200, await passageRetour({ finAvant, simuler: true }));
       case "voie_save": return json(200, { config: await R.ecrireVoie(b.voie, qui) });
       case "config_save": return json(200, { config: await R.ecrireConfig(b, qui) });
       case "reprendre_envois": await kvDel("pmlr:pause"); return json(200, { ok: true });

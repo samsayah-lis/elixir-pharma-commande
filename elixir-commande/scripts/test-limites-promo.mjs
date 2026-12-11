@@ -336,7 +336,10 @@ eq("order-save : { verifier } inchangé (ni limites ni commandes lues, rien d'é
 const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8"), adm = readFileSync(new URL("../src/AdminPanel.jsx", import.meta.url), "utf8");
 vrai("site : module chargé à la demande", /const chargerLimites = \(\) => import\("\.\/components\/limites\/LimitesPromo\.jsx"\)/.test(app) && !/from "\.\/limites-promo\.js"/.test(app));
 vrai("site : envoi bloqué au-delà", /disabled=\{[^}]*limitesCheck\.over\.length > 0/.test(app));
-eq("site : pastille dans les 4 vues (recherche, cartes, liste mobile, tableau)", (app.match(/limiteLigne\(p\.cip/g) || []).length, 4);
+// Recherche extraite dans OrderEntry : la pastille reste vérifiée, ainsi que sa transmission depuis App.
+const saisie = readFileSync(new URL("../src/components/OrderEntry.jsx", import.meta.url), "utf8");
+eq("site : pastille dans les 4 vues (recherche, cartes, liste mobile, tableau)", (app.match(/limiteLigne\(p\.cip/g) || []).length + (saisie.match(/limiteLigne\?\.\(p\.cip/g) || []).length, 4);
+vrai("site : pastille transmise à la recherche", /<OrderEntry[^>]*limiteLigne=\{limiteLigne\}/.test(app));
 vrai("site : résultats de recherche lus aussi", /limitesEnVue = useMemo\([\s\S]{0,400}globalResults\.some\(p => limitesPromo\[p\.cip\]\)/.test(app));
 vrai("site : encart et alerte du panier", app.includes("<modLimites.EncartLimite") && app.includes("<modLimites.AlerteLimites"));
 vrai("site : lecture par promo-limites, { frais } sans le cache", app.includes('"/.netlify/functions/promo-limites"') && app.includes('frais: force === "frais"'));

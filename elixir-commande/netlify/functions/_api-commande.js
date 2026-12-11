@@ -387,10 +387,22 @@ export async function marquerLignes(stock, ordre, idx, motif, now) {
 }
 
 // Stock libre Odoo (société 2) par CIP, en une lecture (fonction d'envoi) → Map(cip → quantité)
-export async function stockLibreLots(lire, cips) {
+export async function stockLibreLots(lire, cips, { relais = false } = {}) {
   const xs = [...new Set(cips.map(String))].filter(c => CIP13.test(c));
   const out = new Map(xs.map(c => [c, 0]));
   if (!xs.length) return out;
+  // Le relais conserve la priorité barcode, le repli qty_available et le contexte de stockLibre.
+  if (relais) {
+    const rows = await lire("product.product", "search_read", [["|", ["barcode", "in", xs], ["default_code", "in", xs]]],
+      { fields: ["id", "barcode", "default_code", "free_qty", "qty_available"], context: { allowed_company_ids: [COMPANY_ID], company_id: COMPANY_ID } });
+    if (!Array.isArray(rows)) throw new Error("stock Odoo illisible");
+    out.produits = new Map(xs.map(c => [c, rows.filter(p => p.barcode === c || p.default_code === c).map(p => p.id)]));
+    for (const c of xs) {
+      const p = rows.find(p => p.barcode === c) || rows.find(p => p.default_code === c);
+      out.set(c, p ? Number(p.free_qty ?? p.qty_available ?? 0) : 0);
+    }
+    return out;
+  }
   const rows = (await lire("product.product", "search_read", [["&", ["company_id", "in", [COMPANY_ID, false]], "|", ["barcode", "in", xs], ["default_code", "in", xs]]],
     { fields: ["id", "default_code", "barcode", "free_qty"], order: "id asc", limit: xs.length * 3 })) || [];
   const vus = new Set();
