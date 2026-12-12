@@ -11,7 +11,8 @@ const A = "9900000000001", B = "9900000000002", C = "9900000000003";
 let n = 0;
 const eq = (nom, a, b) => { assert.deepEqual(a, b, nom); n++; };
 globalThis.fetch = async () => { throw new Error("Réseau interdit"); };
-const { controleStock } = await import("../netlify/functions/_stock-limite.js");
+const { controleStock, stockVendableLots } = await import("../netlify/functions/_stock-limite.js");
+const { lignesProduits } = await import("../netlify/functions/odoo-stock-sync.js");
 const { maxCommandable, depassementsStock } = await import("../src/stock-limite.js");
 let promos = [], catalog = [], produits = [], vol = new Map(), panne = false, configPanne = false, catalogPanne = false, calls = 0;
 const sb = async path => {
@@ -19,11 +20,18 @@ const sb = async path => {
   if (catalogPanne) throw new Error("catalogue");
   return catalog;
 };
-const lire = async (m, op, args, kw) => { calls++; eq("contexte société", kw.context.allowed_company_ids, [kw.context.company_id]); if (panne) throw new Error("Odoo"); return produits; };
+const reponseOdoo = (m, op) => {
+  if (m === "product.product" && op === "search_read") return produits;
+  if (m === "stock.quant" && op === "read_group") return produits.filter(p => !p.sansQuantVendable).map(p => ({
+    product_id: [p.id, "ARTICLE FICTIF"], quantity: p.quantity ?? 0, reserved_quantity: p.reserved_quantity ?? 0,
+  }));
+  throw new Error(`Lecture Odoo non simulée : ${m}/${op}`);
+};
+const lire = async (m, op, args, kw) => { calls++; eq("contexte société", kw.context, { allowed_company_ids: [2], company_id: 2 }); if (panne) throw new Error("Odoo"); return reponseOdoo(m, op); };
 const deps = { sb, lire, enVol: async () => vol };
 const item = (cip = A, qty = 4, extra = {}) => ({ cip, qty, name: "ARTICLE FICTIF", ...extra });
 const controle = (items = [item()], source = "catalogue", extra = {}) => controleStock({ items, source }, { ...deps, ...extra });
-produits = [{ id: 1, barcode: A, free_qty: 5 }, { id: 2, default_code: B, free_qty: 2 }];
+produits = [{ id: 1, barcode: A, quantity: 5 }, { id: 2, default_code: B, quantity: 2 }];
 eq("dans le stock", (await controle()).over, []);
 eq("au-delà", (await controle([item(A, 8)])).over, [{ cip: A, nom: "ARTICLE FICTIF", demande: 8, max: 5 }]);
 eq("cumul CIP", (await controle([item(), item()])).over[0].demande, 8);
@@ -44,7 +52,25 @@ eq("group : somme plafonnée", (await controle([item(A, 8, { group: "FICTIF" }),
 eq("group : CIP répété, stock compté une seule fois", (await controle([item(A, 8, { group: "FICTIF" }), item(A, 1, { group: "FICTIF" })])).over[0].max, 5);
 calls = 0;
 await controle([item(A, 8), item(B, 8)]);
-eq("une lecture Odoo groupée", calls, 1);
+eq("deux lectures Odoo groupées", calls, 2);
+const lectures = [];
+let terminerProduits;
+const lectureParallele = stockVendableLots((m, op, args, kw) => {
+  lectures.push({ m, op, args, kw });
+  return m === "product.product" ? new Promise(resolve => { terminerProduits = resolve; }) : Promise.resolve(reponseOdoo(m, op));
+}, [A, A, B, "invalide"]);
+eq("lectures lancées ensemble", lectures.map(l => [l.m, l.op]), [["product.product", "search_read"], ["stock.quant", "read_group"]]);
+terminerProduits(produits);
+await lectureParallele;
+eq("produits : CIP13 uniques et champs", lectures[0].args, [["|", ["barcode", "in", [A, B]], ["default_code", "in", [A, B]]]]);
+eq("champs produits", lectures[0].kw.fields, ["id", "barcode", "default_code", "sale_ok"]);
+eq("quants : domaine vendable et agrégats", lectures[1].args, [
+  [["company_id", "=", 2], ["location_id.usage", "=", "internal"], ["location_id.do_not_export", "=", false], ["location_id.scrap_location", "=", false],
+    "|", ["product_id.barcode", "in", [A, B]], ["product_id.default_code", "in", [A, B]]],
+  ["quantity:sum", "reserved_quantity:sum"], ["product_id"],
+]);
+eq("agrégation sans lazy", lectures[1].kw.lazy, false);
+for (const l of lectures) eq("société des deux lectures", l.kw.context, { allowed_company_ids: [2], company_id: 2 });
 panne = true; catalog = [{ cip: A, available: 2 }];
 eq("repli catalogue", (await controle()).over[0].max, 2);
 catalogPanne = true;
@@ -62,9 +88,52 @@ for (const [max, regle, attendu] of [[11, { step: 6 }, 6], [11, { step: 2, multi
 eq("panier cumul et reste de la ligne", depassementsStock([{ key: "a", cip: A, qty: 6, step: 2 }, { key: "b", cip: A, qty: 2, step: 1 }], { [A]: { max: 5 } }, () => ({})), { a: 2, b: 0 });
 eq("ajustement : déblocage immédiat", depassementsStock([{ key: "a", cip: A, qty: 4, step: 2 }], { [A]: { max: 5 } }, () => ({})), {});
 
+// Fiches jumelles, réservations et absence de quants vendables.
+produits = [{ id: 101, barcode: A, quantity: 0 }, { id: 102, default_code: A, quantity: 12 }];
+eq("référence pourvue : jusqu'au stock", (await controle([item(A, 12)])).over, []);
+eq("référence pourvue : maximum", (await controle([item(A, 13)])).over[0].max, 12);
+produits[0].quantity = 20; produits[1].quantity = 0;
+eq("référence vide prioritaire : rupture", (await controle()).message.includes("en rupture de stock"), true);
+produits[1].sale_ok = false;
+let selection = await stockVendableLots(lire, [A]);
+eq("référence non vendable ignorée", [selection.get(A), selection.produits.get(A)], [20, [101]]);
+produits = [{ id: 103, barcode: A, quantity: 7 }];
+selection = await stockVendableLots(lire, [A, C]);
+eq("code-barres seul désigné", [selection.get(A), selection.produits.get(A)], [7, [103]]);
+eq("inconnu sans fiche désignée", [selection.get(C), selection.produits.get(C)], [0, []]);
+produits = [{ id: 104, default_code: A, quantity: 6 }, { id: 105, default_code: A, quantity: 5, reserved_quantity: 2 }, { id: 106, barcode: A, quantity: 90 }];
+selection = await stockVendableLots(lire, [A]);
+eq("deux références : somme moins réservations", [selection.get(A), selection.produits.get(A)], [9, [104, 105]]);
+eq("réservations : maximum", (await controle([item(A, 10)])).over[0].max, 9);
+produits = [{ id: 107, default_code: A, quantity: 80, sansQuantVendable: true }];
+eq("stock seulement hors emplacements vendables : rupture", (await controle()).message.includes("en rupture de stock"), true);
+produits = [{ id: 108, default_code: A, quantity: 3.9 }];
+eq("stock fractionnaire arrondi", (await controle()).over[0].max, 3);
+produits[0].reserved_quantity = 5;
+eq("stock négatif ramené à zéro", (await controle()).over[0].max, 0);
+catalog = [{ cip: A, available: 2 }];
+for (const modele of ["product.product", "stock.quant"]) {
+  for (const defaut of ["délai", "panne", "illisible"]) {
+    const resultat = await controle([item()], "catalogue", { budgetMs: 10, lire: (m, op, args, kw, opts) => {
+      eq("délai transmis aux deux lectures", opts.timeoutMs, 10);
+      if (m !== modele) return Promise.resolve(reponseOdoo(m, op));
+      if (defaut === "délai") return new Promise(() => {});
+      if (defaut === "panne") return Promise.reject(new Error("panne fictive"));
+      return Promise.resolve({});
+    } });
+    eq(`${defaut} de ${modele} seul : repli catalogue`, resultat.over[0].max, 2);
+  }
+}
+let appelsVides = 0;
+selection = await stockVendableLots(() => { appelsVides++; }, ["invalide"]);
+eq("aucun CIP13 : aucune lecture", [selection.size, selection.produits.size, appelsVides], [0, 0, 0]);
+const pageFictive = [{ id: 111, default_code: "FICTIF", barcode: A }, { id: 112, barcode: B }, { id: 113, default_code: A, barcode: B }, { id: 114, barcode: "invalide" }];
+eq("catalogue : code-barres écarté, référence conservée", lignesProduits(pageFictive, [{ default_code: A }, { default_code: B }]), { rows: [pageFictive[2]], ecartees: pageFictive.slice(0, 2) });
+eq("catalogue : code-barres sans référence concurrente conservé", lignesProduits(pageFictive, []), { rows: pageFictive.slice(0, 3), ecartees: [] });
+
 // Chemins réels order-save / stock-limite / Odoo / relais, avec fetch simulé.
 let commandes = [], ecritures = 0, stockReads = 0, apiPanne = false;
-produits = [{ id: 1, barcode: A, free_qty: 5 }, { id: 2, barcode: B, free_qty: 0 }];
+produits = [{ id: 1, barcode: A, quantity: 5 }, { id: 2, barcode: B, quantity: 0 }];
 catalog = []; promos = [];
 const response = (b, status = 200) => new Response(JSON.stringify(b), { status });
 globalThis.fetch = async (url, opts = {}) => {
@@ -74,7 +143,7 @@ globalThis.fetch = async (url, opts = {}) => {
     const p = JSON.parse(opts.body).params;
     if (p.service === "common") return response({ result: 1 });
     stockReads++;
-    return response({ result: produits });
+    return response({ result: reponseOdoo(p.args[3], p.args[4]) });
   }
   if (url === "https://supabase.test/auth/v1/user") {
     const token = opts.headers.Authorization;
@@ -112,14 +181,14 @@ r = await call(save, order(8, { enteredByAdmin: true }), "admin");
 eq("saisie Elixir contrôlée", [r.status, ecritures], [400, 0]);
 r = await call(save, order(4));
 eq("dans le stock enregistré", [r.status, r.success, ecritures], [200, true, 1]);
-produits[0].free_qty = 0; stockReads = 0;
+produits[0].quantity = 0; stockReads = 0;
 r = await call(save, order(4));
 eq("même numéro et contenu : deja sans contrôle", [r.status, r.deja, stockReads, ecritures], [200, true, 0, 1]);
 r = await call(save, { verifier: true });
 eq("verifier : aucun contrôle", [r.status, stockReads], [200, 0]);
 r = await call(stock, { lignes: [item()] }, "");
 eq("jeton exigé", r.status, 401);
-produits[0].free_qty = 5;
+produits[0].quantity = 5;
 r = await call(stock, { lignes: [item(A, 4), item(B, 1)] });
 eq("seules les lignes au-delà", r.stock, { [B]: { max: 0 } });
 r = await call(stock, { lignes: [item(A, 3), item(A, 3)] });

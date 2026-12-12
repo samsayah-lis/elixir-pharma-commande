@@ -10,6 +10,19 @@ const COMPANY_ID = ODOO_COMPANY || 2;
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const SB = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" };
+// Une clé issue du code-barres cède la place à la référence vendable du portail.
+export function lignesProduits(page, referencesVendables) {
+  const references = new Set(referencesVendables.map(p => p.default_code));
+  const rows = [], ecartees = [];
+  for (const p of page) {
+    if (/^\d{13}$/.test(p.default_code || "")) rows.push(p);
+    else if (/^\d{13}$/.test(p.barcode || "")) {
+      (references.has(p.barcode) ? ecartees : rows).push(p);
+    }
+  }
+  return { rows, ecartees };
+}
+
 export const handler = async (event) => {
   const cors = getCors(event);
   if (event.httpMethod === "OPTIONS") return { statusCode: 200, headers: cors, body: "" };
@@ -32,13 +45,20 @@ export const handler = async (event) => {
         { fields: ["id", "name", "default_code", "barcode", "list_price", "product_tmpl_id", "categ_id"], limit: 500, offset }
       );
       if (!Array.isArray(page) || page.length === 0) {
-        return { statusCode: 200, headers: cors, body: JSON.stringify({ step: "products", done: true, offset }) };
+        return { statusCode: 200, headers: cors, body: JSON.stringify({ step: "products", done: true, offset, codes_barres_ecartes: 0 }) };
       }
 
-      // Filtrer CIP13
+      // Filtrer CIP13, puis chercher les références concurrentes sur toutes les pages.
+      const candidats = lignesProduits(page, []).rows;
+      const clesBarcode = [...new Set(candidats.filter(p => !/^\d{13}$/.test(p.default_code || "")).map(p => p.barcode))];
+      const referencesVendables = clesBarcode.length ? await odooCall(uid, "product.product", "search_read",
+        [["active", "=", true], ["sale_ok", "=", true], ["default_code", "in", clesBarcode]],
+        { fields: ["default_code"], limit: 0 }
+      ) : [];
+      const { rows: retenus, ecartees } = lignesProduits(candidats, referencesVendables);
       const now = new Date().toISOString();
       const rows = [];
-      page.forEach(p => {
+      retenus.forEach(p => {
         let cip = p.default_code || "";
         if (!/^\d{13}$/.test(cip)) {
           if (/^\d{13}$/.test(p.barcode || "")) cip = p.barcode;
@@ -78,7 +98,7 @@ export const handler = async (event) => {
           const t = await upRes.text();
           return { statusCode: 502, headers: cors, body: JSON.stringify({
             error: `upsert produits échoué: ${t.slice(0, 300)}`,
-            step: "products", offset, batch: unique.length,
+            step: "products", offset, batch: unique.length, codes_barres_ecartes: ecartees.length,
             duplicate_cips: [...new Set(dupCips)].slice(0, 20),
           })};
         }
@@ -87,7 +107,7 @@ export const handler = async (event) => {
       return { statusCode: 200, headers: cors, body: JSON.stringify({
         step: "products", done: page.length < 500,
         offset, next_offset: offset + page.length,
-        odoo_loaded: page.length, cip13_saved: unique.length,
+        odoo_loaded: page.length, cip13_saved: unique.length, codes_barres_ecartes: ecartees.length,
         // Remonte les CIP en double pour qu'ils soient corrigeables dans Odoo
         duplicates: dupCips.length,
         duplicate_cips: [...new Set(dupCips)].slice(0, 20),
