@@ -872,7 +872,7 @@ h = routeur();
     // Une nouvelle modification exige toujours une revue explicite de l'empreinte.
     const admis = {
       "submit-order.js": "e946b19bae78756ac6536d3871a8e8712efd82238a6c5966cfb89c0ae4ab2d1d",
-      "_relais.js": "9cd7268cbde4765acd1909f293ebd9ad3921c7f0c088a6e39cc3d9c9271c4b27",
+      "_relais.js": "7f789892442f94b1901149709843b73e1ccfe7ee98a665570bcccc57d401a486",
       "pml-relais.js": "64a63355087416c8832ff8c4918e716127f387b783aa72a99dac6e55b007c0c6",
       "order-update.js": "588e77bae15a41ffb59b4ac86b679aedee63586d44bdb4163f7da4a740923ce1",
       "order-list.js": "68f6eb1e44ed811ad6521e91a69db9a256046ec07c3aa03e306394ad65772409"

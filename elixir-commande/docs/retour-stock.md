@@ -130,3 +130,5 @@ un budget de 515 000. Aucun essai sur les services réels ni contrôle visuel da
 aucune installation, aucun commit, push ou déploiement.
 
 Avec le contrôle avant enregistrement du catalogue ([stock commandable](stock-limite.md)), les lignes retenues deviennent l'exception : précommandes, stock illisible ou mouvement de stock entre le contrôle et le relais.
+
+Depuis le 13/12/2026, un refus d’officine par le portail (absente, inactive ou sans rattachement Odoo) laisse un mémo `pmlr:officine-refus:<cip>`. En voie portail, le retour en stock écarte ces commandes avec le motif `client` tant qu’une revérification ne confirme pas une officine valide ; une panne de lecture conserve le mémo. Les contrôles sont partagés par CIP, limités à trois par passage et bornés par le budget. Une officine redevenue valide repart automatiquement et son mémo est supprimé. La voie agent ignore ces mémos ; l’aperçu ne les modifie jamais.

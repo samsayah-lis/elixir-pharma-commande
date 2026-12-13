@@ -13,13 +13,13 @@ const NativeDate = Date;
 let clock = NativeDate.parse("2026-11-08T10:00:00Z");
 globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
 const avance = ms => { clock += ms; };
-let tables, mails, calls, mode, officine, panneLecture, commandes, hook, pages;
+let tables, mails, calls, mode, officine, panneLecture, commandes, hook, pages, delaiInjection;
 const sorties = [], logs = [], ecritures = [], tousMails = [];
 for (const method of ["log", "warn", "error"]) { const original = console[method]; console[method] = (...args) => { logs.push(args.map(String).join(" ")); original(...args); }; }
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
 function reset() {
   tables = { kv_store: [], elixir_orders: [], elixir_pharmacies: [{ email: "pharmacie@test.fr", cip: "1234567" }] };
-  mails = []; calls = []; mode = "ok"; officine = { id_officine: "1234567", statut: "active", ref_erp: "42" }; panneLecture = false; commandes = []; hook = null; pages = null;
+  delaiInjection = 0; mails = []; calls = []; mode = "ok"; officine = { id_officine: "1234567", statut: "active", ref_erp: "42" }; panneLecture = false; commandes = []; hook = null; pages = null;
   avance(1000);
 }
 reset();
@@ -68,6 +68,7 @@ globalThis.fetch = async (input, options = {}) => {
       assert.equal(options.redirect, "manual");
       assert.equal(u.searchParams.get("U"), secrets[0]); assert.equal(u.searchParams.get("P"), secrets[1]);
       const corps = JSON.parse(options.body);
+      avance(delaiInjection);
       if ([401, 403, 404, 429, 400, 502].includes(mode)) return json({ status: "error", message: "refus" }, mode);
       if (mode === "timeout") throw new Error(`timeout ${u} ${secrets.join(" ")}`);
       if (mode === "non-json") return new Response("illisible", { status: 200 });
@@ -231,6 +232,56 @@ for (const m of [400, 403, 404, 429, "non-json"]) await test(`Classement supplé
   await voie(); mode = m; const o = order(); await envoyer(o);
   assert.equal((await tache(o)).etat, m === "non-json" ? "incertaine" : "refusee");
   assert.equal(!!(await K.kvGet("pmlr:pause")), [403, 404, 429].includes(m));
+});
+// Les nouveaux scénarios n'utilisent que des identifiants fictifs.
+function orderFictif() {
+  const o = order(); o.pharmacy_cip = "9900001"; o.items[0].cip = "9900000000001";
+  officine = { id_officine: "9900001", statut: "active", ref_erp: "42" };
+  return o;
+}
+const alertesAttente = () => mails.filter(m => m.subject === "Envois directs au portail en attente");
+await test("Mémo après refus uniquement, messages conservés", async () => {
+  const o = orderFictif(); await envoyer(o); await voie(); officine.statut = "bloquee";
+  const r = await R.envoyerDirect(o.id);
+  assert.equal(r.message, "officine 9900001 au statut « bloquee » sur le portail : le pont ne l'écrirait pas dans Odoo, rien envoyé");
+  assert.deepEqual(await K.kvGet("pmlr:officine-refus:9900001"), { at: new Date().toISOString(), motif: r.message, ref: o.id });
+});
+await test("Envoi accepté : aucun accès au mémo", async () => {
+  const debut = ecritures.length;
+  const o = orderFictif(); await envoyer(o); await voie(); await R.envoyerDirect(o.id);
+  assert.equal((await tache(o)).etat, "envoyee"); assert.equal(await K.kvGet("pmlr:officine-refus:9900001"), null);
+  assert.equal(calls.filter(c => c.path === "/api/v1/officines").length, 1);
+  assert.ok(!ecritures.slice(debut).some(x => x.key?.startsWith("pmlr:officine-refus:")));
+});
+for (const retard of [15, 65]) await test(`File qui avance : attente ${retard} minutes`, async () => {
+  const os = [];
+  for (let i = 0; i < 3; i++) { const o = orderFictif(); await R.envoyerCommande({ orderId: o.id, par: "test", auto: true }); os.push(o); }
+  await voie(); avance(retard * 60000); delaiInjection = 6000;
+  await R.surveiller(); assert.equal(posts(), 1);
+  assert.equal(alertesAttente().length, retard > 60 ? 1 : 0);
+  if (retard > 60) {
+    assert.match(JSON.stringify(alertesAttente()), /La file avance, mais 2 envoi/);
+    assert.match(JSON.stringify(alertesAttente()), /plus d'une heure/);
+    assert.doesNotMatch(JSON.stringify(alertesAttente()), /Dernier motif/);
+  } else {
+    // Un passage sans budget d'injection reconnaît aussi la prise récente.
+    await R.surveiller({ finAvant: Date.now() + 16000 }); assert.equal(alertesAttente().length, 0);
+    for (let i = 0; i < 2; i++) { avance(5 * 60000); await R.surveiller(); assert.equal(posts(), i + 2); assert.equal(alertesAttente().length, 0); }
+    for (const o of os) assert.equal((await tache(o)).etat, "envoyee");
+  }
+});
+for (const age of [29, 30, 45]) await test(`Motif âgé de ${age} minutes`, async () => {
+  const o = orderFictif(); await envoyer(o); await voie(); avance(11 * 60000);
+  const at = new Date(Date.now() - age * 60000).toISOString();
+  await K.kvSet("pmlr:direct", { at, erreur: "panne fictive datée" });
+  await R.surveiller({ finAvant: Date.now() + 16000 });
+  assert.equal(alertesAttente().length, 1);
+  const texte = JSON.stringify(alertesAttente()); assert.match(texte, /Aucun envoi direct n'a abouti depuis 10 min/);
+  if (age < 30) {
+    assert.match(texte, /panne fictive datée/);
+    const heure = new Date(at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).replace(":", " h ");
+    assert.ok(texte.includes(`(à ${heure})`));
+  } else { assert.doesNotMatch(texte, /panne fictive datée/); assert.match(texte, /pause ou budget insuffisant/); }
 });
 for (const s of secrets) assert.equal(JSON.stringify([ecritures, tousMails, sorties, logs]).includes(s), false);
 console.log(`${count} cas réussis, hors ligne.`);

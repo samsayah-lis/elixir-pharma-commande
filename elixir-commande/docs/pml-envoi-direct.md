@@ -142,3 +142,5 @@ Rien n'est commité : les deux branches sont dans des worktrees, modifications e
 Non vérifié : aucun appel au portail réel (pas de clé de lecture, hôte non déclaré), écrans admin non affichés dans un
 navigateur, exécution sous Node 18 (bancs passés sous Node 24 ; code écrit sans API récente). Le calcul réappro, lui,
 a tourné sur le vrai Odoo en lecture seule (§ 6).
+
+Depuis le 13/12/2026, l’alerte « Envois directs au portail en attente » ne part pour une attente de plus de dix minutes que si aucun envoi direct n’a abouti dans le passage ni dans les dix dernières minutes (une issue incertaine ne compte pas comme progression). Si la file avance, elle reste silencieuse sauf lorsqu’une tâche attend depuis plus d’une heure : le mail indique alors le retard et le rythme d’un envoi par passage de cinq minutes, sans dernier motif. Pour une file arrêtée, seul un motif datant de moins de trente minutes est cité, avec son heure de Paris ; sinon le texte reste « pause ou budget insuffisant ». La clé et le rappel de deux heures sont conservés.

@@ -600,11 +600,12 @@ export async function surveiller({ finAvant = Date.now() + 22000 } = {}) {
     if (siennes) await kvSet(CLE_F(t.ref), { ref: t.ref, creeA: t.creeA }).catch(() => {});
     else { await expirer(t.ref); journal.push(`${t.ref} : lignes réservées ailleurs, tâche retirée`); }
   }
+  const resultatsDirects = [];
   // voie portail : la file part d'abord (les relectures et les alertes qui suivent peuvent être lentes)
   if (cfg.voie === "portail") {
     for (const t of recentes.filter(x => x.etat === "a_envoyer").sort((a, b) => String(a.creeA).localeCompare(String(b.creeA)))) {
       if (finAvant - Date.now() < 17000) break;
-      await envoyerDirect(t.ref, { finAvant }).catch(() => {});
+      resultatsDirects.push(await envoyerDirect(t.ref, { finAvant }).catch(() => ({ ok: false })));
     }
   }
   // marques d'envoi des commandes du site rejouées (échec passager lors du compte rendu)
@@ -645,13 +646,27 @@ export async function surveiller({ finAvant = Date.now() + 22000 } = {}) {
   if (pausePour(pause, "portail")) await alerter("pause:portail", "Envois directs au portail en pause",
     `${pause.motif}. Vérifiez ${configurationPortail().url}, écran Commandes, puis reprenez les envois.`).catch(() => {});
   if (cfg.voie === "portail") {
+    const avance = resultatsDirects.some(r => r.ok && r.etat !== "incertaine") || recentes.some(t =>
+      t.agent === "netlify/portail" && ["envoyee", "refusee", "non_envoyee"].includes(t.etat) &&
+      Date.now() - Date.parse(t.priseA) >= 0 && Date.now() - Date.parse(t.priseA) < 600000);
     const attendent = [];
     for (const t of enAttente) {
-      if (Date.now() - Date.parse(t.creeA) > 600000 && Date.now() < Date.parse(t.priseAvant) && (await lireTache(t.ref))?.etat === "a_envoyer") attendent.push(t.ref);
+      if (Date.now() - Date.parse(t.creeA) > 600000 && Date.now() < Date.parse(t.priseAvant) && (await lireTache(t.ref))?.etat === "a_envoyer") attendent.push(t);
     }
-    if (attendent.length) {
-      const motif = await kvGet("pmlr:direct");
-      await alerter("direct", "Envois directs au portail en attente", `Vérifiez ${configurationPortail().url}, écran Commandes. Références : ${attendent.join(", ")}. Dernier motif : ${motif?.erreur || "pause ou budget insuffisant"}`).catch(() => {});
+    const anciennes = attendent.filter(t => Date.now() - Date.parse(t.creeA) > 3600000);
+    if (attendent.length && (!avance || anciennes.length)) {
+      const verification = `Vérifiez ${configurationPortail().url}, écran Commandes. Références : ${attendent.map(t => t.ref).join(", ")}.`;
+      let texte;
+      if (avance) texte = `La file avance, mais ${anciennes.length} envoi(s) attendent depuis plus d'une heure (un envoi part à chaque passage de 5 min). ${verification}`;
+      else {
+        const motif = await kvGet("pmlr:direct");
+        const age = Date.now() - Date.parse(motif?.at);
+        const heure = age >= 0 && age < 1800000 && motif?.erreur
+          ? `${motif.erreur} (à ${new Date(motif.at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).replace(":", " h ")})`
+          : "pause ou budget insuffisant";
+        texte = `Aucun envoi direct n'a abouti depuis 10 min. ${verification} Dernier motif : ${heure}`;
+      }
+      await alerter("direct", "Envois directs au portail en attente", texte).catch(() => {});
     }
   }
   await verifierIncertainesPortail({ finAvant });
@@ -699,6 +714,17 @@ function validerDirect(t) {
   if (empreinte(c) !== t.empreinte) return "empreinte différente";
   return null;
 }
+function motifOfficine(cip, o) {
+  if (!o.trouvee) return `officine ${cip} absente du portail`;
+  if (o.officine.statut !== "active") return `officine ${cip} au statut « ${o.officine.statut} » sur le portail`;
+  if (!o.officine.ref_erp || !String(o.officine.ref_erp).trim()) return `officine ${cip} sans rattachement Odoo sur le portail`;
+  return null;
+}
+
+export async function officineRefusee(cip, { timeoutMs } = {}) {
+  return motifOfficine(cip, await lireOfficine(cip, { timeoutMs }));
+}
+
 export async function envoyerDirect(ref, { finAvant = Date.now() + 20000, par } = {}) {
   if ((await lireConfig()).voie !== "portail") return { ok: false, code: "voie" };
   const pause = await kvGet("pmlr:pause");
@@ -712,9 +738,7 @@ export async function envoyerDirect(ref, { finAvant = Date.now() + 20000, par } 
   let motif;
   try {
     const o = await lireOfficine(cip, { timeoutMs: Math.min(5000, finAvant - Date.now()) });
-    if (!o.trouvee) motif = `officine ${cip} absente du portail`;
-    else if (o.officine.statut !== "active") motif = `officine ${cip} au statut « ${o.officine.statut} » sur le portail`;
-    else if (!o.officine.ref_erp || !String(o.officine.ref_erp).trim()) motif = `officine ${cip} sans rattachement Odoo sur le portail`;
+    motif = motifOfficine(cip, o);
     if (motif) motif += " : le pont ne l'écrirait pas dans Odoo, rien envoyé";
   } catch (e) {
     const message = masquer(e.message);
@@ -739,6 +763,7 @@ export async function envoyerDirect(ref, { finAvant = Date.now() + 20000, par } 
   if (motif && t.source === "site") await alerter(`officine:${cip}`, "Envoi au portail impossible : officine", `${motif}. Vérifiez ${lieuVerification(nouv)}.`, 24).catch(() => {});
   if (!r.ok) return { ok: false, code: "reessayer" };
   const fin = await lireTache(ref);
+  if (motif && fin.etat === "non_envoyee") await kvSet(`pmlr:officine-refus:${cip}`, { at: maintenant(), motif, ref }).catch(() => {});
   return { ok: true, etat: fin.etat, message: fin.message, numero: fin.numeroPortail ?? null };
 }
 export async function verifierIncertainesPortail({ finAvant = Date.now() + 20000 } = {}) {

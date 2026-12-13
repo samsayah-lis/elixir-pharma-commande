@@ -1,7 +1,7 @@
 // Retour en stock des lignes retenues ; docs/retour-stock.md. Aucun envoi en simulation.
-import { lireConfig, envoyerCommande, enVolRelais } from "./_relais.js";
+import { lireConfig, envoyerCommande, enVolRelais, officineRefusee } from "./_relais.js";
 import { stockVendableLots } from "./_stock-vendable.js";
-import { sb, kvGet, kvGetBrut, kvList, kvCreate, kvSet, kvSetSi, fichePharmacie } from "./_lab-justif.js";
+import { sb, kvGet, kvGetBrut, kvList, kvCreate, kvSet, kvSetSi, kvDel, fichePharmacie } from "./_lab-justif.js";
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 import { randomUUID } from "node:crypto";
 
@@ -93,6 +93,10 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     } catch { for (const { o } of candidats) ecarter(o.id, "odoo"); return r; }
     // Les avis sont chargés une seule fois ; aucun contrôle distant par commande sans stock.
     const avis = new Map((await borner(kvList("pmlr:avis:", 500))).map(x => [x.key.slice("pmlr:avis:".length), x.value]));
+    const refusOfficines = cfg.voie === "portail"
+      ? new Map((await borner(kvList("pmlr:officine-refus:", 200))).map(x => [x.key.slice("pmlr:officine-refus:".length), x.value])) : new Map();
+    const recontroles = new Map();
+    let nombreRecontroles = 0;
     const lireTaches = async id => (await borner(kvList(`pmlr:tache:${id}`, 200))).filter(x => propre(x.key.slice("pmlr:tache:".length), id));
     let pretesExaminees = 0;
     for (const { o, ls } of candidats) {
@@ -126,6 +130,23 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
         if (!possibles.length) continue;
         const fiche = await borner(fichePharmacie({ cip: String(o.pharmacy_cip) }));
         if (!fiche || fiche.bloque) { ecarter(o.id, "client"); continue; }
+        const cip = String(o.pharmacy_cip);
+        if (refusOfficines.has(cip)) {
+          if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+          if (!recontroles.has(cip)) {
+            let refus = true;
+            if (nombreRecontroles < 3) {
+              nombreRecontroles++;
+              try { refus = await borner(officineRefusee(cip, { timeoutMs: Math.min(5000, finAvant - Date.now() - 1500) })); }
+              catch { /* Une lecture en échec ne permet pas de lever le refus. */ }
+            }
+            recontroles.set(cip, refus);
+          }
+          if (recontroles.get(cip)) { ecarter(o.id, "client"); continue; }
+          if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+          if (!simuler) await borner(kvDel(`pmlr:officine-refus:${cip}`));
+          refusOfficines.delete(cip);
+        }
         let recentes = [], siteDepuis, odooIllisible = false;
         try {
           const autres = await borner(sb(`elixir_orders?pharmacy_cip=eq.${enc(o.pharmacy_cip)}&date=gt.${enc(o.date)}&or=(source.neq.a_verifier,source.is.null)&select=id,items&limit=1000`));

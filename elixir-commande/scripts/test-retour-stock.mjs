@@ -8,18 +8,22 @@ process.env.ODOO_URL = "https://odoo.test";
 process.env.ODOO_DB = "test";
 process.env.ODOO_USER = "test";
 process.env.ODOO_APIKEY = "test";
+process.env.PML_PORTAIL_URL = "https://portail.test";
+process.env.PML_INJECTION_U = "fictif";
+process.env.PML_INJECTION_P = "fictif";
+process.env.PML_CLE_LECTURE = "fictif";
 const NativeDate = Date;
 let clock = NativeDate.parse("2026-11-08T10:00:00Z");
 globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
 const avance = ms => { clock += ms; };
-let tables, hook, requetes;
+let tables, hook, requetes, portail, controles, delaiControle;
 let stock, ventes, bloque, absent, panne, lectures, refusId;
 const logs = [], ecritures = [];
 for (const method of ["log", "warn", "error"]) { const original = console[method]; console[method] = (...args) => { logs.push(args.map(String).join(" ")); original(...args); }; }
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
 function reset() {
   tables = { kv_store: [], elixir_orders: [], ec_config: [], elixir_pharmacies: [{ email: "pharmacie@example.test", cip: "9900001" }] };
-  hook = null; requetes = [];
+  hook = null; requetes = []; portail = "bloquee"; controles = []; delaiControle = 0;
   stock = [{ id: 1, barcode: "9900000000001", quantity: 5 }, { id: 2, barcode: "9900000000002", quantity: 5 }]; ventes = []; bloque = false; absent = false; panne = ""; lectures = []; ecritures.length = 0; refusId = null;
   avance(1000);
 }
@@ -84,8 +88,18 @@ globalThis.fetch = async (input, options = {}) => {
       assert.match(since, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
       const ids = dom.find(x => x[0] === "product_id")[2];
       result = ventes.filter(l => ids.includes(l.product_id[0])).filter(l => !l.create_date || l.create_date > since).filter(l => l.state !== "cancel");
-    } else assert.fail(`Odoo inattendu ${model} ${operation}`);
+    } else if (model === "mail.mail") result = operation === "create" ? 1 : true;
+    else if (model === "sale.order" && operation === "search_count") result = 1;
+    else assert.fail(`Odoo inattendu ${model} ${operation}`);
     return json({ result });
+  }
+  if (u.origin === "https://portail.test") {
+    if (u.pathname === "/api/v1/officines") {
+      controles.push(u.searchParams.get("id_officine")); avance(delaiControle);
+      if (portail === "panne") throw new Error("panne fictive du portail");
+      return json({ officines: portail === "absente" ? [] : [{ id_officine: u.searchParams.get("id_officine"), statut: portail, ref_erp: "42" }] });
+    }
+    if (u.pathname === "/commandes.php") return json({ status: "ok", commandes: 1 });
   }
   throw new Error("réseau interdit : destination non simulée");
 };
@@ -171,8 +185,15 @@ await test("avis double apparu pendant la lecture : jamais écrasé", async () =
 await test("pause apparue pendant les lectures : aucun envoi", async () => {
   order(); hook = () => K.kvSet("pmlr:pause", { at: new Date().toISOString() }); assert.equal((await run()).envoyees.length, 0);
 });
-await test("le moteur historique est inchangé hors réglages, export et lecture du stock", async () => {
-  const normaliser = s => s.replace(/export const CONFIG_DEFAUT = .*;\n/, "")
+await test("le moteur historique est inchangé hors réglages, stock et lot portail du 13/12/2026", async () => {
+  const normaliser = s => s
+    // Les alertes et le contrôle officine du lot sont couverts par test-relais-portail.
+    .replace(/export async function surveiller\([\s\S]*?\nconst incertainPortail/, "const incertainPortail")
+    .replace(/function motifOfficine\([\s\S]*?\nexport async function envoyerDirect/, "export async function envoyerDirect")
+    .replace(/    if \(!o.trouvee\) motif =[\s\S]*?    if \(motif\) motif \+=/, "    if (motif) motif +=")
+    .replace('    motif = motifOfficine(cip, o);\n', "")
+    .replace(/  if \(motif && fin.etat === "non_envoyee"\) await kvSet[^\n]*\n/, "")
+    .replace(/export const CONFIG_DEFAUT = .*;\n/, "")
     .replace(/export async function ecrireConfig\(c, par\) \{[\s\S]*?\nexport async function ecrireVoie/, "export async function ecrireVoie")
     .replace('import { stockVendableLots } from "./_stock-vendable.js";\n', "")
     .replace(/(?:export )?async function stockLibre\(cips\) \{[\s\S]*?\n\}/, "STOCK_COMMUN");
@@ -251,5 +272,51 @@ await test("aperçu : 50 commandes prêtes au plus, réel : 10", async () => {
   stock[0].quantity = 1000; for (let i = 0; i < 55; i++) order();
   const sim = await run({ simuler: true }); assert.equal(sim.envoyees.length, 50); assert.equal(sim.restantes, 5); assert.equal(ecritures.length, 0);
   const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 45);
+});
+const memo = (cip = "9900001") => K.kvSet(`pmlr:officine-refus:${cip}`, { at: new Date().toISOString(), motif: "officine fictive refusée", ref: "9900000" });
+const configPortail = () => K.kvSet("pmlr:config", { autoRetour: true, voie: "portail", retourJours: 15 });
+for (const statut of ["bloquee", "absente", "panne"]) await test(`Mémo portail ${statut} : trois passages sans nouvelle tâche`, async () => {
+  const o = order(); await configPortail(); await memo(); portail = statut;
+  for (let i = 0; i < 3; i++) {
+    const r = await run(); assert.ok(motif(r, "client")); assert.equal(r.envoyees.length, 0);
+    assert.equal(await R.lireTache(o.id), null); assert.ok(await K.kvGet("pmlr:officine-refus:9900001")); avance(600000);
+  }
+  assert.equal(controles.length, 3);
+});
+await test("Refus initial puis trois passages : une seule tâche non envoyée, reprise autonome", async () => {
+  const o = order(); await configPortail(); await R.envoyerCommande({ orderId: o.id, par: "test" });
+  assert.equal((await R.lireTache(o.id)).etat, "non_envoyee");
+  for (let i = 0; i < 3; i++) { assert.ok(motif(await run(), "client")); avance(600000); }
+  assert.equal((await K.kvList(`pmlr:tache:${o.id}`, 20)).length, 1);
+  portail = "active"; const r = await run(); assert.equal(r.envoyees[0].ref, `${o.id}P2`);
+  assert.equal(await K.kvGet("pmlr:officine-refus:9900001"), null);
+});
+await test("Mémo levé : tâche créée", async () => {
+  const o = order(); await configPortail(); await memo(); portail = "active";
+  assert.equal((await run()).envoyees[0].ref, o.id); assert.ok(await R.lireTache(o.id));
+  assert.equal(await K.kvGet("pmlr:officine-refus:9900001"), null);
+});
+await test("Voie agent : mémo ignoré", async () => {
+  order(); await memo(); assert.equal((await run()).envoyees.length, 1);
+  assert.equal(controles.length, 0); assert.ok(await K.kvGet("pmlr:officine-refus:9900001"));
+  assert.ok(!requetes.some(u => u.searchParams.get("key") === "like.pmlr:officine-refus:*"));
+});
+for (const statut of ["active", "bloquee", "panne"]) await test(`Simulation avec mémo ${statut} : aucune écriture`, async () => {
+  order(); await configPortail(); await memo(); portail = statut;
+  ecritures.length = 0; const avant = JSON.stringify(tables); const r = await run({ simuler: true });
+  assert.equal(r.envoyees.length, statut === "active" ? 1 : 0);
+  assert.equal(JSON.stringify(tables), avant); assert.equal(ecritures.length, 0); assert.equal(controles.length, 1);
+});
+await test("Quota de trois CIP, cache par passage et une seule lecture des mémos", async () => {
+  await configPortail(); stock[0].quantity = 100;
+  for (const cip of ["9900001", "9900001", "9900002", "9900003", "9900004"]) { order().pharmacy_cip = cip; await memo(cip); }
+  const r = await run(); assert.equal(r.ecartees.filter(x => x.motif === "client").length, 5); assert.equal(r.envoyees.length, 0);
+  assert.deepEqual(controles, ["9900001", "9900002", "9900003"]);
+  assert.equal(requetes.filter(u => u.searchParams.get("key") === "like.pmlr:officine-refus:*").length, 1);
+});
+await test("Budget épuisé pendant la revérification : aucune mise en file", async () => {
+  order(); await configPortail(); await memo(); portail = "active"; delaiControle = 22000;
+  const r = await run(); assert.equal(r.motif, "budget"); assert.equal(r.envoyees.length, 0);
+  assert.ok(await K.kvGet("pmlr:officine-refus:9900001"));
 });
 console.log(`${count} scénarios retour en stock réussis (hors ligne).`);
