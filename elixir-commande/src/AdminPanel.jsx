@@ -9,6 +9,9 @@ const CrmApp = React.lazy(() => import("./crm/CrmApp.jsx"));
 const AdminApi = React.lazy(() => import("./components/AdminApi.jsx"));
 import AdminSearchML from "./components/AdminSearchML";
 import AdminOrderKPIs from "./components/AdminOrderKPIs";
+import AdminAujourdhui from "./components/AdminAujourdhui.jsx";
+import AdminOrdersBarre from "./components/AdminOrdersBarre.jsx";
+import { filtrerCommandes, compterVues, originesPresentes } from "./components/admin-commandes.js";
 import AdminDisplay from "./components/AdminDisplay";
 import AdminCampaigns from "./components/AdminCampaigns";
 import AdminEdit from "./components/AdminEdit";
@@ -178,7 +181,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   const [pwd, setPwd]           = useState("");
   const [adminEmail, setAdminEmail] = useState("pharmacien@elixirpharma.fr");
   const [pwdError, setPwdError] = useState("");
-  const [tab, setTab]           = useState(() => sessionStorage.getItem("admin_tab") || "sync");
+  const [tab, setTab]           = useState(() => sessionStorage.getItem("admin_tab") || "aujourdhui");
   useEffect(() => { sessionStorage.setItem("admin_tab", tab); }, [tab]);
   const [saved, setSaved]       = useState("");
 
@@ -283,6 +286,15 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
     setProductsLoading(false);
   };
   const [orders, setOrders] = useState([]);
+  const [filtresCommandes, setFiltresCommandes] = useState({ vue:"a_traiter", periode:"tout", origine:"", recherche:"" });
+  const [nombreCommandes, setNombreCommandes] = useState(25);
+  const [commandesDepliees, setCommandesDepliees] = useState(() => new Set());
+  const [chiffresCommandesOuverts, setChiffresCommandesOuverts] = useState(false);
+  const changerFiltresCommandes = changements => {
+    setFiltresCommandes(f => ({...f, ...changements}));
+    setNombreCommandes(25);
+  };
+  const commandesFiltrees = filtrerCommandes(orders, filtresCommandes);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [syncStatus, setSyncStatus] = useState({}); // orderId → "pending"|"ok"|"error"|message
   // Envoi partiel : lignes cochées par commande ; une ligne transmise porte synced_at / synced_ref
@@ -1162,26 +1174,27 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   );
 
   const TABS = [
-    {k:"crm", label:"📇 CRM", icon:"📇"},
-    {k:"add",      label:"➕ Ajouter",    icon:"➕"},
-    {k:"edit",     label:"✏️ Modifier",   icon:"✏️"},
-    {k:"promos",   label:"🎯 Promos",     icon:"🎯", badge: promos.length||null},
-    {k:"orders",   label:"📋 Commandes",  icon:"📋", badge: orders.filter(o=>!o.processed).length||null},
-    {k:"gp",       label:"🛒 Commandes groupées",icon:"🛒"},
-    {k:"justif",   label:"📑 Justificatifs labos",icon:"📑"},
-    {k:"sanofipro",label:"💉 Sanofi Pro",icon:"💉"},
-    {k:"assistant",label:"💬 Assistant",icon:"💬"},
-    {k:"api",      label:"🔌 API",       icon:"🔌", badge: orders.filter(o => o.source === "api" && !o.processed && (apiEtats[String(o.id)]?.etat === "a_verifier"
+    {k:"aujourdhui", label:"Aujourd'hui", icone:"maison", groupe:""},
+    {k:"orders", label:"Commandes", icone:"commandes", groupe:"COMMANDES", badge: orders.filter(o=>!o.processed).length||null},
+    {k:"gp", label:"Commandes groupées", icone:"groupe", groupe:"COMMANDES"},
+    {k:"justif", label:"Justificatifs labos", icone:"document", groupe:"COMMANDES"},
+    {k:"sanofipro", label:"Sanofi Pro", icone:"gelule", groupe:"COMMANDES"},
+    {k:"api", label:"API", icone:"lien", groupe:"COMMANDES", badge: orders.filter(o => o.source === "api" && !o.processed && (apiEtats[String(o.id)]?.etat === "a_verifier"
       || (apiEtatsVus.has(String(o.id)) && !apiEtats[String(o.id)]))).length || null},
-    {k:"notifications",label:"📲 Notifications",icon:"📲"},   // 📲 et non 🔔 : sur téléphone, seules les icônes s'affichent (🔔 = Alertes retour)
-    {k:"grouporders",label:"🤝 Groupements",icon:"🤝"},
-    {k:"campaigns",label:"🏗️ Campagnes",  icon:"🏗️"},
-    {k:"pharmacies",label:"🏥 Pharmacies",icon:"🏥"},
-    {k:"expiry",    label:"⏰ Péremptions",icon:"⏰"},
-    {k:"alertes",   label:"🔔 Alertes retour",icon:"🔔"},
-    {k:"display",   label:"🎨 Affichage",  icon:"🎨"},
-    {k:"sync",      label:"🔄 Synchronisation",icon:"🔄"},
-    {k:"search_ml", label:"🧠 Recherches",icon:"🧠"},
+    {k:"add", label:"Ajouter un produit", icone:"plus", groupe:"CATALOGUE"},
+    {k:"edit", label:"Modifier", icone:"crayon", groupe:"CATALOGUE"},
+    {k:"promos", label:"Promos", icone:"etiquette", groupe:"CATALOGUE", badge: promos.length||null},
+    {k:"campaigns", label:"Campagnes", icone:"cible", groupe:"CATALOGUE"},
+    {k:"expiry", label:"Péremptions", icone:"horloge", groupe:"CATALOGUE"},
+    {k:"display", label:"Affichage", icone:"image", groupe:"CATALOGUE"},
+    {k:"crm", label:"CRM", icone:"expert", groupe:"PHARMACIES"},
+    {k:"pharmacies", label:"Pharmacies", icone:"sac", groupe:"PHARMACIES"},
+    {k:"grouporders", label:"Groupements", icone:"balance", groupe:"PHARMACIES"},
+    {k:"notifications", label:"Notifications", icone:"cloche", groupe:"PHARMACIES"},
+    {k:"alertes", label:"Alertes retour", icone:"alerte", groupe:"PHARMACIES"},
+    {k:"assistant", label:"Assistant", icone:"bulle", groupe:"PHARMACIES"},
+    {k:"sync", label:"Synchronisation", icone:"actualiser", groupe:"RÉGLAGES"},
+    {k:"search_ml", label:"Recherches", icone:"recherche", groupe:"RÉGLAGES"},
   ];
 
   return (
@@ -1239,15 +1252,18 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
 
         {/* Sidebar */}
         {/* lot 10 : paper + filet ; onglet actif menthe + sarcelle (aria-current), survol par ex-menu (fond actif en inline,
-            il l'emporte) ; emoji de tête des TABS conservé (la regex du libellé retire le premier mot) */}
+            il l'emporte) ; groupes masqués sur téléphone comme les libellés */}
         <nav aria-label="Onglets de l'administration" className="ex-admin-onglets" style={{width:200,background:T.paper,borderRight:`1px solid ${T.line}`,display:"flex",flexDirection:"column",padding:"16px 0",flexShrink:0,overflowY:"auto"}}>
-          {TABS.map(t=>(
-            <button key={t.k} className="ex-menu" aria-current={tab===t.k?"page":undefined} title={t.label.replace(/^[^\s]+\s/,"")} onClick={()=>{ if (tab==="gp" && t.k!=="gp" && gpDirtyRef.current && !window.confirm("Des modifications de commande groupée ne sont pas enregistrées. Quitter l'onglet ?")) return; if (tab==="assistant" && t.k!=="assistant" && !quitterAssistant("Quitter l'onglet ?")) return; if (tab==="display" && t.k!=="display" && !quitterVedettes("Quitter l'onglet ?")) return; setTab(t.k); if(t.k==="grouporders") fetchGroupCampaignOrders("ulabs"); if(t.k==="campaigns") fetchCampaigns(); }}
+          {TABS.map((t, i)=>(
+            <React.Fragment key={t.k}>
+            {t.groupe && t.groupe !== TABS[i - 1]?.groupe && <div className="ex-admin-libelle" style={{fontSize:11,textTransform:"uppercase",color:T.inkMute,fontWeight:700,margin:"16px 20px 6px"}}>{t.groupe}</div>}
+            <button key={t.k} className="ex-menu" aria-current={tab===t.k?"page":undefined} title={t.label} onClick={()=>{ if (tab==="gp" && t.k!=="gp" && gpDirtyRef.current && !window.confirm("Des modifications de commande groupée ne sont pas enregistrées. Quitter l'onglet ?")) return; if (tab==="assistant" && t.k!=="assistant" && !quitterAssistant("Quitter l'onglet ?")) return; if (tab==="display" && t.k!=="display" && !quitterVedettes("Quitter l'onglet ?")) return; setTab(t.k); if(t.k==="grouporders") fetchGroupCampaignOrders("ulabs"); if(t.k==="campaigns") fetchCampaigns(); }}
               style={{display:"flex",alignItems:"center",gap:10,padding:"11px 20px",border:"none",background:tab===t.k?T.mint:undefined,color:tab===t.k?T.teal:T.inkSoft,fontWeight:tab===t.k?700:500,fontSize:13,cursor:"pointer",textAlign:"left",borderLeft:tab===t.k?`3px solid ${T.teal}`:"3px solid transparent",position:"relative"}}>
-              <span style={{fontSize:16}}>{t.icon}</span>
-              <span className="ex-admin-libelle" style={{flex:1}}>{t.label.replace(/^[^\s]+\s/,"")}</span>
+              <Icone nom={t.icone} taille={16} />
+              <span className="ex-admin-libelle" style={{flex:1}}>{t.label}</span>
               {t.badge ? <span className="num ex-admin-badge" style={{background:T.danger,color:T.paper,borderRadius:99,fontSize:11,fontWeight:700,padding:"1px 6px",minWidth:18,textAlign:"center"}}>{t.badge}</span> : null}
             </button>
+            </React.Fragment>
           ))}
         </nav>
 
@@ -1255,6 +1271,13 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
         <div className="ex-admin-contenu" style={{flex:1,overflowY:"auto",padding:"24px 32px"}}>
 
 
+
+        {tab==="aujourdhui"&&(
+          <AdminAujourdhui orders={orders} adminFetch={adminFetch} flash={flash} onOuvrir={(onglet, vue) => {
+            if (onglet === "orders") changerFiltresCommandes({vue, periode:"tout", origine:"", recherche:""});
+            setTab(onglet);
+          }} />
+        )}
 
         {/* ── ADD TAB ── */}
         {tab==="add"&&(
@@ -1459,12 +1482,21 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
         {/* ── ORDERS TAB ── */}
         {tab==="orders"&&(
           <>
-            {orders.length > 0 && <AdminOrderKPIs orders={orders} />}
+            <style>{`
+              @media (max-width: 699px) {
+                .commande-traitee-compacte { flex-wrap: wrap; }
+                .commande-traitee-identite { flex-basis: 100% !important; }
+                .commande-traitee-details { flex-wrap: wrap; min-width: 0; max-width: 100%; margin-left: auto; }
+                .commande-traitee-actions { flex-wrap: wrap; max-width: 100%; }
+                .commande-traitee-badges { flex-wrap: wrap; white-space: normal !important; overflow-wrap: anywhere; }
+              }
+            `}</style>
+            {orders.length > 0 && <details open={chiffresCommandesOuverts} onToggle={e => setChiffresCommandesOuverts(e.currentTarget.open)} style={{marginBottom:14}}>
+              <summary style={{cursor:"pointer",fontSize:13,color:T.inkSoft}}>Chiffres des commandes chargées</summary>
+              {chiffresCommandesOuverts && <AdminOrderKPIs orders={orders} />}
+            </details>}
             <AdminRelais adminFetch={adminFetch} flash={flash} />
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
-              <div style={{fontSize:12,color:T.inkSoft}}>
-                <span style={{fontWeight:700,color:T.petrol}}>{orders.filter(o=>!o.processed).length}</span> en attente · <span style={{color:T.inkMute}}>{orders.filter(o=>o.processed).length} traitée(s)</span>
-              </div>
+            <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",marginBottom:14}}>
               <div style={{display:"flex",gap:6}}>
                 <button onClick={syncAllPending} disabled={syncingAll||bulkPending.length===0} title="Commandes en attente sans envoi partiel (le reste d'une commande partielle part par son bouton « Sync le reste »)" style={{background:T.petrol,border:"none",borderRadius:8,padding:"5px 12px",cursor:"pointer",fontSize:12,fontWeight:700,color:T.paper,opacity:syncingAll||bulkPending.length===0?0.4:1}}>
                   {syncingAll ? "⏳ Sync en cours…" : `🔁 Sync toutes (${bulkPending.length})`}
@@ -1473,22 +1505,33 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                 <button onClick={exportOrdersXlsx} style={{background:T.ok,border:"none",borderRadius:8,padding:"5px 12px",cursor:"pointer",fontSize:12,fontWeight:700,color:T.paper}}>📥 Export Excel</button>
               </div>
             </div>
+            <AdminOrdersBarre compteurs={compterVues(orders)} filtres={filtresCommandes} onChange={changerFiltresCommandes}
+              origines={originesPresentes(orders, campaigns)} nombreAffiche={Math.min(nombreCommandes, commandesFiltrees.length)} nombreFiltre={commandesFiltrees.length} />
+            {orders.length > 0 && commandesFiltrees.length === 0 && (
+              <div style={{textAlign:"center",padding:"40px 20px",color:T.inkMute,fontSize:13}}>
+                {filtresCommandes.vue === "a_traiter" && filtresCommandes.periode === "tout" && !filtresCommandes.origine && !filtresCommandes.recherche ? <>
+                  <p>Aucune commande à traiter</p>
+                  <button className="ex-btn-discret" onClick={() => changerFiltresCommandes({vue:"traitees"})}>Voir les commandes traitées</button>
+                </> : <>
+                  <p>Aucune commande ne correspond</p>
+                  <button className="ex-btn-discret" onClick={() => changerFiltresCommandes({periode:"tout",origine:"",recherche:""})}>Effacer les filtres</button>
+                </>}
+              </div>
+            )}
             {orders.length===0&&(
               <div style={{textAlign:"center",padding:"40px 20px",color:T.inkMute,fontSize:13}}>
                 Aucune commande reçue pour le moment.
               </div>
             )}
-            {orders.map(o=>(
-              <div key={o.id} id={`commande-${o.id}`} style={{
-                borderRadius:12,marginBottom:10,overflow:"hidden",
-                border: o.processed?"1px solid var(--line)":"2px solid var(--teal)",
-                background: o.processed?T.paper:T.mint,
-              }}>
-                <div style={{padding:"12px 14px"}}>
-                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
-                    <div style={{flex:1}}>
-                      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-                        <span style={{fontWeight:700,fontSize:14,color:T.petrol}}>{o.pharmacyName}</span>
+            {commandesFiltrees.slice(0, nombreCommandes).map(o=>{
+              const repliee = o.processed && !commandesDepliees.has(o.id);
+              const basculerLignes = () => setCommandesDepliees(prev => { const next = new Set(prev); if (next.has(o.id)) next.delete(o.id); else next.add(o.id); return next; });
+              const chevron = o.processed && <button className="ex-btn-discret" aria-expanded={!repliee}
+                aria-label={`${repliee ? "Voir" : "Masquer"} les lignes de la commande de ${o.pharmacyName}`}
+                onClick={basculerLignes} style={{flexShrink:0,border:"none",borderRadius:8,padding:"5px 8px",cursor:"pointer",fontSize:14}}>
+                {repliee ? "▸" : "▾"}
+              </button>;
+              const badges = <>
                         {o.avisAuto?.code === "recommande" && !o.processed && <span title={o.avisAuto.error} style={{background:tone("acting").bg,color:tone("acting").fg,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ {o.avisAuto.error}</span>}
                         {o.avisAuto?.code === "double" && !o.processed && <span title={o.avisAuto.error} style={{background:T.dangerBg,color:T.danger,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ POSSIBLE DOUBLON{o.avisAuto.doubleDe ? ` de n° ${o.avisAuto.doubleDe}` : ""} : à vérifier</span>}
                         {o.source === "a_verifier" && <span title="Envoyée sans connexion par une page ouverte avant le correctif de sécurité du 19/10/2026 : identité NON vérifiée. Confirmez par téléphone avec la pharmacie avant de la saisir (Commander pour une pharmacie)." style={{background:T.dangerBg,color:T.danger,fontSize:11,fontWeight:700,padding:"2px 7px",borderRadius:10}}>⚠ À VÉRIFIER PAR TÉLÉPHONE</span>}
@@ -1517,16 +1560,8 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                                 (o.items||[]).filter(it=>it?.handled_at && !it?.synced_at).length ? `${(o.items||[]).filter(it=>it?.handled_at && !it?.synced_at).length} TRAITÉE(S) SANS ENVOI` : ""].filter(Boolean).join(" · ")} / {(o.items||[]).length} LIGNES</span>
                             : <span style={{background:T.surface,color:T.teal,border:`1px solid ${T.mint2}`,fontSize:11,fontWeight:700,padding:"1px 7px",borderRadius:10}}>EN ATTENTE</span>
                         }
-                      </div>
-                      <div style={{fontSize:11,color:T.inkSoft,marginTop:3}}>
-                        {o.pharmacyEmail} · {new Date(o.date).toLocaleDateString("fr-FR",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}
-                      </div>
-                      <div style={{fontSize:11,color:T.inkMute,marginTop:2}}>
-                        {o.nbLignes} référence(s) · Total : <strong>{o.totalHt?.toFixed(2)} €</strong>
-                      </div>
-                      {(o.relais||[]).length > 0 && <RelaisCommande taches={o.relais} adminFetch={adminFetch} flash={flash} onChange={refreshOrders} />}
-                    </div>
-                    <div style={{display:"flex",gap:6,flexShrink:0}}>
+              </>;
+              const actions = <>
                       {/* Sync button + status */}
                       {syncStatus[o.id]==="pending" && <span style={{fontSize:11,color:T.teal,fontWeight:700,padding:"6px 4px"}}>⏳ Sync…</span>}
                       {syncStatus[o.id]==="ok" && <span style={{fontSize:11,color:T.ok,fontWeight:700,padding:"6px 4px"}}>✓ Envoyée</span>}
@@ -1557,8 +1592,46 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                         color:o.processed?T.inkMute:T.ok
                       }}>{o.processed?"↩ Rouvrir":"✓ Traiter"}</button>
                       <button onClick={()=>{ if(window.confirm("Supprimer cette commande ?")) deleteOrder(o.id); }} style={{background:T.dangerBg,border:"none",borderRadius:8,padding:"6px 10px",cursor:"pointer",fontSize:13,color:T.danger}}>🗑</button>
+              </>;
+              return (
+
+              <div key={o.id} id={`commande-${o.id}`} style={{
+                borderRadius:12,marginBottom:10,overflow:"hidden",
+                border: o.processed?"1px solid var(--line)":"2px solid var(--teal)",
+                background: o.processed?T.paper:T.mint,
+              }}>
+                <div style={{padding:repliee ? "8px 14px" : "12px 14px"}}>
+                  {repliee ? <div className="commande-traitee-compacte" style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+                    <div className="commande-traitee-identite" style={{display:"flex",alignItems:"center",gap:8,flex:1,minWidth:0}}>
+                      {chevron}
+                      <button onClick={basculerLignes} title={o.pharmacyName} style={{flex:"1 1 120px",minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",textAlign:"left",background:"none",border:"none",padding:0,cursor:"pointer",fontWeight:700,fontSize:13,color:T.petrol}}>{o.pharmacyName}</button>
+                      <div className="commande-traitee-badges" style={{display:"flex",alignItems:"center",gap:8,minWidth:0,flexShrink:1,overflow:"hidden",whiteSpace:"nowrap"}}>{badges}</div>
                     </div>
-                  </div>
+                    <div className="commande-traitee-details" style={{display:"flex",alignItems:"center",justifyContent:"flex-end",gap:8,flexShrink:0,whiteSpace:"nowrap",fontSize:11,color:T.inkSoft}}>
+                      <span>{new Date(o.date).toLocaleDateString("fr-FR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})}</span>
+                      <span>{o.nbLignes} réf.</span>
+                      <strong className="num" style={{width:85,flexShrink:0,textAlign:"right"}}>{o.totalHt?.toFixed(2)} €</strong>
+                      <div className="commande-traitee-actions" style={{display:"flex",alignItems:"center",gap:6}}>{actions}</div>
+                    </div>
+                  </div> : <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+                    <div style={{flex:1}}>
+                      <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                        {chevron}
+                        <span style={{fontWeight:700,fontSize:14,color:T.petrol}}>{o.pharmacyName}</span>
+                        {badges}
+                      </div>
+                      <div style={{fontSize:11,color:T.inkSoft,marginTop:3}}>
+                        {o.pharmacyEmail} · {new Date(o.date).toLocaleDateString("fr-FR",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}
+                      </div>
+                      <div style={{fontSize:11,color:T.inkMute,marginTop:2}}>
+                        {o.nbLignes} référence(s) · Total : <strong>{o.totalHt?.toFixed(2)} €</strong>
+                      </div>
+                      {(o.relais||[]).length > 0 && <RelaisCommande taches={o.relais} adminFetch={adminFetch} flash={flash} onChange={refreshOrders} />}
+                    </div>
+                    <div style={{display:"flex",gap:6,flexShrink:0}}>
+                      {actions}
+                    </div>
+                  </div>}
                   {/* Sélection des lignes à envoyer (commande en attente) */}
                   {!o.processed && (o.items||[]).length > 1 && (() => {
                     const rest = (o.items||[]).map((it,i)=>i).filter(i=>!lineDone(o.items[i]));
@@ -1576,6 +1649,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                     );
                   })()}
                   {/* Items preview */}
+                  {(!o.processed || commandesDepliees.has(o.id)) && (
                   <div style={{marginTop:10,background:T.surface,borderRadius:8,padding:"8px 10px",fontSize:11,color:T.inkSoft,maxHeight:!o.processed?260:140,overflowY:"auto"}}>
                     {(() => {
                       const campAdmin = campaigns.find(cp => cp.id === o.source);
@@ -1627,9 +1701,16 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                       </>);
                     })()}
                   </div>
+                  )}
                 </div>
               </div>
-            ))}
+              );
+            })}
+            {commandesFiltrees.length > 0 && <div style={{textAlign:"center",fontSize:12,color:T.inkMute,margin:"14px 0"}}>
+              <span className="num">{Math.min(nombreCommandes, commandesFiltrees.length)} sur {commandesFiltrees.length}</span>
+              {nombreCommandes < commandesFiltrees.length && <button className="ex-btn-discret" onClick={() => setNombreCommandes(n => n + 25)}
+                style={{marginLeft:10,border:"none",borderRadius:8,padding:"8px 14px",cursor:"pointer",fontWeight:700}}>Afficher 25 de plus</button>}
+            </div>}
           </>
         )}
 
@@ -1817,6 +1898,8 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
             <AdminApi adminFetch={adminFetch} flash={flash} onVoirCommande={(numero) => {
               // onglet Commandes, sur la commande (elle n'y est que si elle est dans les commandes chargées)
               setTab("orders");
+              setFiltresCommandes({vue:"toutes",periode:"tout",origine:"",recherche:""});
+              setNombreCommandes(n => Math.max(n, 25, ordersRef.current.findIndex(o => String(o.id) === String(numero)) + 1));
               setTimeout(() => { const el = document.getElementById(`commande-${numero}`); if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.style.outline = `3px solid ${T.danger}`; setTimeout(() => { el.style.outline = ""; }, 4000); } else flash?.(`Commande n° ${numero} absente des commandes chargées : actualisez l'onglet Commandes.`); }, 200);
             }} />
           </React.Suspense>

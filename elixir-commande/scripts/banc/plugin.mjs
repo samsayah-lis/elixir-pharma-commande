@@ -121,6 +121,33 @@ function commandesFictives(cip) {
   ];
 }
 
+// Admin, onglet Commandes : BANC_COMMANDES=<n> fabrique n commandes d'exemple (pharmacies d'exemple, produits du banc,
+// tirage fixe : mêmes commandes à chaque lancement) pour essayer l'écran avec du volume. Environ 1 sur 12 en attente,
+// 1 sur 40 partielle, quelques saisies Elixir ; aucune donnée réelle. Gardées en mémoire : « Traiter » ne les modifie pas.
+let commandesAdmin = null;
+function commandesAdminFictives() {
+  const n = Math.min(2000, Math.max(0, parseInt(process.env.BANC_COMMANDES || "0", 10) || 0));
+  if (!n) return [];
+  if (commandesAdmin) return commandesAdmin;
+  const produits = echantillon(["otc", "expert", "stratege", "master"], 60), heure = 3600e3, maintenant = Date.now();
+  let graine = 20261213;
+  const alea = () => (graine = (graine * 1103515245 + 12345) % 2147483648) / 2147483648;
+  commandesAdmin = Array.from({ length: n }, (_, k) => {
+    const [name, cip] = PHARMACIES_EXEMPLE[Math.floor(alea() * PHARMACIES_EXEMPLE.length)];
+    const attente = k % 12 === 0 && k < 240, partielle = k % 40 === 5 && k < 240;
+    const date = new Date(maintenant - k * 1.7 * heure - alea() * heure).toISOString();
+    const items = Array.from({ length: 1 + Math.floor(alea() * 9) }, (_, i) => {
+      const p = produits[Math.floor(alea() * produits.length)], qty = 1 + Math.floor(alea() * 12);
+      return { cip: p.cip, name: p.name, qty, pn: p.pn, total: Math.round(p.pn * qty * 100) / 100,
+        ...(partielle && i === 0 ? { synced_at: date, synced_ref: `BANC-${k}` } : {}) };
+    });
+    return { id: 1690000000000 + (n - k), date, pharmacyName: name, pharmacyCip: cip, pharmacyEmail: `officine${k % 97}@exemple.fr`, isClient: true,
+      items, nbLignes: items.length, totalHt: Math.round(items.reduce((t, l) => t + l.total, 0) * 100) / 100,
+      processed: !attente && !partielle, source: k % 25 === 3 ? "api" : "catalogue", ...(k % 30 === 7 ? { enteredBy: "equipe@exemple.fr" } : {}) };
+  });
+  return commandesAdmin;
+}
+
 // GET sans donnée figée exacte : réponses calculées
 function getCalcule(fn, q) {
   const banc = pharmacieBanc();
@@ -148,7 +175,19 @@ function getCalcule(fn, q) {
         .slice(0, limite);
       return { products: trouves, total: trouves.length };
     }
+    // tableau de bord de l'admin (onglet « Aujourd'hui ») : recherches et prévisions d'EXEMPLE, aucune donnée réelle
+    case "search-track":
+      if (q.zero_results) return { zero_results: [["creme mains karite", 9], ["brosse a dents bambou", 6], ["tire-lait manuel", 4], ["gel douche surgras 1l", 3]].map(([query, count]) => ({ query, count })) };
+      if (q.trending) return { trending: [["doliprane", 41, 12], ["serum physiologique", 33, 8], ["masque ffp2", 21, 4], ["biseptine", 17, 3]].map(([query, count, avg_results]) => ({ query, count, avg_results })) };
+      return undefined;
     case "ml-recommend": {
+      if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, stock: [0, 4, 12, 30, 18, 60, 45][i],
+        velocity: [3.2, 2.1, 2.4, 3.5, 1.6, 4.4, 3.1][i], days_before_rupture: [0, 2, 5, 9, 11, 14, 14][i], level: i === 0 ? "rupture" : i < 3 ? "critical" : "warning",
+        order_count: 30 - i * 3, list_price: p.pv || p.pn, updated_at: new Date(Date.now() - 26 * 3600e3).toISOString() })) };
+      if (q.mode === "segments") return { segments: PHARMACIES_EXEMPLE.map(([name, cip], i) => ({ pharmacy_cip: cip, pharmacy_name: name,
+        segment: ["regulier", "dormant", "gros_generaliste", "parapharmacie", "nouveau"][i % 5], score: 90 - i * 6, total_orders: i % 5 === 4 ? 1 : 4 + i * 2,
+        total_ca: 5200 - i * 380, avg_basket: 410 - i * 15, product_diversity: 22 - i, days_since_last: [3, 46, 8, 31, 2, 64, 12, 19][i % 8],
+        avg_interval_days: i % 5 === 4 ? null : [7, 14, 10, 12, 9, 21, 15, 30][i % 8], updated_at: new Date(Date.now() - 26 * 3600e3).toISOString() })) };
       if (q.mode === "reorder") {
         if (q.pharmacy_cip !== banc.cip) return { suggestions: [] };
         return { suggestions: echantillon(["otc", "master"], 6, 3).map((p, i) => ({ cip: p.cip, name: p.name, section: p.section, pn: p.pn,
@@ -166,7 +205,7 @@ function getCalcule(fn, q) {
     case "order-list":
       if (q.source) return { orders: [] };
       if (q.pharmacy_cip && q.pharmacy_cip === banc.cip) return { orders: commandesFictives(banc.cip) };
-      return { orders: commandesDuBanc.slice().reverse() };
+      return { orders: [...commandesDuBanc.slice().reverse(), ...commandesAdminFictives()] };
     case "restock-alert": return q.action === "expiry_discounts" ? [] : alertesBanc(banc);
     case "restock-notify": return alertesRetourBanc();
     case "group-order": return [];
