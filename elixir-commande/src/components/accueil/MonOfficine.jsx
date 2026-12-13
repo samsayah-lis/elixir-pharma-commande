@@ -8,7 +8,7 @@ import "./mon-officine.css";
 
 const ONGLETS = [["renouveler", "À renouveler"], ["retours", "De retour en stock"], ["favoris", "Favoris"]];
 const VIDES = {
-  renouveler: "Rien à renouveler pour l’instant. Vos produits commandés régulièrement sur le site apparaîtront ici.",
+  renouveler: "Rien à renouveler pour l’instant. Vos produits commandés régulièrement chez Elixir apparaîtront ici.",
   retours: "Aucun produit de retour en stock. Sur un produit en rupture, cliquez sur « M’avertir du retour » : il apparaîtra ici à son retour.",
   favoris: "Aucun favori. Cliquez sur l’étoile d’un produit pour le retrouver ici.",
 };

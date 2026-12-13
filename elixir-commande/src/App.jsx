@@ -532,7 +532,7 @@ function SitePharmacie() {
   const flash = (msg, duree = 3000) => { setFlashMsg(msg); clearTimeout(flashTimer.current); flashTimer.current = setTimeout(() => setFlashMsg(""), duree); };
 
   // ── Suggestions de recommande (ML) ───────────────────────────────────
-  const [reorderSuggestions, setReorderSuggestions] = useState([]);
+  const [reorderDues, setReorderSuggestions] = useState([]);
   const [showReorder, setShowReorder] = useState(false);
   const [showMyOrders, setShowMyOrders] = useState(false);
   const [myOrders, setMyOrders] = useState([]);
@@ -558,16 +558,16 @@ function SitePharmacie() {
     if (!pharmacyCip || pharmacyCip === "0") return;
     let cancelled = false;
     // ?pharmacy_cip ne sert qu'à l'admin en saisie : pour une pharmacie, le serveur prend le CIP de son jeton
-    appelAuthentifie(`/.netlify/functions/ml-recommend?mode=reorder&pharmacy_cip=${encodeURIComponent(pharmacyCip)}&limit=10`)
+    appelAuthentifie(`/.netlify/functions/ml-recommend?mode=reorder&pharmacy_cip=${encodeURIComponent(pharmacyCip)}&limit=200${actingFor ? `&pour_odoo_id=${encodeURIComponent(actingFor.odoo_id)}` : ""}`)
       .then(r => r.ok ? r.json() : {})
       .then(data => {
         if (cancelled) return;
-        const due = (data.suggestions || []).filter(s => s.should_reorder && s.name);
+        const due = (data.suggestions || []).filter(s => s.should_reorder);
         if (due.length > 0) { setReorderSuggestions(due); setShowReorder(true); }
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [pharmacyCip, appelAuthentifie]);
+  }, [pharmacyCip, appelAuthentifie, actingFor]);
 
   const [globalSearch, setGlobalSearch] = useState("");
   const [globalResults, setGlobalResults] = useState([]);
@@ -924,6 +924,15 @@ function SitePharmacie() {
     }
     return merged;
   }, [dbProducts, promoSections, campaigns, pharmacyEmail, configLoaded, gpAllowed]);
+
+  const reorderSuggestions = useMemo(() => {
+    const produits = new Map();
+    Object.values(CATALOG_WITH_ADMIN).forEach(c => (c.products || []).forEach(p => produits.set(String(p.cip), p)));
+    return reorderDues.flatMap(s => {
+      const p = produits.get(String(s.cip));
+      return p?.name ? [{ ...s, name: p.name }] : [];
+    }).slice(0, 12);
+  }, [reorderDues, CATALOG_WITH_ADMIN]);
 
   // Onboarding
   const [onboardingDone, setOnboardingDone] = useState(() => !!localStorage.getItem("session_email"));

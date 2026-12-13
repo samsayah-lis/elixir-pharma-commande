@@ -7,16 +7,58 @@
 //  • GET ?cip=X (« commandent aussi », associations de produits sans pharmacie) : public, inchangé ;
 //  • POST { action: "compute" } : admin (inchangé).
 import { verifyAdmin, verifyTokenAsync } from "./auth.js";
+import { aRenouveler, habitudesOdoo, suggestionsDe } from "./_renouveler.js";
+export { aRenouveler } from "./_renouveler.js";
 import { validCip } from "./_pharmacies.js";
 import { getCors } from "./cors.js";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const H = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json" };
+// Lecture complète avant tout recalcul : une erreur interdit tout résultat partiel.
+export async function lireCommandes(filtre = "") {
+  let taille = 1000;
+  const maxPages = 200;
+  const url = `${SUPABASE_URL}/rest/v1/elixir_orders?select=pharmacy_cip,pharmacy_name,total_ht,items,date&order=date.asc,id.asc${filtre}`;
+  async function page(index) {
+    const res = await fetch(url, { headers: { ...H, Range: `${index * taille}-${(index + 1) * taille - 1}`, ...(index === 0 ? { Prefer: "count=exact" } : {}) } });
+    if (!res.ok) throw new Error("Lecture des commandes en échec");
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error("Commandes invalides");
+    return { rows, range: res.headers.get("Content-Range") };
+  }
+  const first = await page(0);
+  const orders = [...first.rows];
+  const match = /\/(\d+)$/.exec(first.range || "");
+  const total = match ? Number(match[1]) : null;
+  if (total !== null && Number.isSafeInteger(total)) {
+    if (first.rows.length > 0 && first.rows.length < taille && total > first.rows.length) taille = first.rows.length;
+    const pages = Math.max(1, Math.ceil(total / taille));
+    if (pages > maxPages) throw new Error("Trop de pages de commandes");
+    if (first.rows.length < Math.min(taille, total)) throw new Error("Page de commandes incomplète");
+    for (let i = 1; i < pages; i += 6) {
+      const batch = await Promise.all(Array.from({ length: Math.min(6, pages - i) }, (_, j) => page(i + j)));
+      batch.forEach(({ rows }, j) => {
+        if (rows.length < Math.min(taille, total - (i + j) * taille)) throw new Error("Page de commandes incomplète");
+        orders.push(...rows);
+      });
+    }
+  } else {
+    let rows = first.rows;
+    for (let i = 1; rows.length === taille; i++) {
+      if (i >= maxPages) throw new Error("Trop de pages de commandes");
+      ({ rows } = await page(i));
+      orders.push(...rows);
+    }
+  }
+  return orders;
+}
+
+const listeCips = cips => cips.map(c => String(c || "")).filter(c => /^[\w.-]{1,40}$/.test(c)).map(c => `"${c}"`).join(",");
+
 // ── CROSS-SELL : co-occurrence + Lift ────────────────────────────────────
-async function computeAssociations() {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/elixir_orders?select=items&order=date.desc`, { headers: { ...H, Range: "0-4999" } });
-  const orders = await res.json();
-  if (!Array.isArray(orders) || orders.length === 0) return { computed: 0 };
+async function computeAssociations(orders) {
+  orders = orders.slice(-5000);
+  if (orders.length === 0) return { computed: 0 };
 
   const baskets = orders.map(o => [...new Set((Array.isArray(o.items) ? o.items : []).map(i => i.cip).filter(Boolean))]).filter(b => b.length >= 2);
   const N = baskets.length;
@@ -57,15 +99,11 @@ async function computeAssociations() {
 }
 
 // ── PHARMACY PATTERNS ───────────────────────────────────────────────────
-async function computePatterns() {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/elixir_orders?select=pharmacy_cip,items,date&pharmacy_cip=not.is.null&order=date.asc`, { headers: { ...H, Range: "0-9999" } });
-  const orders = await res.json();
-  if (!Array.isArray(orders) || orders.length === 0) return { computed: 0 };
-
+export function calculerHabitudes(orders, maintenant = new Date()) {
   const byPharm = {};
   for (const o of orders) {
     const pc = o.pharmacy_cip;
-    if (!pc) continue;
+    if (!pc || pc === "0") continue;
     if (!byPharm[pc]) byPharm[pc] = [];
     byPharm[pc].push({ date: new Date(o.date), items: (Array.isArray(o.items) ? o.items : []).filter(i => i.cip) });
   }
@@ -97,11 +135,16 @@ async function computePatterns() {
         pharmacy_cip: pharmacyCip, cip, avg_qty: avgQty, avg_interval_days: avgInt,
         last_order_date: occ[occ.length - 1].date.toISOString(),
         confidence: Math.round(conf * 100) / 100, order_count: occ.length,
-        updated_at: new Date().toISOString(),
+        updated_at: maintenant.toISOString(),
       });
     }
   }
 
+  return patterns;
+}
+
+async function computePatterns(orders) {
+  const patterns = calculerHabitudes(orders);
   if (patterns.length > 0)
     for (let i = 0; i < patterns.length; i += 100)
       await fetch(`${SUPABASE_URL}/rest/v1/pharmacy_patterns`, {
@@ -113,12 +156,10 @@ async function computePatterns() {
 }
 
 // ── RUPTURE PREDICTION : vélocité de vente vs stock actuel ──────────
-async function computeRuptures() {
-  // 1. Charger les commandes des 90 derniers jours
-  const since = new Date(Date.now() - 90 * 86400000).toISOString();
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/elixir_orders?select=items,date&date=gte.${since}&order=date.asc`, { headers: { ...H, Range: "0-4999" } });
-  const orders = await res.json();
-  if (!Array.isArray(orders) || orders.length === 0) return { computed: 0, reason: "Pas de commandes récentes" };
+async function computeRuptures(orders) {
+  const since = Date.now() - 90 * 86400000;
+  orders = orders.filter(o => new Date(o.date).getTime() >= since);
+  if (orders.length === 0) return { computed: 0, reason: "Pas de commandes récentes" };
 
   // 2. Calculer la vélocité par CIP (unités/jour)
   const cipData = {};
@@ -136,12 +177,12 @@ async function computeRuptures() {
   }
 
   // 3. Charger le stock actuel
-  const cips = Object.keys(cipData);
+  const cips = Object.keys(cipData).filter(c => /^[\w.-]{1,40}$/.test(c));
   if (cips.length === 0) return { computed: 0 };
   const stockMap = {};
   for (let i = 0; i < cips.length; i += 200) {
     const batch = cips.slice(i, i + 200);
-    const sRes = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?cip=in.(${batch.join(",")})&select=cip,name,available,list_price`, { headers: H });
+    const sRes = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?cip=in.(${listeCips(batch)})&select=cip,name,available,list_price`, { headers: H });
     const rows = await sRes.json();
     if (Array.isArray(rows)) rows.forEach(r => { stockMap[r.cip] = r; });
   }
@@ -186,10 +227,9 @@ async function computeRuptures() {
 }
 
 // ── SEGMENTATION K-MEANS (simplifié : scoring + clustering) ────────
-async function computeSegments() {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/elixir_orders?select=pharmacy_cip,pharmacy_name,total_ht,items,date&pharmacy_cip=not.is.null&order=date.asc`, { headers: { ...H, Range: "0-9999" } });
-  const orders = await res.json();
-  if (!Array.isArray(orders) || orders.length < 5) return { computed: 0 };
+async function computeSegments(orders) {
+  orders = orders.filter(o => o.pharmacy_cip != null);
+  if (orders.length < 5) return { computed: 0 };
 
   const pharma = {};
   for (const o of orders) {
@@ -255,34 +295,36 @@ async function getRecs(cip, limit = 5) {
   const rows = await res.json();
   if (!Array.isArray(rows) || rows.length === 0) return [];
   const recs = rows.map(r => ({ cip: r.cip_a === cip ? r.cip_b : r.cip_a, lift: r.lift, confidence: r.confidence }));
-  const cipList = recs.map(r => r.cip).join(",");
-  const prRes = await fetch(`${SUPABASE_URL}/rest/v1/elixir_products?cip=in.(${cipList})&select=cip,name,section,pn,image_url`, { headers: H });
-  const prods = await prRes.json();
+  const cipList = listeCips(recs.map(r => r.cip));
+  const prRes = cipList ? await fetch(`${SUPABASE_URL}/rest/v1/elixir_products?cip=in.(${cipList})&select=cip,name,section,pn,image_url`, { headers: H }) : null;
+  const prods = prRes ? await prRes.json() : [];
   const pm = {}; if (Array.isArray(prods)) prods.forEach(p => pm[p.cip] = p);
   return recs.map(r => ({ ...r, name: pm[r.cip]?.name, section: pm[r.cip]?.section, pn: pm[r.cip]?.pn, image_url: pm[r.cip]?.image_url }));
 }
 
 async function getReorder(pharmacyCip, limit = 20) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/pharmacy_patterns?pharmacy_cip=eq.${encodeURIComponent(pharmacyCip)}&confidence=gte.0.4&order=confidence.desc,avg_qty.desc&limit=${limit}`, { headers: H });
-  const pats = await res.json();
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/pharmacy_patterns?pharmacy_cip=eq.${encodeURIComponent(pharmacyCip)}&confidence=gte.0.4&order=confidence.desc,avg_qty.desc&limit=500`, { headers: H });
+  const rows = await res.json();
+  const maintenant = Date.now();
+  const pats = Array.isArray(rows) ? rows.map(p => ({ ...p, ...aRenouveler(p, maintenant) }))
+    .sort((a, b) => Number(b.due) - Number(a.due) || b.confidence - a.confidence || b.avg_qty - a.avg_qty).slice(0, limit) : [];
   if (!Array.isArray(pats) || pats.length === 0) return [];
-  const cipList = pats.map(p => p.cip).join(",");
-  const prRes = await fetch(`${SUPABASE_URL}/rest/v1/elixir_products?cip=in.(${cipList})&select=cip,name,section,pn`, { headers: H });
-  const prods = await prRes.json();
+  const cipList = listeCips(pats.map(p => p.cip));
+  const prRes = cipList ? await fetch(`${SUPABASE_URL}/rest/v1/elixir_products?cip=in.(${cipList})&select=cip,name,section,pn`, { headers: H }) : null;
+  const prods = prRes ? await prRes.json() : [];
   const pm = {}; if (Array.isArray(prods)) prods.forEach(p => pm[p.cip] = p);
   return pats.map(p => {
-    const days = p.last_order_date ? Math.round((Date.now() - new Date(p.last_order_date).getTime()) / 86400000) : null;
     return {
       cip: p.cip, name: pm[p.cip]?.name, section: pm[p.cip]?.section, pn: pm[p.cip]?.pn,
       suggested_qty: p.avg_qty, avg_interval_days: p.avg_interval_days,
-      days_since_last: days, should_reorder: p.avg_interval_days && days ? days >= p.avg_interval_days * 0.8 : false,
+      days_since_last: p.days, should_reorder: p.due,
       confidence: p.confidence, order_count: p.order_count,
     };
   });
 }
 
 // ── HANDLER ─────────────────────────────────────────────────────────────
-export const handler = async (event) => {
+export async function traiter(event, deps = {}) {
   const cors = getCors(event);
   if (event.httpMethod === "OPTIONS") return { statusCode: 200, headers: cors, body: "" };
   const params = event.queryStringParameters || {};
@@ -295,10 +337,13 @@ export const handler = async (event) => {
     let body;
     try { body = JSON.parse(event.body || "{}") || {}; } catch { return json(400, { error: "JSON invalide" }); }
     if (body.action === "compute") {
+      let orders;
+      try { orders = await lireCommandes(); }
+      catch { return json(502, { error: "Lecture des commandes impossible : rien n'a été recalculé." }); }
       const [assoc, pats, rupt, seg] = await Promise.all([
-        computeAssociations(), computePatterns(), computeRuptures(), computeSegments()
+        computeAssociations(orders), computePatterns(orders), computeRuptures(orders), computeSegments(orders)
       ]);
-      return { statusCode: 200, headers: cors, body: JSON.stringify({ success: true, associations: assoc, patterns: pats, ruptures: rupt, segments: seg }) };
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ success: true, commandes_lues: orders.length, derniere_commande: orders.length ? new Date(orders[orders.length - 1].date).toISOString() : null, associations: assoc, patterns: pats, ruptures: rupt, segments: seg }) };
     }
     return { statusCode: 400, headers: cors, body: JSON.stringify({ error: "action inconnue" }) };
   }
@@ -341,8 +386,21 @@ export const handler = async (event) => {
       if (!validCip(user.cip)) return json(403, { error: "fiche", message: "Aucune pharmacie n'est rattachée à ce compte." });
       pharmacyCip = String(user.cip).trim();
     }
-    const suggestions = await getReorder(pharmacyCip, limite(params.limit, 20, 50));
-    return json(200, { suggestions });
+    const limit = limite(params.limit, 20, 200);   // le site écarte ensuite les produits absents de son catalogue : large choix
+    const admin = user.isAdmin === true;
+    if (!admin || /^\d{1,9}$/.test(String(params.pour_odoo_id || ""))) {
+      let timer;
+      try {
+        const habitudes = await Promise.race([
+          (deps.habitudesOdoo || habitudesOdoo)({ event, pharmacyCip, admin, pourOdooId: params.pour_odoo_id ?? null }, deps),
+          new Promise(resolve => { timer = setTimeout(() => resolve(null), 7000); }),
+        ]);
+        if (Array.isArray(habitudes)) return json(200, { suggestions: suggestionsDe(habitudes, limit), source: "odoo" });
+      } catch { /* Odoo indisponible : habitudes du site */ }
+      finally { clearTimeout(timer); }
+    }
+    const suggestions = await getReorder(pharmacyCip, limit);
+    return json(200, { suggestions, source: "site" });
   }
   if (params.cip) {
     if (!/^[0-9A-Za-z-]{1,20}$/.test(String(params.cip))) return json(400, { error: "cip invalide" });
@@ -350,4 +408,6 @@ export const handler = async (event) => {
     return { statusCode: 200, headers: cors, body: JSON.stringify({ recommendations }) };
   }
   return { statusCode: 200, headers: cors, body: JSON.stringify({ status: "ok", usage: "?cip=XXX or ?mode=reorder (jeton)" }) };
-};
+}
+
+export const handler = event => traiter(event);
