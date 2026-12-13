@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import { cleLabo, labosDuMenu, commandesLabo } from "../labo-menu.js";
 import { cataloguesCorrespondants } from "../recherche-catalogues.js";
 import { T, R, ui } from "../theme.js";
+import { cartesVisibles } from "../labo-cartes.js";
+import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide from "./ui/EtatVide.jsx";
 
@@ -40,9 +42,31 @@ function Tuile({ labo, onOuvrir }) {
   </div>;
 }
 
-export default function Laboratoires({ catalogue, sections, onOuvrir, isMobile }) {
+// avecVisuel : une autre carte de la rangée a une image → celle-ci reçoit un visuel de remplacement (rangée homogène)
+function CarteUne({ carte, onMenu, avecVisuel }) {
+  const [imageEnErreur, setImageEnErreur] = useState(null);
+  const lignes = n => ({ display: "-webkit-box", WebkitLineClamp: n, WebkitBoxOrient: "vertical", overflow: "hidden" });
+  return <button type="button" className="ex-carte" onClick={() => onMenu(carte.menu)}
+    style={{ ...bouton, display: "flex", flexDirection: "column", height: "100%", minHeight: 44, padding: 0, background: T.paper, borderRadius: R.m, border: undefined, overflowWrap: "anywhere" }}>
+    {carte.image && imageEnErreur !== carte.image && <span style={{ display: "block", width: "100%", aspectRatio: "16 / 9", background: T.surface, borderRadius: `${R.m}px ${R.m}px 0 0`, overflow: "hidden" }}>
+      <img src={carte.image} alt="" loading="lazy" decoding="async" onError={() => setImageEnErreur(carte.image)} style={{ width: "100%", height: "100%", display: "block", objectFit: carte.remplir ? "cover" : "contain" }} />
+    </span>}
+    {avecVisuel && !(carte.image && imageEnErreur !== carte.image) && <span aria-hidden="true" style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", aspectRatio: "16 / 9", background: T.mint, color: T.teal, borderRadius: `${R.m}px ${R.m}px 0 0` }}>
+      <Icone nom={carte.promo ? "etiquette" : "flacon"} taille={44} epaisseur={1.4} />
+    </span>}
+    <span style={{ padding: 14, display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, flex: 1 }}>
+      {carte.badge && <span style={{ ...ui.badge("promo"), whiteSpace: "normal" }}>{carte.badge}</span>}
+      <span className="ex-titre" style={{ ...lignes(2), fontSize: 16, fontWeight: 600 }}>{carte.titreAffiche}</span>
+      {carte.texte && <span style={{ ...lignes(3), fontSize: 13, color: T.inkSoft }}>{carte.texte}</span>}
+      <span style={{ marginTop: "auto", paddingTop: 4, color: T.teal, display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>{carte.promo ? "Voir l’offre" : "Voir le menu"}<Icone nom="suivant" taille={16} /></span>
+    </span>
+  </button>;
+}
+
+export default function Laboratoires({ catalogue, sections, onOuvrir, isMobile, cartes, menus, onMenu }) {
   const labos = useMemo(() => listeLabos(catalogue, sections), [catalogue, sections]);
   const [recherche, setRecherche] = useState("");
+  const misesEnAvant = onMenu && menus ? cartesVisibles(cartes, catalogue, menus, import.meta.env?.DEV) : [];
   const terme = cleLabo(recherche);
   const visibles = labos.filter(l => l.cle.includes(terme));
   const groupes = new Map();
@@ -55,6 +79,12 @@ export default function Laboratoires({ catalogue, sections, onOuvrir, isMobile }
   const titre = { fontSize: 16, fontWeight: 600, color: T.petrol, margin: "24px 0 12px" };
   return <>
     <EnteteVue titre="Laboratoires" sousTitre={`${labos.length} laboratoires · choisissez-en un pour voir ses produits`} />
+    {!recherche.trim() && misesEnAvant.length > 0 && <section aria-label="À la une" style={{ marginBottom: 20 }}>
+      <h2 style={titre}>À la une</h2>
+      <div style={{ display: "grid", gridTemplateColumns: isMobile ? "minmax(0, 1fr)" : "repeat(auto-fill, minmax(240px, 1fr))", gap: 12 }}>
+        {misesEnAvant.map((carte, i) => <CarteUne key={`${i}-${carte.menu}`} carte={carte} onMenu={onMenu} avecVisuel={misesEnAvant.some(c => c.image)} />)}
+      </div>
+    </section>}
     <input type="search" aria-label="Rechercher un laboratoire" placeholder="Rechercher un laboratoire…" value={recherche} onChange={e => setRecherche(e.target.value)} style={{ ...ui.input, maxWidth: 440 }} />
     {!terme && labos.length > 0 && <section><h2 style={titre}>Les plus fournis</h2>{grille([...labos].sort((a, b) => b.n - a.n).slice(0, 12))}</section>}
     {visibles.length ? [...groupes].map(([initiale, liste]) => <section key={initiale}><h2 style={titre}>{initiale}</h2>{grille(liste)}</section>) : <EtatVide titre="Aucun laboratoire ne correspond" />}

@@ -1,7 +1,96 @@
-import React, { useState } from "react";
-import { T } from "../theme.js";
+import React, { useRef, useState } from "react";
+import { T, ui } from "../theme.js";
 import AdminAccueil from "./AdminAccueil.jsx";
 import { adresseLien } from "../liens-outils.js";
+
+import { MAX_CARTES, LONGUEURS, normaliserCartes, sansEmoji } from "../labo-cartes.js";
+import { ACCEPT, AIDE, controlerFichier, preparerPhoto, envoyerEtVerifier } from "./photo-manuelle.js";
+
+function CartesLaboratoires({ displayConfig, saveDisplayConfig, orderedKeys, allMeta, hiddenTabs, adminFetch, flash }) {
+  const [cartes, setCartes] = useState(() => normaliserCartes(displayConfig.laboCartes, import.meta.env?.DEV));
+  const [envoi, setEnvoi] = useState(null);
+  const [message, setMessage] = useState(null);
+  const fichier = useRef(null);
+  const cible = useRef(null);
+  const verrou = useRef(false);
+  const options = orderedKeys.filter(cle => allMeta[cle]);
+  // carte neuve : d'abord une offre promo (l'usage attendu), sinon le premier menu affiché
+  const affiches = options.filter(cle => !hiddenTabs.has(cle));
+  const premier = affiches.find(cle => cle.startsWith("promo_")) || affiches[0];
+  const modifier = (i, valeurs) => setCartes(liste => liste.map((c, j) => j === i ? { ...c, ...valeurs } : c));
+  const deplacer = (i, delta) => {
+    setCartes(liste => { const copie = [...liste]; [copie[i], copie[i + delta]] = [copie[i + delta], copie[i]]; return copie; });
+    setMessage(null);
+  };
+  const choisirPhoto = async e => {
+    const photo = e.target.files?.[0], i = cible.current;
+    e.target.value = "";
+    if (!photo || i == null || verrou.current) return;
+    const refus = controlerFichier(photo);
+    if (refus) { setMessage({ i, texte: refus, erreur: true }); return; }
+    verrou.current = true;
+    setEnvoi(i);
+    setMessage({ i, texte: "Préparation de l’image…" });
+    try {
+      const prete = await preparerPhoto(photo);
+      const t = Date.now();
+      const resultat = await envoyerEtVerifier({ adminFetch, cle: `accueil-carte-labo-${t.toString(36)}`, prete, t,
+        etape: texte => setMessage({ i, texte }) });
+      if (resultat.url) {
+        modifier(i, { image: resultat.url });
+        setMessage({ i, texte: "Image prête. Enregistrez pour la publier." });
+      } else setMessage({ i, texte: resultat.message, erreur: true });
+    } catch (erreur) {
+      setMessage({ i, texte: erreur.message, erreur: true });
+    } finally { verrou.current = false; setEnvoi(null); }
+  };
+  const modifie = JSON.stringify(cartes) !== JSON.stringify(normaliserCartes(displayConfig.laboCartes, import.meta.env?.DEV));
+  const bouton = { ...ui.pill(false), minHeight: 44, height: "auto", whiteSpace: "normal" };
+  return <section style={{ background: T.surface, borderRadius: 14, padding: "20px 24px", marginBottom: 20, border: "1px solid var(--line)" }}>
+    <h2 style={{ fontWeight: 700, fontSize: 14, color: T.petrol, margin: "0 0 4px" }}>Cartes de la page Laboratoires</h2>
+    <p style={{ fontSize: 12, color: T.inkMute }}>Ces cartes s'affichent en haut de la page Laboratoires des pharmacies, dans cet ordre. Une carte dont le menu est masqué ou n'existe plus n'est pas affichée.</p>
+    <input ref={fichier} type="file" accept={ACCEPT} hidden aria-label="Image de la carte" onChange={choisirPhoto} />
+    {cartes.map((carte, i) => {
+      const nom = carte.titre || sansEmoji(allMeta[carte.menu]?.label) || carte.menu;
+      return <fieldset key={i} disabled={envoi !== null} style={{ margin: "12px 0", padding: 14, minWidth: 0, border: "1px solid var(--line)", borderRadius: 10 }}>
+        <legend style={{ fontSize: 13, fontWeight: 600, overflowWrap: "anywhere" }}>Carte {i + 1} — {nom}</legend>
+        <label style={{ display: "block", fontSize: 12 }}>Menu ou offre
+          <select value={carte.menu} onChange={e => modifier(i, { menu: e.target.value })} style={{ ...ui.input, display: "block", width: "100%" }}>
+            {!options.includes(carte.menu) && <option value={carte.menu}>{carte.menu} (supprimé)</option>}
+            {options.map(cle => <option key={cle} value={cle}>{allMeta[cle].label}{hiddenTabs.has(cle) ? " (masqué)" : ""}</option>)}
+          </select>
+        </label>
+        <div style={{ margin: "12px 0", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {carte.image && <img src={carte.image} alt={`Aperçu de ${nom}`} width={120} height={68} style={{ objectFit: carte.remplir ? "cover" : "contain", background: T.paper, borderRadius: 6 }} />}
+          <button type="button" style={bouton} onClick={() => { cible.current = i; fichier.current.click(); }}>{carte.image ? "Remplacer l’image" : "Ajouter une image"}</button>
+          {carte.image && <button type="button" style={bouton} onClick={() => modifier(i, { image: "" })}>Retirer l’image</button>}
+        </div>
+        <label style={{ fontSize: 12 }}><input type="checkbox" checked={carte.remplir} onChange={e => modifier(i, { remplir: e.target.checked })} /> L’image remplit le haut de la carte (recadrée)</label>
+        <p style={{ fontSize: 12, color: T.inkMute }}>{AIDE}. Format conseillé : paysage 16:9.</p>
+        {message?.i === i && <p role={message.erreur ? "alert" : "status"} style={{ fontSize: 12, color: message.erreur ? T.danger : T.teal }}>{message.texte}</p>}
+        {Object.entries({ titre: "Titre", texte: "Texte", badge: "Badge" }).map(([champ, libelle]) => <label key={champ} style={{ display: "block", fontSize: 12, marginTop: 8 }}>{libelle} (facultatif)
+          <input value={carte[champ]} maxLength={LONGUEURS[champ]} placeholder={champ === "titre" ? sansEmoji(allMeta[carte.menu]?.label) : ""} onChange={e => modifier(i, { [champ]: e.target.value })} style={{ ...ui.input, display: "block", width: "100%" }} />
+        </label>)}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+          <button type="button" style={bouton} disabled={i === 0} aria-label={`Monter la carte ${nom}`} onClick={() => deplacer(i, -1)}>Monter</button>
+          <button type="button" style={bouton} disabled={i === cartes.length - 1} aria-label={`Descendre la carte ${nom}`} onClick={() => deplacer(i, 1)}>Descendre</button>
+          <button type="button" style={bouton} aria-label={`Retirer la carte ${nom}`} onClick={() => { setCartes(liste => liste.filter((_, j) => j !== i)); setMessage(null); }}>Retirer</button>
+        </div>
+        {(!allMeta[carte.menu] || hiddenTabs.has(carte.menu)) && <p style={{ color: T.danger, fontSize: 12 }}>Non affichée : menu {!allMeta[carte.menu] ? "supprimé" : "masqué"}</p>}
+      </fieldset>;
+    })}
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <button type="button" style={bouton} disabled={cartes.length >= MAX_CARTES || !premier || envoi !== null} onClick={() => setCartes(liste => [...liste, { menu: premier, titre: "", texte: "", badge: "", image: "", remplir: false }])}>Ajouter une carte</button>
+      <button type="button" style={{ ...bouton, background: T.teal, color: T.paper }} disabled={envoi !== null} onClick={async () => {
+        await saveDisplayConfig({ laboCartes: normaliserCartes(cartes, import.meta.env?.DEV) });
+        setCartes(normaliserCartes(cartes, import.meta.env?.DEV));
+        setMessage(null);
+        flash("Cartes de la page Laboratoires enregistrées");
+      }}>Enregistrer</button>
+    </div>
+    {modifie && <p role="status" style={{ fontSize: 12, color: T.warn }}>Modifications non enregistrées</p>}
+  </section>;
+}
 
 export default function AdminDisplay({ displayConfig, saveDisplayConfig, orderedKeys, allMeta, allSectionKeys, hiddenTabs, defaultTab, syncConfigToSupabase, flash, setTab, adminFetch, promos, onVedettesDirty, majAccueil }) {
   // Local state
@@ -95,6 +184,8 @@ export default function AdminDisplay({ displayConfig, saveDisplayConfig, ordered
               </div>
               {!!lienPdf.trim() && !lienPdfNet && <div role="alert" style={{fontSize:12,color:T.danger || "#b42318",marginTop:6}}>L'adresse doit commencer par https:// et ne contenir aucun espace.</div>}
             </div>
+
+            <CartesLaboratoires displayConfig={displayConfig} saveDisplayConfig={saveDisplayConfig} orderedKeys={orderedKeys} allMeta={allMeta} hiddenTabs={hiddenTabs} adminFetch={adminFetch} flash={flash} />
 
             {/* Ordre + visibilité des onglets */}
             <div style={{background:T.surface,borderRadius:14,padding:"20px 24px",marginBottom:20,border:"1px solid var(--line)"}}>

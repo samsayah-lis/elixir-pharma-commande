@@ -5,7 +5,6 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
 import { vueLue, enCartes } from "./vue-produits.js";
 import JaugePaliers from "./components/JaugePaliers.jsx";
-import { CrossSellBanner } from "./components/MLRecommendations";
 import OrderEntry from "./components/OrderEntry";
 import ShortExpiry from "./components/ShortExpiry";
 import WheelchairOrder from "./components/WheelchairOrder";
@@ -53,6 +52,7 @@ import { lireOffres } from "./components/accueil/precharge.js";
 import SqueletteAccueil, { AccueilIndisponible, salleProbable } from "./components/accueil/Squelette.jsx";
 const NavHaut = React.lazy(() => import("./components/NavHaut.jsx"));
 const LiensOutils = React.lazy(() => import("./components/LiensOutils.jsx"));
+const CrossSellBanner = React.lazy(() => import("./components/MLRecommendations.jsx"));   // panier seulement : hors du bundle principal
 const PanneauCatalogues = React.lazy(() => import("./components/NavHaut.jsx").then(m => ({ default: m.PanneauCatalogues })));
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
@@ -2818,7 +2818,7 @@ function SitePharmacie() {
 
           {CATALOG_WITH_ADMIN[activeTab]?.specialView === "laboratoires" && (
             <React.Suspense fallback={<Chargement />}>
-              <Laboratoires catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} onOuvrir={ouvrirLabo} isMobile={isMobile} />
+              <Laboratoires catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} onOuvrir={ouvrirLabo} isMobile={isMobile} cartes={getDisplayConfig().laboCartes} menus={[...groupes[1].keys, ...groupes[2].keys]} onMenu={naviguerVers} />
             </React.Suspense>
           )}
 
@@ -3970,7 +3970,7 @@ function SitePharmacie() {
 
                 {/* ── ML: Recommandations cross-sell dans le panier ── */}
                 {cartItems.length > 0 && (
-                  <CrossSellBanner
+                  <React.Suspense fallback={null}><CrossSellBanner catalogue={CATALOG_WITH_ADMIN}
                     cartCips={cartItems.map(i => i.cip).filter(Boolean)}
                     onAdd={(cip, qty) => {
                       Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
@@ -3978,7 +3978,7 @@ function SitePharmacie() {
                         if (idx >= 0) setQuantities(prev => ({ ...prev, [`${catKey}-${idx}`]: (parseInt(prev[`${catKey}-${idx}`]) || 0) + qty }));
                       });
                     }}
-                  />
+                  /></React.Suspense>
                 )}
 
                 {cartItems.length > 0 && (

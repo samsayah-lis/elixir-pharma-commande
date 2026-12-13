@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { T, R, tone, ui, fmtEur } from "../theme.js";
+import CipCell from "./ui/CipCell.jsx";
+import CopieCips from "./ui/CopieCips.jsx";
+import { etatStock, lignesAlertes, filtrerLignes, trierLignes, resumeLignes, cipsAttendus, csvLignes } from "./admin-alertes-lignes.js";
 
 // Alertes « M'avertir du retour » (docs/alertes-retour.md) : envois automatiques (activer / suspendre), produits les plus
 // attendus, e-mails prêts à partir, demandes traitées, envois à vérifier, journal des passages, « Envoyer maintenant »,
@@ -22,6 +25,13 @@ const ISSUES = {
 };
 const SOURCES = { planifie: "passage planifié", synchro: "après la synchro du stock", admin: "« Envoyer maintenant »" };
 const Pastille = ({ ton, title, court, children }) => <span title={title} style={{ ...ui.badge(ton), whiteSpace: court ? "nowrap" : "normal" }}>{children}</span>;
+function EtatStock({ produit: p }) {
+  const etat = etatStock(p);
+  return etat === "pret" ? <Pastille ton="ok">En stock · {fmtEur(p.prix)} HT : part au prochain passage</Pastille>
+    : etat === "sans_prix" ? <Pastille ton="warn">En stock, prix manquant : attend un prix</Pastille>
+    : etat === "rupture" ? <Pastille ton="danger">Rupture</Pastille>
+    : <Pastille ton="neutral">Absent du catalogue Odoo</Pastille>;
+}
 const RECENTS_VISIBLES = 30;
 const somme = (c) => Object.values(c || {}).reduce((s, n) => s + (Number(n) || 0), 0);
 const pl = (n, mot, pluriel = `${mot}s`) => `${n} ${n > 1 ? pluriel : mot}`;
@@ -40,6 +50,10 @@ const resumePassage = (p) => [
 
 export default function AdminAlertesRetour({ adminFetch, flash }) {
   const [d, setD] = useState(null);
+  const [presentation, setPresentation] = useState("produit");
+  const [recherche, setRecherche] = useState("");
+  const [tri, setTri] = useState("pharmacie");
+  const [toutesLignes, setToutesLignes] = useState(false);
   const [err, setErr] = useState("");
   const [envoi, setEnvoi] = useState("");
   const [ouvert, setOuvert] = useState(null);   // CIP du produit dont la liste des pharmacies est dépliée
@@ -136,6 +150,17 @@ export default function AdminAlertesRetour({ adminFetch, flash }) {
   const carte = { background: T.surface, border: `1px solid ${T.line}`, borderRadius: R.m, padding: "14px 16px" };
   const titre = { ...ui.h2, margin: "26px 0 10px" };
   const seuil = d.reglages?.seuil_anciennes;
+  const lignes = lignesAlertes(d.produits);
+  const visibles = trierLignes(filtrerLignes(lignes, recherche), tri);
+  const resume = resumeLignes(visibles);
+  const exporter = () => {
+    const blob = new Blob(["\uFEFF" + csvLignes(visibles)], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    a.download = `alertes-retour-${date}.csv`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
@@ -226,8 +251,52 @@ export default function AdminAlertesRetour({ adminFetch, flash }) {
         </div>
       )}
 
-      <h3 style={titre}>Produits les plus attendus</h3>
-      {!(d.produits || []).length ? <div style={{ fontSize: 13, color: T.inkMute }}>Aucune demande en attente.</div> : (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", margin: "26px 0 10px" }}>
+        <h3 style={{ ...titre, margin: 0 }}>Demandes en attente</h3>
+        <div role="group" aria-label="Présentation des demandes en attente" className="ex-segment">
+          <button type="button" aria-pressed={presentation === "produit"} onClick={() => setPresentation("produit")}>Par produit</button>
+          <button type="button" aria-pressed={presentation === "lignes"} onClick={() => setPresentation("lignes")}>Toutes les lignes</button>
+        </div>
+      </div>
+      {presentation === "lignes" ? <>
+        {t.en_attente > lignes.length && <div role="note" style={{ fontSize: 12, color: T.inkSoft, marginBottom: 10 }}>
+          {t.en_attente - lignes.length} demandes de plus ne figurent pas dans cette liste (au-delà des 200 produits les plus attendus).
+        </div>}
+        {!lignes.length ? <div style={{ fontSize: 13, color: T.inkMute }}>Aucune demande en attente.</div> : <>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+            <input type="search" aria-label="Filtrer les demandes" placeholder="Pharmacie, produit ou CIP…" value={recherche}
+              onChange={e => { setRecherche(e.target.value); setToutesLignes(false); }} style={{ ...ui.input, flex: "1 1 240px", width: "auto" }} />
+            <select aria-label="Trier par" value={tri} onChange={e => { setTri(e.target.value); setToutesLignes(false); }} style={{ ...ui.input, width: "auto" }}>
+              <option value="pharmacie">Pharmacie</option><option value="produit">Produit</option>
+              <option value="date">Date de demande</option><option value="stock">État du stock</option>
+            </select>
+            <CopieCips lignes={cipsAttendus(visibles)} libelle="Copier les CIP" compact />
+            <button type="button" onClick={exporter} style={{ ...ui.btn("ligne", "m") }}>Exporter (CSV)</button>
+          </div>
+          <div role="status" style={{ fontSize: 12, color: T.inkSoft, marginBottom: 10 }}>
+            {pl(resume.lignes, "demande")} · {pl(resume.pharmacies, "pharmacie")} · {pl(resume.produits, "produit")}{recherche.trim() ? ` sur ${lignes.length}` : ""}
+          </div>
+          {!visibles.length ? <div style={{ fontSize: 13, color: T.inkMute }}>Aucune demande ne correspond à ce filtre.</div> : <>
+            <div style={{ overflowX: "auto", border: `1px solid ${T.line}`, borderRadius: R.m, background: T.surface }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+                <thead><tr><th style={ui.th}>Pharmacie</th><th style={ui.th}>Produit</th><th style={ui.th}>Demandée le</th><th style={ui.th}>Stock</th><th style={ui.th}>Actions</th></tr></thead>
+                <tbody>{(toutesLignes ? visibles : visibles.slice(0, 100)).map(l => (
+                  <tr key={l.cle} style={{ borderTop: `1px solid ${T.lineSoft}` }}>
+                    <td style={ui.td}><div style={{ fontWeight: 600 }}>{l.pharmacieNom || NOM_INCONNU}</div><div className="num" style={{ fontSize: 11, color: T.inkMute }}>CIP {l.pharmacieCip}</div></td>
+                    <td style={ui.td}><div>{l.produitNom || NOM_INCONNU}</div><CipCell cip={l.cip} />
+                      {l.cipServi && <div className="num" style={{ fontSize: 11, color: T.inkMute }}>servi sous le CIP {l.cipServi}</div>}</td>
+                    <td style={ui.td}>{jour(l.depuis)} <span style={{ fontSize: 11, color: T.inkMute }}>({ilYa(l.depuis)})</span></td>
+                    <td style={ui.td}><EtatStock produit={l.produit} /></td>
+                    <td style={ui.td}><button onClick={() => retirer(l.produit, l.pharmacie)} aria-label={`Retirer l'alerte de ${l.pharmacie.nom || `CIP ${l.pharmacieCip}`} pour ${l.produit.nom}`}
+                      style={{ ...ui.btn("ligne", "s"), height: 24, padding: "0 10px", fontSize: 12 }}>Retirer</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            {!toutesLignes && visibles.length > 100 && <button type="button" onClick={() => setToutesLignes(true)} style={{ ...ui.btn("doux", "s"), marginTop: 10 }}>Afficher les {visibles.length - 100} autres</button>}
+          </>}
+        </>}
+      </> : !(d.produits || []).length ? <div style={{ fontSize: 13, color: T.inkMute }}>Aucune demande en attente.</div> : (
         <div style={{ overflowX: "auto", border: `1px solid ${T.line}`, borderRadius: R.m, background: T.surface }}>
           <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
             <thead><tr>
@@ -250,10 +319,7 @@ export default function AdminAlertesRetour({ adminFetch, flash }) {
                     </td>
                     <td style={ui.td}>{jour(p.plus_ancienne)} <span style={{ fontSize: 11, color: T.inkMute }}>({ilYa(p.plus_ancienne)})</span></td>
                     <td style={ui.td}>
-                      {p.pret ? <Pastille ton="ok">En stock · {fmtEur(p.prix)} HT : part au prochain passage</Pastille>
-                        : p.en_stock ? <Pastille ton="warn">En stock, prix manquant : attend un prix</Pastille>
-                        : p.connu ? <Pastille ton="danger">Rupture</Pastille>
-                        : <Pastille ton="neutral">Absent du catalogue Odoo</Pastille>}
+                      <EtatStock produit={p} />
                     </td>
                   </tr>
                   {ouvert === p.cip && (

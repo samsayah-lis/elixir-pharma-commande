@@ -24,6 +24,7 @@ Question de Zineb (20/10/2026) : « est-ce que tu es sûr que la fonctionnalité
   - **mise en service** : tant qu'aucun e-mail n'est parti, ce qui partira (destinataires valables seulement), les demandes closes sans e-mail (adresse plus rattachée, trop anciennes), l'heure du prochain passage ;
   - chiffres : demandes en attente, e-mails prêts à partir, e-mails envoyés et demandes closes sans e-mail sur 30 jours ;
   - **produits les plus attendus** : nombre de pharmacies (liste dépliable, nom et CIP, bouton « Retirer » pour une pharmacie qui ne veut plus être avertie), plus ancienne demande, état du stock ;
+  - **toutes les lignes** (13/12/2026, sélecteur « Par produit | Toutes les lignes ») : une ligne par demande en attente (pharmacie, produit et CIP copiable, date, état du stock, « Retirer »), recherche, tri (pharmacie, produit, date, stock), « Copier les CIP » (quantité = nombre de pharmacies qui attendent le produit) et « Exporter (CSV) » des lignes filtrées. Calcul dans le navigateur à partir des mêmes données (`src/components/admin-alertes-lignes.js`) : au plus les 200 produits les plus attendus, l'onglet le dit quand il en manque. Jamais d'adresse e-mail ;
   - **envois à vérifier** : envoi incertain ou refusé 3 fois, avec l'adresse et l'heure (pour la recherche dans Resend, lien « Ouvrir Resend ») et le bouton « Relancer » ;
   - **demandes traitées** (30 jours), filtrables : e-mails envoyés d'abord, puis demandes closes sans e-mail ;
   - journal des passages, bouton **« Envoyer maintenant »** (avec le compte de ce qui va partir).
