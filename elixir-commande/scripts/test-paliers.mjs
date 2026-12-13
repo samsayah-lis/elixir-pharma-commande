@@ -448,7 +448,8 @@ eq("paliers à rebours : à 20, plus de prochaine (32 est moins bon)", jaugePali
 {
   vrai("tableaux : prix unitaire et sous-total au prix du panier (applyTiers hors campagne)",
     app.includes("const pnLigne = avecPaliers ? applyTiers(p.pn, p.price_tiers, qty).pn : p.pn;") && app.includes("const subtotal = p.pn != null ? pnLigne * qty : null;"));
-  eq("tableaux : cellule de prix commune aux 10 menus (prixNet : prix palier, badge sans jauge)", (app.match(/<td style=\{\{ \.\.\.tdStyle, textAlign: "right", fontWeight: 700 \}\}>\{prixNet\}<\/td>/g) || []).length, 10);
+  // 13/12/2026 : 4 blocs de cellules (Expert, Stratège, Master, bloc commun promo / menus en cartes passés en lignes)
+  eq("tableaux : cellule de prix commune aux 4 blocs de cellules (prixNet : prix palier, badge sans jauge)", (app.match(/<td style=\{\{ \.\.\.tdStyle, textAlign: "right", fontWeight: 700 \}\}>\{prixNet\}<\/td>/g) || []).length, 4);
   // contingentement dans la ligne (23/10/2026) : badge et jauge aux paliers atteignables sans dépasser le reste (tiersQuota,
   // src/components/quota/entree.jsx, testé par test-quota.mjs) ; inchangés hors produit contingenté
   vrai("tableaux : badge seulement sans jauge (paliers atteignables : reglage.tiers)", app.includes("const prixNet = <>{prixUnitaire(pnLigne, p.pn)}{!jauge && <TierBadge tiers={reglage.tiers} pn={p.pn} compact bloc />}</>;")

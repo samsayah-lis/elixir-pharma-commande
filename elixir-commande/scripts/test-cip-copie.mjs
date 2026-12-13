@@ -244,7 +244,8 @@ rend("src/App.jsx", "CIP <CipCell cip={p.cip} />", "recherche globale");
 // design 2027 (12/12/2026) : les suggestions de recommande sont un bandeau de pastilles (nom × quantité), sans CIP affiché ;
 // le CIP se copie une fois le produit au panier. Le contrôle « aucun CIP en texte brut » ci-dessous reste.
 vrai("src/App.jsx : plus aucun CIP en texte brut dans les suggestions", !/CIP \{s\.cip\}/.test(src("src/App.jsx")));
-vrai("src/App.jsx : menus en tableau (≥ 10 cellules CipCell) et grille", (src("src/App.jsx").match(/<td style=\{tdStyle\}><CipCell cip=\{p\.cip\} \/><\/td>/g) || []).length >= 10 && src("src/App.jsx").includes("EAN : <CipCell cip={p.cip}/>"));
+// 13/12/2026 : 4 blocs de cellules (Expert, Stratège, Master, et le bloc commun aux menus promo et aux menus en cartes passés en lignes)
+vrai("src/App.jsx : menus en tableau (≥ 4 cellules CipCell) et grille", (src("src/App.jsx").match(/<td style=\{tdStyle\}><CipCell cip=\{p\.cip\} \/><\/td>/g) || []).length >= 4 && src("src/App.jsx").includes("EAN : <CipCell cip={p.cip}/>"));
 rend("src/components/OrderEntry.jsx", "<CipCell cip={p.cip} tabulable={false} />", "Saisie : hors tabulation (enchaînement − / quantité / + gardé)");
 rend("src/components/MyOrdersPanel.jsx", "CIP <CipCell cip={it.cip} />", "lignes de Mes commandes");
 rend("src/components/ShortExpiry.jsx", /<td className="ex-per-cip"[^>]*><CipCell cip=\{p\.cip\} \/><\/td>/, "Péremption courte : cellule CIP");

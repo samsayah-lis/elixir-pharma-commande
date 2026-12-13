@@ -1,6 +1,7 @@
 import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
+import { vueLue, enCartes } from "./vue-produits.js";
 import JaugePaliers from "./components/JaugePaliers.jsx";
 import { CrossSellBanner } from "./components/MLRecommendations";
 import OrderEntry from "./components/OrderEntry";
@@ -504,6 +505,7 @@ function SitePharmacie() {
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [filterStock, setFilterStock] = useState("all"); // "all" | "instock" | "rupture"
   const [filterRemise, setFilterRemise] = useState(false);
+  const [vueProduits, setVueProduits] = useState(() => vueLue(localStorage.getItem("vue_produits")));   // cartes | lignes (menus en cartes par défaut)
   const [filterBestSeller, setFilterBestSeller] = useState(false);
   // Centrale OTC : tri par laboratoire et laboratoire choisi (affichage seulement), repris de l'adresse &tri=labo&labo=…
   const [triLabo, setTriLabo] = useState(() => paramLabo("tri") === "labo");
@@ -1808,7 +1810,9 @@ function SitePharmacie() {
   }, []);
 
   // Split grille/tableau
-  const isGridSection = GRID_SECTIONS.includes(activeTab) || !!(cat?.withPhotos);
+  const cartesParDefaut = GRID_SECTIONS.includes(activeTab) || !!(cat?.withPhotos);
+  const isGridSection = enCartes(cartesParDefaut, vueProduits);
+  const colonnes = cartesParDefaut ? ["CIP", "Désignation", "Prix", "Remise", "Prix net"] : cat?.columns || [];
   // 02/12/2026, Zineb : largeur stable pour le menu entier, sans dépendance aux quantités ou filtres.
   const maxEtapesCartes = useMemo(() => isGridSection ? (cat?.products || []).reduce((n, p) =>
     Math.max(n, jaugePaliers({ base: p.pn, tiers: p.price_tiers, qte: 0 })?.etapes.length || 0), 0) : 0,
@@ -3068,6 +3072,10 @@ function SitePharmacie() {
                 {nombreBestSellers > 0 && <button className="ex-filtre" aria-pressed={bestSellerActif} onClick={() => setFilterBestSeller(!filterBestSeller)} style={filtreStyle}>
                   <Icone nom="flamme" taille={14} />Best-sellers uniquement <span className="num">({nombreBestSellers})</span>
                 </button>}
+                {/* cartes ou lignes, au choix du pharmacien : seulement dans les menus en cartes par défaut (src/vue-produits.js) */}
+                {cartesParDefaut && <div role="group" aria-label="Affichage des produits" className="ex-segment" style={{ marginLeft: "auto" }}>
+                  {["Cartes", "Lignes"].map(t => { const v = t.toLowerCase(); return <button key={v} aria-pressed={vueProduits === v} onClick={() => { setVueProduits(v); localStorage.setItem("vue_produits", v); }}>{t}</button>; })}
+                </div>}
               </div>
               {/* Centrale OTC : tri (sélecteur segmenté, aria-pressed) et filtre par laboratoire (liste native : clavier,
                   lecteurs d'écran, sélecteur du téléphone), au gabarit des filtres ; affichés dès qu'un laboratoire est connu */}
@@ -3439,7 +3447,7 @@ function SitePharmacie() {
                       lignes au besoin (comme avant) : la largeur va à la désignation */}
                   <tr>
                     <th style={{ ...thStyle, padding: "10px 4px 10px 10px", width: 28 }}><Icone nom="favori" taille={13} titre="Favori" /></th>
-                    {cat.columns.map(col => (
+                    {colonnes.map(col => (
                       <th key={col} style={{ ...thStyle, textAlign: alignCol(col) }}>{col.toUpperCase()}</th>
                     ))}
                     {/* Qté collée au bord droit quand le tableau défile en largeur (768-1 279 px : ex-col-qte, revue § 20) */}
@@ -3480,7 +3488,7 @@ function SitePharmacie() {
                     // data-rupture (tokens.css) — le survol ne l'efface plus. Produit à paliers : ligne de la jauge dessous (ex-tr-palier)
                     return (
                       <React.Fragment key={key}>
-                      {enteteMarque(p, idx) && <tr><td colSpan={cat.columns.length + 3}>{enteteMarque(p, idx)}</td></tr>}
+                      {enteteMarque(p, idx) && <tr><td colSpan={colonnes.length + 3}>{enteteMarque(p, idx)}</td></tr>}
                       <tr className="ex-tr" data-zebre={idx % 2} data-rupture={isRupture ? "" : undefined} style={{
                         borderBottom: jauge ? "none" : `1px solid ${T.lineSoft}`
                       }}>
@@ -3527,58 +3535,8 @@ function SitePharmacie() {
                           </td>
                           <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
                         </>}
-                        {activeTab === "obeso" && <>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>
-                            {p.groupe && (
-                              <div style={{ fontSize: 11, color: T.teal, fontWeight: 700, letterSpacing: "0.06em", marginBottom: 2 }}>{p.groupe.toUpperCase()}</div>
-                            )}
-                            {p.name}
-                          <DetailProduit produit={p} />
-                            {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}{qL}
-                          </td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {activeTab === "nr" && <>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>
-                            {p.name}
-                          <DetailProduit produit={p} />
-                            {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 6, whiteSpace: "normal" }}>{p.note}</span>}{qL}
-                          </td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {activeTab === "molnlycke" && <>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{qL}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}>{fmt(p.pv)}</td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {activeTab === "blanche" && <>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{qL}</td>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, textAlign: "center", color: T.inkSoft }}>{p.colis}</td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {activeTab === "covid" && <>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {activeTab === "otc" && <>
-                          <td style={{ ...tdStyle, fontWeight: 600 }}>{p.name}<DetailProduit produit={p} />{ruptureBadge}{qL}</td>
-                          <td style={tdStyle}><CipCell cip={p.cip} /></td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}>{p.pv != null ? fmt(p.pv) : "–"}</td>
-                          <td style={{ ...tdStyle, textAlign: "right" }}><BadgeRemise pct={p.pct} /></td>
-                          <td style={{ ...tdStyle, textAlign: "right", fontWeight: 700 }}>{prixNet}</td>
-                        </>}
-                        {cat.isPromo && <>
+                        {/* menus en cartes par défaut passés en lignes par le pharmacien (src/vue-produits.js) : mêmes colonnes que les offres */}
+                        {(cat.isPromo || cartesParDefaut) && <>
                           <td style={tdStyle}><CipCell cip={p.cip} /></td>
                           <td style={{ ...tdStyle, fontWeight: 600 }}>
                             {p.name}
@@ -3626,7 +3584,7 @@ function SitePharmacie() {
                       {/* jauge des paliers sur toute la largeur, sous la désignation (même fond que le produit) */}
                       {jauge && (
                         <tr className="ex-tr-palier" data-zebre={idx % 2}>
-                          <td colSpan={cat.columns.length + 3} style={{ padding: "0 14px 10px 38px", borderBottom: `1px solid ${T.lineSoft}` }}>
+                          <td colSpan={colonnes.length + 3} style={{ padding: "0 14px 10px 38px", borderBottom: `1px solid ${T.lineSoft}` }}>
                             {/* 660 px au plus : tient dans le cadre du tableau à 1 024 px (barre latérale ouverte, tableau qui défile) */}
                             <div style={{ maxWidth: 660 }}>{jauge}</div>
                           </td>

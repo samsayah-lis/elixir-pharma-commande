@@ -278,6 +278,7 @@ const LOTS = {
   cipCopie: { nom: "copie des CIP (clic sur le numéro, lots du panier et de Mes commandes)", repere: "src/cip-copie.js" },
   // panneau des catalogues à gauche, rétractable (demande de Zineb, 13/12/2026) : état gardé sur le poste
   navCatalogues: { nom: "panneau des catalogues (ouvert / replié, épingles, catalogues déjà vus)", repere: "src/nav-catalogues-etat.js" },
+  vueProduits: { nom: "choix cartes / lignes dans les menus en cartes par défaut", repere: "src/vue-produits.js" },
 };
 // Fichiers intouchables et clés de stockage modifiés volontairement : affichés, non comptés comme écarts. À vider
 // dès que master contient la modification. Correctif de sécurité du 19/10/2026 (order-list, restock-alert et
@@ -425,6 +426,8 @@ const CLES_AUTORISEES = {
   cipCopie: { "localStorage.getItem(CLE_FORMAT": 1, "localStorage.setItem(CLE_FORMAT, id": 1 },
   // réserve de largeur pendant le chargement du panneau (App.jsx) ; le reste de l'état passe par src/nav-catalogues-etat.js
   navCatalogues: { 'localStorage.getItem("nav_cat"': 1 },
+  // Préférence d'affichage du poste (cartes | lignes) : aucune donnée de l'officine.
+  vueProduits: { 'localStorage.getItem("vue_produits"': 1, 'localStorage.setItem("vue_produits", v': 1 },
 };
 
 // ── lecture ──
@@ -583,7 +586,11 @@ console.log("\nTableaux : en-têtes ↔ cellules (src/App.jsx)");
     if (m && !/specialView/.test(l) && !grille.includes(m[1]) && compteCols(m[2])) menus.push({ nom: m[1], cols: compteCols(m[2]), repere: new RegExp(`^\\s*\\{activeTab === "${m[1]}" && <>$`) });
   }
   const promo = app.match(/merged\[`promo_\$\{ps\.id\}`\] = \{[\s\S]*?columns: \[([^\]]*)\]/);
-  if (promo) menus.push({ nom: "menus promo", cols: compteCols(promo[1]), repere: /^\s*\{cat\.isPromo && <>$/ });
+  // même bloc de cellules pour les menus promo et pour les menus en cartes passés en lignes par le pharmacien (src/vue-produits.js)
+  const blocPromo = /^\s*\{(cat\.isPromo|\(cat\.isPromo \|\| cartesParDefaut\)) && <>$/;
+  if (promo) menus.push({ nom: "menus promo", cols: compteCols(promo[1]), repere: blocPromo });
+  const enLignes = app.match(/const colonnes = cartesParDefaut \? \[([^\]]*)\]/);
+  if (enLignes) menus.push({ nom: "menus en cartes passés en lignes", cols: compteCols(enLignes[1]), repere: blocPromo });
   if (!menus.length) { erreurs++; console.log("  ! aucun menu en tableau trouvé dans SECTION_META (contrôle à revoir)"); }
   for (const m of menus) {
     const n = cellules(m.repere);
