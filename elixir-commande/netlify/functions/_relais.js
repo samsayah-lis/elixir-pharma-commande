@@ -15,6 +15,7 @@
 // pmlr:averifier:<réf> (envois à l'issue inconnue), pmlr:avis:<commande> (envoi automatique écarté : doublon…).
 import { configurationPortail, injecter, lireOfficine, lireCommandes, lireCommande as lireCommandePortail, memeContenu, masquer } from "./_portail-pml.js";
 import { createHash, createPublicKey, randomUUID, verify as verifierSignature } from "node:crypto";
+import { stockVendableLots } from "./_stock-vendable.js";
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 import { sb, kvGet, kvGetBrut, kvSet, kvDel, kvCreate, kvList, fichePharmacie, esc, MAIL_DE } from "./_lab-justif.js";
 
@@ -427,14 +428,7 @@ export async function enVolRelais({ sauf = null } = {}) {
 }
 // Stock libre Odoo (société d'Elixir) par CIP, moins ce qui part déjà par le relais (site et Sanofi Pro)
 export async function stockLibre(cips) {
-  const out = new Map();
-  for (const cip of cips) {
-    const champs = ["id", "free_qty", "qty_available"];
-    const ctx = { allowed_company_ids: [COMPANY_ID], company_id: COMPANY_ID };
-    let [p] = await odoo("product.product", "search_read", [[["barcode", "=", cip]]], { fields: champs, limit: 1, context: ctx });
-    if (!p) [p] = await odoo("product.product", "search_read", [[["default_code", "=", cip]]], { fields: champs, limit: 1, context: ctx });
-    out.set(cip, p ? Number(p.free_qty ?? p.qty_available ?? 0) : 0);
-  }
+  const out = await stockVendableLots(odoo, cips);
   for (const [cip, q] of await enVolRelais()) if (out.has(cip)) out.set(cip, out.get(cip) - q);
   return out;
 }

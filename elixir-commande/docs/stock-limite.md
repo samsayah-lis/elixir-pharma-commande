@@ -2,6 +2,8 @@
 
 Une commande du catalogue, saisie par une pharmacie ou par Elixir pour elle, est refusée avant écriture si la quantité cumulée d'un CIP dépasse son stock libre. Le panier reste intact et le message indique le maximum possible, ou demande de retirer le produit en rupture. Le contrôle ne réserve pas le stock : deux commandes simultanées, ou un mouvement entre l'enregistrement et le relais, peuvent encore conduire à retenir une ligne.
 
+Le contrôle du panier, `envoiAuto` et `passageRetour` utilisent la même fonction `stockVendableLots`, extraite dans `_stock-vendable.js` et réexportée par `_stock-limite.js`. Chacun déduit ensuite `enVolRelais()`. Le repli catalogue reste propre au contrôle du panier.
+
 ## Règles et exemptions
 
 - Fiche désignée comme sur le portail : parmi les fiches actives et vendables, priorité à la référence interne égale au CIP, puis au code-barres seulement en l'absence de référence correspondante. Plusieurs fiches désignées : leurs stocks sont additionnés.
@@ -24,6 +26,8 @@ Les lignes sur justificatif (`needsJustif`), multi-CIP (`supplierCode` / `suppli
 Chaque ligne dépassée propose « Ramener à » ou « Retirer », par `setItemQty` inchangé. Le maximum propre à la ligne tient compte des autres lignes du même CIP et descend au multiple commun du pas et du multiple de commande ; sous le minimum, il devient zéro. L'alerte et le bouton d'envoi utilisent ces dépassements. Après correction, le blocage est recalculé immédiatement. L'ancien avertissement de rupture non bloquant est supprimé.
 
 ## Données et code
+
+- `netlify/functions/_stock-vendable.js` : lecture commune sans dépendance au relais ; seul import : `COMPANY_ID`. La Map `produits` contient les identifiants désignés ; `fiches` contient toutes les fiches actives lues portant le code, vendables ou non, pour la garde « recommandé depuis ».
 
 - `netlify/functions/_stock-limite.js` : `controleStock({ items, source })` → `{ controle, over, message }`. Chaque dépassement porte `{ cip, nom, demande, max }` ; message français, une ligne par article.
 - `netlify/functions/order-save.js` : import et contrôle ajoutés après les limites promo et avant toute écriture ; refus `400 { success: false, error, stock }`. Aucun code existant retiré. Écart exact déclaré dans `scripts/ecart-order-save.mjs`, empreinte et nouvelles fonctions dans `scripts/verifie-zones.mjs`.

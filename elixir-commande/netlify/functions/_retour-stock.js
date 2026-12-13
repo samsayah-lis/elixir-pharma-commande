@@ -1,6 +1,6 @@
 // Retour en stock des lignes retenues ; docs/retour-stock.md. Aucun envoi en simulation.
 import { lireConfig, envoyerCommande, enVolRelais } from "./_relais.js";
-import { stockLibreLots } from "./_api-commande.js";
+import { stockVendableLots } from "./_stock-vendable.js";
 import { sb, kvGet, kvGetBrut, kvList, kvCreate, kvSet, kvSetSi, fichePharmacie } from "./_lab-justif.js";
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 import { randomUUID } from "node:crypto";
@@ -87,7 +87,7 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     const lire = (m, op, args, kw) => borner(odoo(m, op, args, kw, { timeoutMs: Math.max(1, Math.min(6000, finAvant - Date.now() - 1500)) }));
     let stock;
     try {
-      stock = await stockLibreLots(lire, candidats.flatMap(c => c.ls.map(l => String(l.cip))), { relais: true });
+      stock = await stockVendableLots(lire, candidats.flatMap(c => c.ls.map(l => String(l.cip))));
       const vol = await borner(enVolRelais());
       for (const [cip, q] of stock) stock.set(cip, q - (vol.get(cip) || 0));
     } catch { for (const { o } of candidats) ecarter(o.id, "odoo"); return r; }
@@ -138,16 +138,16 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
           if (cips.length) {
             recentes = await lire("sale.order.line", "search_read", [[["order_id.partner_id", "child_of", fiche.odooId], ["company_id", "=", COMPANY_ID],
               ["state", "!=", "cancel"], ["create_date", ">", new Date(o.date).toISOString().slice(0, 19).replace("T", " ")],
-              "|", ["product_id.barcode", "in", cips], ["product_id.default_code", "in", cips]]],
+              ["product_id", "in", [...new Set(cips.flatMap(c => stock.fiches.get(c) || []))]]]],
             { fields: ["pml_order_ref", "product_id"], context: { allowed_company_ids: [COMPANY_ID] } });
             if (!Array.isArray(recentes) || recentes.some(x => !Array.isArray(x.product_id) || !Number.isInteger(x.product_id[0]))) throw new Error("lecture");
           }
           // Une seule lecture de lignes par commande ; aucune si le site a déjà recommandé tous les produits.
         } catch { recentes = []; odooIllisible = true; }
-        // Résolution des identifiants produit déjà recueillis lors de la lecture groupée (voir stockLibreLots).
+        // Résolution des identifiants produit déjà recueillis lors de la lecture groupée (voir stockVendableLots).
         const idx = [], recommandees = [], disponible = new Map(stock);
         for (const l of possibles) {
-          if (siteDepuis.has(String(l.cip)) || recentes.some(x => !propre(x.pml_order_ref, o.id) && stock.produits?.get(String(l.cip))?.includes(x.product_id?.[0]))) {
+          if (siteDepuis.has(String(l.cip)) || recentes.some(x => !propre(x.pml_order_ref, o.id) && stock.fiches?.get(String(l.cip))?.includes(x.product_id?.[0]))) {
             ecarter(o.id, "recommande", l.i); recommandees.push(l.i);
           } else if (odooIllisible) ecarter(o.id, "odoo", l.i);
           else if (disponible.get(String(l.cip)) >= Number(l.qty)) {

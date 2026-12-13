@@ -20,7 +20,7 @@ const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
 function reset() {
   tables = { kv_store: [], elixir_orders: [], ec_config: [], elixir_pharmacies: [{ email: "pharmacie@example.test", cip: "9900001" }] };
   hook = null; requetes = [];
-  stock = [{ id: 1, barcode: "9900000000001", free_qty: 5 }, { id: 2, barcode: "9900000000002", free_qty: 5 }]; ventes = []; bloque = false; absent = false; panne = ""; lectures = []; ecritures.length = 0; refusId = null;
+  stock = [{ id: 1, barcode: "9900000000001", quantity: 5 }, { id: 2, barcode: "9900000000002", quantity: 5 }]; ventes = []; bloque = false; absent = false; panne = ""; lectures = []; ecritures.length = 0; refusId = null;
   avance(1000);
 }
 reset();
@@ -60,14 +60,20 @@ globalThis.fetch = async (input, options = {}) => {
   if (u.origin === "https://odoo.test" && u.pathname === "/jsonrpc") {
     const p = JSON.parse(options.body).params;
     if (p.method === "login" || p.method === "authenticate") return json({ result: 7 });
-    const [, , , model, operation, args] = p.args;
+    const [, , , model, operation, args, kw] = p.args;
     lectures.push({ model, operation, args });
     if (hook) { const h = hook; hook = null; await h(); }
     if (panne === model) throw new Error("panne fictive");
     let result;
     if (model === "product.product") {
-      result = stock;
+      assert.equal(operation, "search_read");
+      assert.deepEqual(kw.fields, ["id", "barcode", "default_code", "sale_ok"]);
+      result = stock.filter(p => p.active !== false).map(p => ({ ...p, sale_ok: p.sale_ok !== false }));
       if (args[0]?.[0]?.[1] === "=") { const [k, , v] = args[0][0]; result = stock.filter(r => r[k] === v).slice(0, 1); }
+    } else if (model === "stock.quant") {
+      assert.equal(operation, "read_group");
+      for (const filtre of [["company_id", "=", 2], ["location_id.usage", "=", "internal"], ["location_id.do_not_export", "=", false], ["location_id.scrap_location", "=", false]]) assert.ok(args[0].some(x => JSON.stringify(x) === JSON.stringify(filtre)));
+      result = stock.filter(p => !p.do_not_export && !p.scrap_location).map(p => ({ product_id: [p.id, "Fictif"], quantity: p.quantity || 0, reserved_quantity: p.reserved_quantity || 0 }));
     } else if (model === "res.partner") result = absent ? [] : [{ id: 42, name: "Pharmacie Fictive", cip: "9900001", active: !bloque, company_id: [2, "Fictive"] }];
     else if (model === "sale.order.line") {
       const dom = args[0];
@@ -76,7 +82,8 @@ globalThis.fetch = async (input, options = {}) => {
       assert.deepEqual(dom.find(x => x[0] === "state"), ["state", "!=", "cancel"]);
       const since = dom.find(x => x[0] === "create_date")[2];
       assert.match(since, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-      result = ventes.filter(l => !l.create_date || l.create_date > since).filter(l => l.state !== "cancel");
+      const ids = dom.find(x => x[0] === "product_id")[2];
+      result = ventes.filter(l => ids.includes(l.product_id[0])).filter(l => !l.create_date || l.create_date > since).filter(l => l.state !== "cancel");
     } else assert.fail(`Odoo inattendu ${model} ${operation}`);
     return json({ result });
   }
@@ -109,14 +116,41 @@ await test("tâches en attente, prises ou incertaines : écartées", async () =>
 await test("recommandé depuis : une seule lecture, avis par ligne", async () => { const o = order(); o.items.push({ cip: cip2, qty: 2 }); ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE" }]; const r = await run(); assert.ok(motif(r, "recommande")); assert.equal(r.envoyees[0].lignes, 1); assert.deepEqual((await K.kvGet(`pmlr:avis:${o.id}`)).lignes, [0]); assert.equal(lectures.filter(x => x.model === "sale.order.line").length, 1); });
 await test("références propres id, P2, P12 exclues ; autre suffixe non exclu", async () => { const o = order(); ventes = [o.id, `${o.id}P2`, `${o.id}P12`].map(pml_order_ref => ({ product_id: [1, "Fictif"], pml_order_ref })); assert.equal((await run({ simuler: true })).envoyees.length, 1); ventes.push({ product_id: [1, "Fictif"], pml_order_ref: `${o.id}P1` }); assert.ok(motif(await run({ simuler: true }), "recommande")); assert.equal(ecritures.length, 0); });
 await test("commande Odoo antérieure ou annulée ignorée", async () => { order(); ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE", create_date: "2020-01-01 00:00:00" }, { product_id: [1, "Fictif"], state: "cancel" }]; assert.equal((await run()).envoyees.length, 1); });
-await test("panne Odoo garde ou stock : pas d'envoi ni avis", async () => { const o = order(); for (const model of ["sale.order.line", "product.product", "res.partner"]) { panne = model; const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "odoo")); assert.equal(await K.kvGet(`pmlr:avis:${o.id}`), null); } });
+await test("panne Odoo garde ou stock : pas d'envoi ni avis", async () => { const o = order(); for (const model of ["sale.order.line", "product.product", "stock.quant", "res.partner"]) { panne = model; const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "odoo")); assert.equal(await K.kvGet(`pmlr:avis:${o.id}`), null); } });
 await test("pause et agent muet", async () => { order(); await K.kvSet("pmlr:pause", { at: new Date().toISOString() }); assert.equal((await run()).motif, "pause"); await K.kvDel("pmlr:pause"); await K.kvSet("pmlr:agent", { vuA: new Date(clock - 16 * 60e3).toISOString() }); assert.equal((await run()).motif, "agent"); });
 await test("verrou actif, simulation sans écriture, reprise du verrou périmé", async () => { order(); await K.kvSet("pmlr:retour:verrou", { jusqua: clock + 120000 }); ecritures.length = 0; assert.equal((await run()).motif, "verrou"); assert.equal((await run({ simuler: true })).motif, "verrou"); assert.equal(ecritures.length, 0); await K.kvSet("pmlr:retour:verrou", { jusqua: clock - 1 }); assert.equal((await run()).envoyees.length, 1); });
 await test("deux passages concurrents : une seule tâche", async () => { order(); const rs = await Promise.all([run(), run()]); assert.equal(rs.reduce((n, r) => n + r.envoyees.length, 0), 1); });
 await test("finAvant dépassé ou atteint pendant Odoo", async () => { order(); assert.equal((await run({ finAvant: clock })).envoyees.length, 0); hook = () => { clock += 23000; }; assert.equal((await run()).envoyees.length, 0); assert.equal(tables.kv_store.filter(r => r.key.startsWith("pmlr:tache:")).length, 0); });
-await test("10 commandes au plus et suivantes restantes", async () => { stock[0].free_qty = 100; for (let i = 0; i < 12; i++) order(); const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 2); });
+await test("10 commandes au plus et suivantes restantes", async () => { stock[0].quantity = 100; for (let i = 0; i < 12; i++) order(); const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 2); });
 await test("ligne réservée : jamais reprise", async () => { const o = order(); await K.kvSet(`pmlr:ligne:${o.id}:0`, { ref: "AUTRE", at: new Date().toISOString() }); const r = await run(); assert.ok(motif(r, "deja")); assert.equal(r.envoyees.length, 0); });
-await test("stock groupé identique au relais : priorité barcode, fallback, en vol", async () => { const o = order(); stock = [{ id: 2, default_code: cip, free_qty: 99 }, { id: 1, barcode: cip, qty_available: 4 }]; await K.kvSet("pmlr:tache:AUTRE", { etat: "a_envoyer", creeA: new Date().toISOString(), corps: [{ lignes: [{ CIP: cip, quantiteCommandee: 2 }] }] }); const simple = await R.stockLibre([cip]); assert.equal(simple.get(cip), 2); const r = await run(); assert.equal(r.totaux.stock, 1); });
+for (const referencePourvue of [true, false]) await test(`fiches jumelles : stock ${referencePourvue ? "référence : part" : "code-barres : attend"}`, async () => {
+  order(); stock = [{ id: 2, default_code: cip, sale_ok: true, quantity: referencePourvue ? 5 : 0 }, { id: 1, barcode: cip, sale_ok: true, quantity: referencePourvue ? 0 : 5 }];
+  const simple = await R.stockLibre([cip, cip2]); assert.equal(simple.get(cip), referencePourvue ? 5 : 0); assert.equal(simple.get(cip2), 0);
+  assert.equal(lectures.filter(x => x.model === "product.product").length, 1);
+  assert.equal(lectures.filter(x => x.model === "stock.quant").length, 1);
+  assert.equal((await run()).envoyees.length, referencePourvue ? 1 : 0);
+});
+await test("emplacement do_not_export : aucun envoi", async () => { order(); stock[0].do_not_export = true; assert.equal((await R.stockLibre([cip])).get(cip), 0); assert.equal((await run()).totaux.stock, 1); });
+await test("recommandé sur jumelle non vendable non désignée", async () => {
+  order(); stock = [{ id: 2, default_code: cip, quantity: 5, sale_ok: true }, { id: 1, barcode: cip, quantity: 0, sale_ok: false }];
+  ventes = [{ product_id: [1, "Fictif"], pml_order_ref: "AUTRE" }]; const r = await run(); assert.equal(r.envoyees.length, 0); assert.ok(motif(r, "recommande"));
+  assert.deepEqual(lectures.find(x => x.model === "sale.order.line").args[0].find(x => x[0] === "product_id")[2], [2, 1]);
+});
+await test("stock moins réservé et en vol identique au panier", async () => {
+  const o = order(); stock[0].quantity = 8; stock[0].reserved_quantity = 2;
+  await K.kvSet("pmlr:tache:AUTRE", { etat: "a_envoyer", creeA: new Date().toISOString(), corps: [{ lignes: [{ CIP: cip, quantiteCommandee: 4 }] }] });
+  assert.equal((await R.stockLibre([cip])).get(cip), 2);
+  const { controleStock } = await import("../netlify/functions/_stock-limite.js");
+  assert.equal((await controleStock({ items: o.items, source: "catalogue" })).over[0].max, 2);
+  assert.equal((await run()).totaux.stock, 1);
+});
+await test("envoiAuto : fiches jumelles, la ligne part", async () => {
+  await R.ecrireConfig({ autoSite: true }, "test"); const o = order(0);
+  stock = [{ id: 1, barcode: cip, quantity: 0 }, { id: 2, default_code: cip, quantity: 5 }];
+  const { controleStock } = await import("../netlify/functions/_stock-limite.js");
+  assert.deepEqual((await controleStock({ items: o.items, source: "catalogue" })).over, []);
+  const r = await R.envoiAuto({ orderId: o.id, user: { cip: o.pharmacy_cip } }); assert.equal(r.ok, true); assert.deepEqual((await R.lireTache(o.id)).idx, [0]);
+});
 await test("réglages validés, autoSite et depuis préservés", async () => { const c = await R.ecrireConfig({ autoSite: true }, "test"); const n = await R.ecrireConfig({ autoRetour: true, retourJours: 90 }, "test"); assert.equal(n.depuis, c.depuis); assert.equal(n.autoSite, true); for (const retourJours of [0, 91, 1.5, "15"]) await assert.rejects(() => R.ecrireConfig({ retourJours }, "test")); await assert.rejects(() => R.ecrireConfig({ autoRetour: "oui" }, "test")); });
 await test("aperçu admin, refus sans jeton", async () => { order(); const event = { httpMethod: "POST", headers: { authorization: "Bearer test" }, body: JSON.stringify({ action: "retour_apercu" }) }; const r = await handler(event); assert.equal(r.statusCode, 200); assert.equal(JSON.parse(r.body).envoyees.length, 1); assert.equal(ecritures.length, 0); assert.notEqual((await handler({ ...event, headers: {} })).statusCode, 200); });
 await test("nettoyage avis recommandé, jamais double", async () => { const o = order(); await K.kvSet(`pmlr:avis:${o.id}`, { code: "recommande" }); await retirerAvisRetour(o.id); assert.equal(await K.kvGet(`pmlr:avis:${o.id}`), null); await K.kvSet(`pmlr:avis:${o.id}`, { code: "double" }); await retirerAvisRetour(o.id); assert.equal((await K.kvGet(`pmlr:avis:${o.id}`)).code, "double"); });
@@ -137,10 +171,11 @@ await test("avis double apparu pendant la lecture : jamais écrasé", async () =
 await test("pause apparue pendant les lectures : aucun envoi", async () => {
   order(); hook = () => K.kvSet("pmlr:pause", { at: new Date().toISOString() }); assert.equal((await run()).envoyees.length, 0);
 });
-await test("le moteur historique est inchangé hors réglages et export", async () => {
+await test("le moteur historique est inchangé hors réglages, export et lecture du stock", async () => {
   const normaliser = s => s.replace(/export const CONFIG_DEFAUT = .*;\n/, "")
     .replace(/export async function ecrireConfig\(c, par\) \{[\s\S]*?\nexport async function ecrireVoie/, "export async function ecrireVoie")
-    .replace("export async function stockLibre(", "async function stockLibre(");
+    .replace('import { stockVendableLots } from "./_stock-vendable.js";\n', "")
+    .replace(/(?:export )?async function stockLibre\(cips\) \{[\s\S]*?\n\}/, "STOCK_COMMUN");
   const avant = execFileSync("git", ["show", "origin/master:elixir-commande/netlify/functions/_relais.js"], { encoding: "utf8" });
   assert.equal(normaliser(readFileSync(new URL("../netlify/functions/_relais.js", import.meta.url), "utf8")), normaliser(avant));
 });
@@ -213,7 +248,7 @@ await test("journal compact et aperçu sans détails stock/âge", async () => {
   const sim = await run({ simuler: true }); assert.deepEqual(sim.commandes, []);
 });
 await test("aperçu : 50 commandes prêtes au plus, réel : 10", async () => {
-  stock[0].free_qty = 1000; for (let i = 0; i < 55; i++) order();
+  stock[0].quantity = 1000; for (let i = 0; i < 55; i++) order();
   const sim = await run({ simuler: true }); assert.equal(sim.envoyees.length, 50); assert.equal(sim.restantes, 5); assert.equal(ecritures.length, 0);
   const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 45);
 });

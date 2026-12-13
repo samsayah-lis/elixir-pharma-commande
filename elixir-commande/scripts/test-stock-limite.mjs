@@ -96,6 +96,7 @@ produits[0].quantity = 20; produits[1].quantity = 0;
 eq("référence vide prioritaire : rupture", (await controle()).message.includes("en rupture de stock"), true);
 produits[1].sale_ok = false;
 let selection = await stockVendableLots(lire, [A]);
+eq("toutes les jumelles, même non vendables", selection.fiches.get(A), [101, 102]);
 eq("référence non vendable ignorée", [selection.get(A), selection.produits.get(A)], [20, [101]]);
 produits = [{ id: 103, barcode: A, quantity: 7 }];
 selection = await stockVendableLots(lire, [A, C]);
@@ -126,7 +127,7 @@ for (const modele of ["product.product", "stock.quant"]) {
 }
 let appelsVides = 0;
 selection = await stockVendableLots(() => { appelsVides++; }, ["invalide"]);
-eq("aucun CIP13 : aucune lecture", [selection.size, selection.produits.size, appelsVides], [0, 0, 0]);
+eq("aucun CIP13 : aucune lecture", [selection.size, selection.produits.size, selection.fiches.size, appelsVides], [0, 0, 0, 0]);
 const pageFictive = [{ id: 111, default_code: "FICTIF", barcode: A }, { id: 112, barcode: B }, { id: 113, default_code: A, barcode: B }, { id: 114, barcode: "invalide" }];
 eq("catalogue : code-barres écarté, référence conservée", lignesProduits(pageFictive, [{ default_code: A }, { default_code: B }]), { rows: [pageFictive[2]], ecartees: pageFictive.slice(0, 2) });
 eq("catalogue : code-barres sans référence concurrente conservé", lignesProduits(pageFictive, []), { rows: pageFictive.slice(0, 3), ecartees: [] });

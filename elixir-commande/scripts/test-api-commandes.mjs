@@ -72,7 +72,7 @@ Object.assign(ficheD(200), { property_product_pricelist: [15, "Liste 15"], deny_
 Object.assign(ficheD(700), { property_product_pricelist: [15, "Liste 15"], deny_quota: true, customer_rank: 1 });
 donnees["product.product"].push(...PRODUITS.map(([id, cip, barre, name, lp, tmpl, categ, libre]) => ({ id, default_code: cip, barcode: barre, name, list_price: lp,
   product_tmpl_id: [tmpl, name], categ_id: [categ, `Catégorie ${categ}`], free_qty: libre, company_id: false })));
-for (const p of donnees["product.product"]) p.free_qty ??= 40;
+for (const p of donnees["product.product"]) { p.free_qty ??= 40; p.sale_ok ??= true; }
 donnees["product.category"] = [{ id: 30, parent_id: false }, { id: 31, parent_id: [30, "C30"] }, { id: 32, parent_id: false }, { id: 33, parent_id: false }];
 donnees["product.pricelist"] = [{ id: 5 }, { id: 15 }];
 let nr = 1;
@@ -121,6 +121,12 @@ globalThis.fetch = async (url, opts = {}) => {
   url = String(url);
   if (url === "https://odoo.test/jsonrpc") {
     if (faux.etat.panne) throw new TypeError("fetch failed");
+    const rpc = JSON.parse(opts.body).params;
+    if (rpc.args?.[3] === "stock.quant" && rpc.args[4] === "read_group") {
+      // Les scénarios API font évoluer free_qty ; les quants fictifs suivent ce même état.
+      const result = faux.tables["product.product"].map(p => ({ product_id: [p.id, "Fictif"], quantity: p.free_qty, reserved_quantity: 0 }));
+      return new Response(JSON.stringify({ result }), { status: 200 });
+    }
     return new Response(JSON.stringify(await faux.jsonrpc(opts.body)), { status: 200 });
   }
   if (url.startsWith("https://supabase.test/rest/v1/")) return db.fetch(url, { ...opts, headers: { ...(opts.headers || {}), apikey: "cle-service-test", Authorization: "Bearer cle-service-test" } });
@@ -866,7 +872,7 @@ h = routeur();
     // Une nouvelle modification exige toujours une revue explicite de l'empreinte.
     const admis = {
       "submit-order.js": "e946b19bae78756ac6536d3871a8e8712efd82238a6c5966cfb89c0ae4ab2d1d",
-      "_relais.js": "c04364bae1b488f44e0b38b3b09bf37b41804a02d860b4c4074981a1c88c29f4",
+      "_relais.js": "9cd7268cbde4765acd1909f293ebd9ad3921c7f0c088a6e39cc3d9c9271c4b27",
       "pml-relais.js": "64a63355087416c8832ff8c4918e716127f387b783aa72a99dac6e55b007c0c6",
       "order-update.js": "588e77bae15a41ffb59b4ac86b679aedee63586d44bdb4163f7da4a740923ce1",
       "order-list.js": "68f6eb1e44ed811ad6521e91a69db9a256046ec07c3aa03e306394ad65772409"

@@ -13,14 +13,16 @@ est retenue jusqu'à `retourJours` jours après la commande (quinze par défaut)
 `admin_promos` portant `sansStock: true`, même inactif, conserve une fenêtre de 120 jours.
 
 Les commandes passent par date puis identifiant, les lignes dans leur ordre d'origine. Le stock libre est lu en un
-appel groupé, dans la société du relais : priorité au code-barres, sinon code interne ; `free_qty`, à défaut
-`qty_available`. Les quantités en vol dans le relais sont soustraites, puis les quantités effectivement mises en
+appel à `stockVendableLots`, commun au contrôle du panier et à l’envoi automatique : parmi les fiches actives
+et vendables, référence interne d’abord, puis code-barres à défaut. Deux lectures groupées parallèles lisent les
+fiches et les quants internes de la société, hors `do_not_export` et rebut, moins le réservé. Les quantités en vol dans le relais sont soustraites, puis les quantités effectivement mises en
 file sont décomptées en mémoire. Chaque ligne exige toute sa quantité. Une panne de lecture du stock interdit tout envoi.
 Le stock en vol est calculé uniquement par `enVolRelais()`, avec exactement les mêmes bornes que l'envoi initial.
 
 Une fiche client absente ou bloquée interdit l'envoi. Avant chaque envoi possible, une lecture groupée des lignes
 Odoo de la commande vérifie : partenaire `child_of` de la fiche, société du relais, état non annulé, création strictement
-postérieure à la commande du site, produit correspondant par code-barres ou code interne. Une référence égale à
+postérieure à la commande du site, produit appartenant à `stock.fiches` : toutes les fiches actives portant le code en référence interne ou code-barres,
+y compris les jumelles non vendables et non désignées. Ces mêmes identifiants filtrent la recherche Odoo. Une référence égale à
 l'identifiant du site, ou à cet identifiant suivi de P2, P3… est exclue de cette garde. Toute autre ligne correspondante,
 servie ou non, interdit l'envoi du produit : motif `recommande`. Une lecture impossible donne `odoo`, sans avis. Le filtre `create_date` est envoyé en UTC, sans millisecondes.
 
@@ -96,10 +98,10 @@ mise en file déjà engagée. Les réservations expirées sont reprises par le r
 
 - Nouveaux `_retour-stock.js` et `pml-retour-cron.js` ; planification dans `netlify.toml`.
 - `_relais.js` : défauts et validation des réglages, préservation d'autoSite si absent du formulaire ; export de
-  `stockLibre` pour comparer les deux lectures dans le banc. Aucun changement de corpsSite, envoyerCommande,
+  `stockLibre`, qui appelle la lecture commune puis déduit le stock en vol. Aucun changement de corpsSite, envoyerCommande,
   envoiAuto, surveiller, prendre ou rendre.
-- `_api-commande.js` : option `relais` de `stockLibreLots`, avec correspondance CIP → identifiants produit pour la garde.
-  Les appels API existants conservent leur branche et leur résultat.
+- `_stock-vendable.js` : lecture partagée, `produits` pour les fiches désignées et `fiches` pour toutes les jumelles.
+- `_api-commande.js` : `stockLibreLots` conserve uniquement la lecture API historique ; son appel dans `api-envoi-background.js` reste inchangé.
 - `pml-relais.js` : aperçu admin et dernier résumé dans le statut ; `order-update.js` et `order-list.js` : nettoyage
   de l'avis à la clôture ou à sa relecture, sans modifier le moteur du relais.
 - `src/components/AdminRelais.jsx` et `src/AdminPanel.jsx` : écran, avis et exclusion du traitement groupé. Aucun
@@ -111,7 +113,7 @@ mise en file déjà engagée. Les réservations expirées sont reprises par le r
 `node scripts/test-retour-stock.mjs` : vrai relais, HTTP Supabase/Odoo simulé, horloge maîtrisée, données fictives,
 destinations inconnues refusées. Désactivation, simulation, P2, stock insuffisant/partagé/en vol, ancienneté, précommandes,
 sources, clients, doublons, tâches, garde Odoo, panne, pause, agent, verrou/concurrence, budget, plafond, réservation,
-validation des réglages, authentification et nettoyage des avis : 46 scénarios, dont charge des lectures, réessais, garde du site, frontière d’identité, journal compact et aperçu à 50.
+validation des réglages, authentification et nettoyage des avis : scénarios incluant les fiches jumelles, les emplacements exclus et le vrai envoi automatique, ainsi que charge des lectures, réessais, garde du site, frontière d’identité, journal compact et aperçu à 50.
 
 Régressions : `test-relais-portail.mjs`, `test-api-commandes.mjs`, `test-limites-promo.mjs`, lint, build et vérification
 des zones contre `origin/master`.

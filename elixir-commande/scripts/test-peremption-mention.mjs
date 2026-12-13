@@ -284,7 +284,7 @@ async function envoyer(etat) {
     // Les assertions d'empreinte péremption restent exécutées dans test-peremption-panier.
     const admis = {
       "submit-order.js": "e946b19bae78756ac6536d3871a8e8712efd82238a6c5966cfb89c0ae4ab2d1d",
-      "_relais.js": "c04364bae1b488f44e0b38b3b09bf37b41804a02d860b4c4074981a1c88c29f4",
+      "_relais.js": "9cd7268cbde4765acd1909f293ebd9ad3921c7f0c088a6e39cc3d9c9271c4b27",
       "pml-relais.js": "64a63355087416c8832ff8c4918e716127f387b783aa72a99dac6e55b007c0c6",
     };
     for (const [f, sha] of Object.entries(admis)) eq(`${f} : version admise portail / retour en stock`,

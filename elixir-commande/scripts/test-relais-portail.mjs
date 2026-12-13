@@ -53,7 +53,8 @@ globalThis.fetch = async (input, options = {}) => {
     if (p.method === "login" || p.method === "authenticate") return json({ result: 7 });
     const [, , , model, operation, args] = p.args;
     let result;
-    if (model === "product.product" && operation === "search_read") result = [{ id: 1, free_qty: 1000 }];
+    if (model === "product.product" && operation === "search_read") result = [{ id: 1, default_code: "3400930000001", sale_ok: true }];
+    else if (model === "stock.quant" && operation === "read_group") result = [{ product_id: [1, "Fictif"], quantity: 1000, reserved_quantity: 0 }];
     else if (model === "res.partner" && ["read", "search_read"].includes(operation)) result = [{ id: 42, name: "Pharmacie test", cip: "1234567", active: true, company_id: [2, "Elixir"], customer_rank: 1 }];
     else if (model === "sale.order" && operation === "search_count") result = 1;
     else if (model === "mail.mail" && operation === "create") { mails.push(args[0]); tousMails.push(args[0]); result = mails.length; }
