@@ -139,12 +139,6 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .ex-sans-barre::-webkit-scrollbar { display: none; }
 /* petits téléphones : la croix seule dans l'en-tête, le mot ELIXIR laisse la place à la pharmacie et au panier */
 @media (max-width: 479px) { .ex-mot-elixir { display: none; } }
-/* en-tête d'ordinateur (revue, § 20) : titre de vue au plus 30 % de la barre ; de 1 024 à 1 279 px (barre latérale
-   affichée), 22 % et « Bon de commande » masqué (reste « stocks 14:32 » et l'actualisation) : la recherche garde
-   ~240 px au lieu de 180. */
-.ex-titre-vue { max-width: 30%; }
-.ex-titre-vue__bdc { display: none; }
-@media (max-width: 1279px) { .ex-titre-vue { max-width: 22%; } }
 .ex-nom-pharmacie { max-width: clamp(110px, 10vw, 150px); }
 .ex-libelle-entete { display: none; }
 /* Dès 1 280 px (design 2027) : « Aide », « Mes commandes », « Panier » écrits en toutes lettres. Le nom du menu, déjà en
@@ -154,8 +148,6 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
   .ex-nom-pharmacie { max-width: clamp(110px, 22vw - 200px, 220px); }
   .ex-libelle-entete { display: inline; }
   .ex-avec-libelle { width: auto !important; padding: 0 12px !important; gap: 6px; font-size: 13px; font-weight: 600 !important; white-space: nowrap; }
-  .ex-titre-vue > div > div:first-child { display: none; }
-  .ex-titre-vue + div { max-width: 560px !important; }
 }
 /* ── Boutons pastille (lot 3, identification) : le fond est posé ici et non en inline, sinon pas de survol ── */
 .ex-btn-petrole { background: var(--petrol); color: var(--paper); transition: background-color .15s var(--ease); }

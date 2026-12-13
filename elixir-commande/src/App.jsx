@@ -48,6 +48,7 @@ const AdminPanel = React.lazy(() => import("./AdminPanel").catch(() => ({ defaul
 // (chunk + GET des offres), le squelette et l'écran « nouvelle version » seulement
 import { lireOffres } from "./components/accueil/precharge.js";
 import SqueletteAccueil, { AccueilIndisponible, salleProbable } from "./components/accueil/Squelette.jsx";
+const NavHaut = React.lazy(() => import("./components/NavHaut.jsx"));
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
 const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
@@ -517,6 +518,8 @@ function SitePharmacie() {
       return next;
     });
   };
+  // favoris suivis d'un poste à l'autre (pharmacie connectée seulement ; saisie Elixir : favoris du poste, comme avant)
+  useEffect(() => { if (!hasAdminToken && !actingFor && favKey !== "favorites_anon") import("./favoris-sync.js").then(m => m.default(favKey, favorites, setFavorites)).catch(() => {}); }, [favKey, favorites, actingFor]);
   const [flashMsg, setFlashMsg] = useState("");
   // un nouveau message reste affiché sa durée entière (lot E2 : ajouts enchaînés depuis la Saisie, alerte de contingentement)
   const flashTimer = useRef(null);
@@ -2558,26 +2561,32 @@ function SitePharmacie() {
     </section>
   );
 
-  return (
-    <div className="ex-app" style={{ fontFamily: "inherit", minHeight: "100vh", background: T.cream, color: T.ink, display: "flex", flexDirection: "column", paddingLeft: isDesktop ? 248 : 0, transition: "padding-left 0.2s ease" }}>
+  const groupes = [
+    { title: "", keys: ["accueil", "laboratoires"].filter(k => CATALOG_WITH_ADMIN[k]) },
+    { title: "CATALOGUES", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => !["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees", "accueil", "laboratoires"].includes(k)) },
+    { title: "OUTILS", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => ["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees"].includes(k)) },
+  ];
 
-      {/* ── SIDEBAR (navigation colonne gauche) ── */}
+  return (
+    <div className="ex-app" style={{ fontFamily: "inherit", minHeight: "100vh", background: T.cream, color: T.ink, display: "flex", flexDirection: "column", paddingLeft: 0 }}>
+
+      {/* ── SIDEBAR (tiroir téléphone et tablette) ── */}
       {!isDesktop && sidebarOpen && (
         <div onClick={() => setSidebarOpen(false)} style={{ position: "fixed", inset: 0, background: T.scrim, zIndex: 140 }} />
       )}
-      <aside style={{
+      {!isDesktop && <aside style={{
         position: "fixed", top: 0, left: 0, bottom: 0, width: 248, background: T.paper,
         borderRight: `1px solid ${T.line}`, zIndex: 150, display: "flex", flexDirection: "column",
-        transform: (isDesktop || sidebarOpen) ? "translateX(0)" : "translateX(-100%)",
+        transform: sidebarOpen ? "translateX(0)" : "translateX(-100%)",
         // revue (§ 20) : tiroir fermé (mobile, tablette) masqué une fois sorti de l'écran — ses boutons ne prennent plus
         // le focus à la tabulation (focus invisible) ; ouvert, visible tout de suite. Impression : tokens.css le rétablit
-        visibility: (isDesktop || sidebarOpen) ? "visible" : "hidden",
-        transition: `transform 0.25s ease, visibility 0s linear ${(isDesktop || sidebarOpen) ? "0s" : "0.25s"}`, overflowY: "auto"
+        visibility: sidebarOpen ? "visible" : "hidden",
+        transition: `transform 0.25s ease, visibility 0s linear ${sidebarOpen ? "0s" : "0.25s"}`, overflowY: "auto"
       }}>
-        {/* Marque : bloc pétrole à la hauteur de l'en-tête (sur ordinateur, ils forment une seule bande) */}
+        {/* Marque du tiroir */}
         <div className="ex-marque ex-on-dark" style={{
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexShrink: 0,
-          height: isDesktop ? hauteurEntete : undefined, padding: isDesktop ? "0 20px" : "12px 12px 12px 20px",
+          padding: "12px 12px 12px 20px",
           background: T.petrol, color: T.paper,
         }}>
           {/* logo : bouton « Accueil » (convention du logo) */}
@@ -2585,17 +2594,11 @@ function SitePharmacie() {
             <CroixElixir taille={26} style={{ color: T.orClair }} />
             <span style={{ fontSize: 15, fontWeight: 600, letterSpacing: "0.28em", lineHeight: 1 }}>ELIXIR</span>
           </button>
-          {!isDesktop && (
-            <button className="ex-icone-entete ex-cible" onClick={() => setSidebarOpen(false)} aria-label="Fermer le menu" style={btnEntete}><Icone nom="fermer" /></button>
-          )}
+          <button className="ex-icone-entete ex-cible" onClick={() => setSidebarOpen(false)} aria-label="Fermer le menu" style={btnEntete}><Icone nom="fermer" /></button>
         </div>
         <nav aria-label="Menus" style={{ padding: "8px 0 16px" }}>
         {/* « Accueil » : première entrée, hors des groupes (groupe sans titre) */}
-        {[
-          { title: "", keys: ["accueil", "laboratoires"].filter(k => CATALOG_WITH_ADMIN[k]) },
-          { title: "CATALOGUES", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => !["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees", "accueil", "laboratoires"].includes(k)) },
-          { title: "OUTILS", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => ["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees"].includes(k)) },
-        ].map(group => group.keys.length === 0 ? null : (
+        {groupes.map(group => group.keys.length === 0 ? null : (
           <div key={group.title} style={{ marginBottom: 6 }}>
             {group.title && <div style={{ padding: "12px 22px 6px", fontSize: 11, letterSpacing: "0.14em", color: T.inkMute, fontWeight: 700 }}>{group.title}</div>}
             {group.keys.map(key => {
@@ -2603,13 +2606,13 @@ function SitePharmacie() {
               if (!c) return null;
               const active = activeTab === key;
               // tiroir (mobile, tablette, lot 9) : entrées de 44 px au doigt ; libellé long sur deux lignes au plus (plus de
-              // « Commande labo sur justif… »), barre fixe d'ordinateur comprise depuis la revue (§ 20)
+              // « Commande labo sur justif… »)
               return (
                 <button key={key} className="ex-menu" aria-current={active ? "page" : undefined} title={c.label} onClick={() => naviguerVers(key)} style={{
                   display: "flex", alignItems: "center", gap: 10, width: "calc(100% - 20px)", margin: "1px 10px", textAlign: "left",
-                  background: active ? T.mint : undefined, border: "none", borderRadius: isDesktop ? R.pill : 22,
-                  color: active ? T.teal : T.inkSoft, padding: isDesktop ? "8px 12px" : "10px 12px", minHeight: isDesktop ? undefined : 44, cursor: "pointer",
-                  fontSize: isDesktop ? 13 : 14, fontWeight: active ? 600 : 500, fontFamily: "inherit", lineHeight: 1.3,
+                  background: active ? T.mint : undefined, border: "none", borderRadius: 22,
+                  color: active ? T.teal : T.inkSoft, padding: "10px 12px", minHeight: 44, cursor: "pointer",
+                  fontSize: 14, fontWeight: active ? 600 : 500, fontFamily: "inherit", lineHeight: 1.3,
                 }}>
                   <span aria-hidden="true" style={{ fontSize: 15, width: 20, display: "inline-flex", justifyContent: "center", flexShrink: 0 }}>{iconeMenu(key, c)}</span>
                   <span style={{ minWidth: 0, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflowWrap: "anywhere" }}>{c.label}</span>
@@ -2619,11 +2622,11 @@ function SitePharmacie() {
           </div>
         ))}
         {/* Assistant Elixir : groupe « AIDE » sous « OUTILS » (ouvre le panneau, ce n'est pas un onglet du catalogue) */}
-        {assistantDispo && <GroupeAide isDesktop={isDesktop} infos={assistant.infos} onOuvrir={() => ouvrirAssistant()} />}
+        {assistantDispo && <GroupeAide isDesktop={false} infos={assistant.infos} onOuvrir={() => ouvrirAssistant()} />}
         {/* Notifications de l'appli : groupe « MON COMPTE » (accessible aussi sur mobile par le menu ☰) */}
-        {notif?.visible && <EntreeMenuNotifications isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}
+        {notif?.visible && <EntreeMenuNotifications isDesktop={false} onOuvrir={() => ouvrirNotifications()} />}
         </nav>
-      </aside>
+      </aside>}
 
       {/* ── PROMO POPUP « Offres du moment » (lot 7) : fenêtre paper de rayon 28 sur voile --scrim, sans flou ; la couleur
           de chaque menu promo (saisie dans l'admin) n'est plus qu'un filet et une pastille d'icône, textes aux jetons ── */}
@@ -2672,36 +2675,14 @@ function SitePharmacie() {
         background: T.petrol, color: T.paper, position: "sticky", top: 0, zIndex: 90,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 8 : 14, padding: isMobile ? "10px 12px" : "12px 22px", minHeight: isMobile ? undefined : 64 }}>
-          {/* titre : jamais plus de 30 % de la barre (libellé long → points de suspension) ; la recherche prend le reste.
-              Revue (§ 20) : 22 % entre 1 024 et 1 279 px, « Bon de commande » masqué (classe ex-titre-vue, tokens.css) —
-              la recherche garde ~240 px à 1 024 px (180 avant, texte d'aide tronqué) */}
-          <div className={isDesktop ? "ex-titre-vue" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "0 0 auto" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: "0 0 auto" }}>
             {!isDesktop && (
               <button className="ex-icone-entete ex-cible" onClick={() => setSidebarOpen(true)} aria-label="Ouvrir le menu" aria-expanded={sidebarOpen} style={btnEntete}><Icone nom="menu" /></button>
             )}
-            {!isDesktop && (
-              <button className="acc-logo ex-icone-entete" onClick={allerAccueil} aria-label="Accueil">
-                <CroixElixir taille={24} style={{ color: T.orClair }} />
-                <span className="ex-mot-elixir" style={{ fontSize: 14, fontWeight: 600, letterSpacing: "0.28em", lineHeight: 1 }}>ELIXIR</span>
-              </button>
-            )}
-            {isDesktop && (
-              <div style={{ minWidth: 0 }}>
-                <div title={CATALOG_WITH_ADMIN[activeTab]?.label || undefined} style={{ fontSize: 16, fontWeight: 640, letterSpacing: "-0.01em", color: T.paper, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {CATALOG_WITH_ADMIN[activeTab]?.label || "Catalogue"}
-                </div>
-                <div style={{ fontSize: 11, color: T.paperMute, display: "flex", alignItems: "center", whiteSpace: "nowrap" }}>
-                  <span className="ex-titre-vue__bdc">Bon de commande</span>
-                  {stockUpdatedAt && (
-                    <span className="num"><span className="ex-titre-vue__bdc" style={{ marginLeft: 6 }}>· </span>stocks {new Date(stockUpdatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
-                  )}
-                  <button onClick={handleRefresh} disabled={stockRefreshing || stockLoading} aria-label="Actualiser les stocks"
-                    title={stockRefreshing ? "Actualisation Odoo en cours (~40s)…" : "Forcer la mise à jour depuis Odoo"}
-                    style={{ marginLeft: 4, background: "none", border: "none", borderRadius: R.pill, cursor: (stockRefreshing || stockLoading) ? "default" : "pointer", padding: 3, opacity: (stockRefreshing || stockLoading) ? 0.4 : 0.8, color: "inherit", display: "inline-flex" }}
-                  ><Icone nom={stockRefreshing ? "horloge" : "actualiser"} taille={13} /></button>
-                </div>
-              </div>
-            )}
+            <button className="acc-logo ex-icone-entete" onClick={allerAccueil} aria-label="Accueil">
+              <CroixElixir taille={24} style={{ color: T.orClair }} />
+              <span className="ex-mot-elixir" style={{ fontSize: 14, fontWeight: 600, letterSpacing: "0.28em", lineHeight: 1 }}>ELIXIR</span>
+            </button>
           </div>
           {!isMobile && rechercheGlobale(false)}
           {/* mobile (lot 9) : le groupe de droite peut céder de la place — le nom de la pharmacie se raccourcit (jusqu'à
@@ -2745,6 +2726,11 @@ function SitePharmacie() {
             </button>
           </div>
         </div>
+
+        {isDesktop && <React.Suspense fallback={<div style={{ height: 46 }} />}>
+          <NavHaut groupes={groupes} catalogue={CATALOG_WITH_ADMIN} actif={activeTab} aller={naviguerVers} icone={iconeMenu}
+            stock={{ maj: stockUpdatedAt, occupe: stockRefreshing, enCours: stockLoading, rafraichir: handleRefresh }} />
+        </React.Suspense>}
 
         {/* Recherche (mobile : sous la barre) */}
         {isMobile && (
@@ -2802,7 +2788,7 @@ function SitePharmacie() {
           {/* ── Recherche de l'en-tête : mêmes lignes et ajout que la Saisie de commande ── */}
           {globalSearch.trim().length >= 2 && (<>
             <React.Suspense fallback={null}>
-              <RaccourcisLabos catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} requete={globalSearch.trim()} onOuvrir={ouvrirLabo} />
+              <RaccourcisLabos catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} requete={globalSearch.trim()} onOuvrir={ouvrirLabo} groupes={groupes} icone={iconeMenu} onMenu={k => { setGlobalSearch(""); naviguerVers(k); }} />
             </React.Suspense>
             <OrderEntry integre requete={globalSearch.trim()} limiteLigne={limiteLigne} onResultats={setGlobalResults}
               justifProducts={justifProducts}

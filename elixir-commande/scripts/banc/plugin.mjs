@@ -182,7 +182,7 @@ function getCalcule(fn, q) {
       if (q.trending) return { trending: [["doliprane", 41, 12], ["serum physiologique", 33, 8], ["masque ffp2", 21, 4], ["biseptine", 17, 3]].map(([query, count, avg_results]) => ({ query, count, avg_results })) };
       return undefined;
     case "ml-recommend": {
-      if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, stock: [0, 4, 12, 30, 18, 60, 45][i],
+      if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, ...(i % 3 === 2 ? {} : { odoo_tmpl_id: 9000 + i }), stock: [0, 4, 12, 30, 18, 60, 45][i],
         velocity: [3.2, 2.1, 2.4, 3.5, 1.6, 4.4, 3.1][i], days_before_rupture: [0, 2, 5, 9, 11, 14, 14][i], level: i === 0 ? "rupture" : i < 3 ? "critical" : "warning",
         order_count: 30 - i * 3, list_price: p.pv || p.pn, updated_at: new Date(Date.now() - 26 * 3600e3).toISOString() })) };
       if (q.mode === "segments") return { segments: PHARMACIES_EXEMPLE.map(([name, cip], i) => ({ pharmacy_cip: cip, pharmacy_name: name,
@@ -316,6 +316,19 @@ function verificationBanc(liste) {
     menus: contexteMenus({ displayConfig: valeur("display_config") || {}, promos, campagnes: [] }) });
 }
 
+// favoris suivis d'un poste à l'autre : liste en mémoire (vidée au redémarrage) ; BANC_FAVORIS=absent (stockage pas installé :
+// le site garde ses favoris sur le poste) | panne (503) ; à chaud : favoris?banc_favoris=absent | panne | ok
+let favorisBanc = ["3400930000011"], favorisMode = null;
+function reponseFavoris(query, corps) {
+  if (query?.banc_favoris) favorisMode = query.banc_favoris === "ok" ? null : query.banc_favoris;
+  const mode = favorisMode || process.env.BANC_FAVORIS || "";
+  if (mode === "panne") return { statut: 503, corps: { error: "indisponible" }, source: "fictif (favoris)" };
+  if (mode === "absent") return { statut: 200, corps: { disponible: false }, source: "fictif (favoris)" };
+  const cips = Array.isArray(corps?.cips) ? corps.cips.map(String) : [];
+  if (corps?.action === "ajouter") favorisBanc = [...cips.filter(c => !favorisBanc.includes(c)).reverse(), ...favorisBanc];
+  if (corps?.action === "retirer") favorisBanc = favorisBanc.filter(c => !cips.includes(c));
+  return { statut: 200, corps: { disponible: true, cips: favorisBanc }, source: "fictif (favoris)" };
+}
 let livraisonBanc = null;   // mode de livraison choisi à chaud (livraison?banc_livraison=…)
 // GET : priorité à la configuration du banc, puis donnée figée, puis calcul
 function reponseGet(url) {
@@ -327,6 +340,7 @@ function reponseGet(url) {
   if ((fn === "order-list" || fn === "ml-recommend") && query.pharmacy_cip === banc.cip) return { statut: 200, corps: getCalcule(fn, query), source: "calculé" };
   // bandeau « Prochaine livraison » : BANC_LIVRAISON=chronopost | tournee (défaut) | nuit | aucune ; à chaud : livraison?banc_livraison=… (gardé jusqu'au redémarrage)
   if (fn === "livraison") { if (query.banc_livraison) livraisonBanc = query.banc_livraison; const m = livraisonBanc || process.env.BANC_LIVRAISON || "tournee"; return { statut: 200, corps: { mode: ["chronopost", "tournee", "nuit"].includes(m) ? m : null }, source: "fictif (livraison)" }; }
+  if (fn === "favoris") return reponseFavoris(query, null);
   if (fn === "mes-commandes") return mesCommandesBanc({ methode: "GET", query, fichiers: FICHIERS_FICTIFS });   // « Mes commandes » tous canaux : exemples inventés
   const f = fige(url);
   if (f !== undefined) return { statut: 200, corps: f, source: "figé" };
@@ -382,6 +396,7 @@ function reponsePost({ fn, methode, corps }) {
   const perso = (action ? litJson(resolve(DOSSIER_POST, `${fn}.${action}.json`)) : undefined) ?? litJson(resolve(DOSSIER_POST, `${fn}.json`));
   if (perso !== undefined) return { corps: perso, source: "post personnalisé" };
   if (fn === "chat") return reponseChatBanc(corps && typeof corps === "object" ? corps : {});
+  if (fn === "favoris") return reponseFavoris(null, corps && typeof corps === "object" ? corps : {});
   if (fn === "mes-commandes") return mesCommandesBanc({ methode: "POST", corps: corps && typeof corps === "object" ? corps : {}, fichiers: FICHIERS_FICTIFS });
   if (fn === "push-abonnement") return reponsePushBanc(corps && typeof corps === "object" ? corps : {});
   if (fn === "push-admin") return reponsePushAdminBanc(corps && typeof corps === "object" ? corps : {});

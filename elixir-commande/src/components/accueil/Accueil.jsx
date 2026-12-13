@@ -53,6 +53,8 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
   const menus = ordre.filter(k => catalogue[k] && !RUBRIQUES_HORS_CATALOGUE.includes(k) && !k.startsWith("promo_")).slice(0, 4)
     .map(k => ({ key: k, label: catalogue[k].label, sousTitre: catalogue[k].subtitle, icone: iconeMenu(k, catalogue[k], 22), couleur: catalogue[k].accent }));
   const reduit = useMedia(REDUIT), finPointer = useMedia(POINTEUR_FIN), isMobile = useMedia("(max-width: 767px)");   // mêmes seuils qu'App
+  const isDesktop = useMedia("(min-width: 1024px)");
+  const catalogues = ordre.filter(k => catalogue[k] && !RUBRIQUES_HORS_CATALOGUE.includes(k) && k !== "laboratoires");
   const large = useMedia("(min-width: 1280px)");
   const format = isMobile ? "s" : large ? "l" : "m";
   // catalogue chargé (products-get) : sans lui, un produit d'un menu partirait au mauvais prix → ajout désactivé
@@ -186,6 +188,12 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
       {vues === undefined && <SqueletteAccueil mobile={isMobile} vedettes={salleProbable(menusPromo, menuOuvrable)} />}
       {vues !== undefined && (montreMea || slides.length === 0) && <h1 className="acc-vh">Accueil</h1>}
       {mea.vitrine.length > 0 && <Cinema items={mea.vitrine} defilement={mea.defilement} pauseExterne={pauseExterne} onDefile={setCinemaDefile} {...proprietesMea} />}
+      {isDesktop && <section className="acc-section acc-catalogues" aria-labelledby="acc-catalogues-titre">
+        <h2 id="acc-catalogues-titre" className="acc-h2">Vos catalogues</h2>
+        <div className="acc-catalogues-grille">
+          {catalogues.map(k => <Tuile key={k} compacte icone={iconeMenu(k, catalogue[k], 22)} titre={sansEmoji(catalogue[k].label)} onClick={() => aller(naviguer(k))} />)}
+        </div>
+      </section>}
       {mea.grille.length > 0 && <Bento items={mea.grille} depart={mea.vitrine.length ? 1000 : 200} {...proprietesMea} />}
       {slides.length >= 3 && (
         <Vitrine slides={slides} periode={classement.periode} isMobile={isMobile} reduit={reduit} finPointer={finPointer} reglages={reglages} pauseExterne={pauseExterne || cinemaDefile}
@@ -250,9 +258,9 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
   );
 }
 
-function Tuile({ icone, titre, texte, couleur, onClick }) {
+function Tuile({ icone, titre, texte, couleur, onClick, compacte }) {
   return (
-    <button type="button" className="ex-carte acc-tuile" onClick={onClick} style={couleur ? { "--acc-teinte": couleur } : undefined}>
+    <button type="button" className="ex-carte acc-tuile" title={compacte ? titre : undefined} onClick={onClick} style={couleur ? { "--acc-teinte": couleur } : undefined}>
       <span className="acc-tuile-icone" aria-hidden="true">{icone}</span>
       <span className="acc-tuile-textes"><span className="acc-tuile-titre">{titre}</span>{texte && <span className="acc-tuile-texte">{texte}</span>}</span>
     </button>

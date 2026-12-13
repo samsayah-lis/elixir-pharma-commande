@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { cleLabo, labosDuMenu, commandesLabo } from "../labo-menu.js";
+import { cataloguesCorrespondants } from "../recherche-catalogues.js";
 import { T, R, ui } from "../theme.js";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide from "./ui/EtatVide.jsx";
@@ -60,12 +61,25 @@ export default function Laboratoires({ catalogue, sections, onOuvrir, isMobile }
   </>;
 }
 
-export function RaccourcisLabos({ catalogue, sections, requete, onOuvrir }) {
+export function RaccourcisLabos({ catalogue, sections, requete, onOuvrir, groupes, icone, onMenu }) {
   const labos = useMemo(() => listeLabos(catalogue, sections), [catalogue, sections]);
   const correspondants = labos.filter(l => l.cle.includes(cleLabo(requete))).slice(0, 6);
-  if (!correspondants.length) return null;
-  return <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16 }}>
+  const menus = groupes && icone && onMenu
+    ? cataloguesCorrespondants(catalogue, groupes.filter(g => g.title).flatMap(g => g.keys), requete) : [];
+  if (!correspondants.length && !menus.length) return null;
+  return <>
+    {menus.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16 }}>
+      <span style={{ fontSize: 12, fontWeight: 600, color: T.inkMute }}>Catalogues</span>
+      {menus.map(cle => {
+        const menu = catalogue[cle];
+        const label = (typeof menu.label === "string" ? menu.label : "")
+          .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\u20e3]/gu, "").replace(/\s+/g, " ").trim();
+        return <button key={cle} type="button" className="ex-filtre num" style={{ ...ui.pill(false), background: undefined, color: undefined }} title={label} aria-label={`Ouvrir le catalogue ${label}`} onClick={() => onMenu(cle)}><span aria-hidden="true">{icone(cle, menu)}</span> {label}</button>;
+      })}
+    </div>}
+    {correspondants.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 16 }}>
     <span style={{ fontSize: 12, fontWeight: 600, color: T.inkMute }}>Laboratoires</span>
     {correspondants.map(labo => <button key={labo.cle} type="button" className="ex-filtre num" style={{ ...ui.pill(false), background: undefined, color: undefined }} onClick={() => onOuvrir(labo)}>{labo.nom} · {labo.n} réf.</button>)}
-  </div>;
+    </div>}
+  </>;
 }

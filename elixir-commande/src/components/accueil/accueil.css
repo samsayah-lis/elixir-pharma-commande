@@ -301,3 +301,9 @@
   .acc-carte-env:not(:first-child) { display: none; }
   .acc-piste .acc-carte { transform: none !important; opacity: 1 !important; }
 }
+
+/* Tous les catalogues, sur ordinateur uniquement (rendu conditionnel dans Accueil). */
+.acc-catalogues-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.acc-catalogues .acc-tuile { height: 56px; min-height: 56px; padding: 8px 12px; }
+.acc-catalogues .acc-tuile-icone { width: 32px; height: 32px; }
+.acc-catalogues .acc-tuile-titre { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

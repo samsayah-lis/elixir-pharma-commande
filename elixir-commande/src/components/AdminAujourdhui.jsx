@@ -5,6 +5,8 @@ import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide from "./ui/EtatVide.jsx";
 import { compterVues } from "./admin-commandes.js";
 import { pharmaciesARelancer, rupturesAPrevoir, dernierCalcul } from "./admin-suggestions.js";
+import CipCell from "./ui/CipCell.jsx";       // CIP copié d'un clic (à coller dans Odoo, un tableur, un bon de commande)
+import CopieCips from "./ui/CopieCips.jsx";   // « Copier les CIP » de la liste entière
 
 const LECTURES = [
   { cle: "segments", url: "/.netlify/functions/ml-recommend?mode=segments" },
@@ -13,8 +15,12 @@ const LECTURES = [
 ];
 const grille = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 16 };
 const nombre = n => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+// fiche article dans Odoo (société Elixir) : même adresse que l'onglet Péremptions ; sans identifiant connu, pas de lien
+const ODOO_WEB = "https://odoo.elixir-pharma.fr";
+const ficheOdoo = id => (Number.isInteger(id) && id > 0 ? `${ODOO_WEB}/web#model=product.template&id=${id}&view_type=form&cids=2` : null);
 
-function CarteSuggestions({ titre, icone, etat, lignes, vide }) {
+// ligne = { cle, nom, detail, cip?, lien? } : cip → numéro copié d'un clic ; lien → « Fiche Odoo » (nouvel onglet) ; action : pied de carte
+function CarteSuggestions({ titre, icone, etat, lignes, vide, action }) {
   return (
     <section className="ex-carte" aria-busy={etat.loading} style={{ background: T.paper, border: `1px solid ${T.line}`, borderRadius: R.m, padding: 18, minWidth: 0 }}>
       <h3 style={{ display: "flex", alignItems: "center", gap: 8, margin: "0 0 12px", fontSize: 15, color: T.petrol }}><Icone nom={icone} taille={18} />{titre}</h3>
@@ -25,8 +31,13 @@ function CarteSuggestions({ titre, icone, etat, lignes, vide }) {
           <li key={ligne.cle} style={{ padding: "10px 0", borderBottom: `1px solid ${T.lineSoft}`, overflowWrap: "anywhere" }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: T.ink }}>{ligne.nom}</div>
             <div style={{ fontSize: 12, color: T.inkMute, marginTop: 4 }}>{ligne.detail}</div>
+            {(ligne.cip || ligne.lien) && <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 12px", marginTop: 6 }}>
+              {ligne.cip && <CipCell cip={ligne.cip} />}
+              {ligne.lien && <a href={ligne.lien} target="_blank" rel="noreferrer" aria-label={`Fiche Odoo de ${ligne.nom} (nouvel onglet)`} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, color: T.teal }}>Fiche Odoo<Icone nom="lien" taille={12} /></a>}
+            </div>}
           </li>
         ))}</ul>}
+      {action && !etat.loading && !etat.error && lignes.length > 0 && <div style={{ marginTop: 12, minWidth: 0 }}>{action}</div>}
     </section>
   );
 }
@@ -79,6 +90,7 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
 
   const compteurs = compterVues(orders);
   const dateCalcul = dernierCalcul(donnees.segments.data, donnees.predictions.data);
+  const ruptures = rupturesAPrevoir(donnees.predictions.data);
   const chargement = LECTURES.some(({ cle }) => donnees[cle].loading);
   const erreurCalcul = donnees.segments.error || donnees.predictions.error;
   return (
@@ -104,10 +116,10 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
           cle: p.pharmacy_cip, nom: p.pharmacy_name || p.pharmacy_cip,
           detail: `d'habitude tous les ${nombre(p.avg_interval_days)} j · dernière commande il y a ${nombre(p.days_since_last)} j`,
         }))} />
-        <CarteSuggestions titre="Ruptures à prévoir" icone="gelule" etat={donnees.predictions} vide="Aucune rupture à prévoir." lignes={rupturesAPrevoir(donnees.predictions.data).map(p => ({
-          cle: p.cip, nom: p.name || p.cip,
+        <CarteSuggestions titre="Ruptures à prévoir" icone="gelule" etat={donnees.predictions} vide="Aucune rupture à prévoir." lignes={ruptures.map(p => ({
+          cle: p.cip, nom: p.name || p.cip, cip: p.cip, lien: ficheOdoo(p.odoo_tmpl_id),
           detail: `Stock : ${nombre(p.stock)} · ${p.level === "rupture" || p.stock <= 0 ? "en rupture" : `≈ ${nombre(p.days_before_rupture)} j de stock`}`,
-        }))} />
+        }))} action={<CopieCips lignes={ruptures.map(p => ({ cip: p.cip, qty: 1 }))} libelle="Copier les CIP" compact />} />
         <CarteSuggestions titre="Recherchés mais absents du catalogue" icone="recherche" etat={donnees.zero_results} vide="Aucune recherche sans résultat." lignes={donnees.zero_results.data.slice(0, 8).map(p => ({
           cle: p.query, nom: p.query, detail: `${nombre(p.count)} recherches en 30 jours`,
         }))} />

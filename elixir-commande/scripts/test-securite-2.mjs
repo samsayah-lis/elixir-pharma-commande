@@ -119,6 +119,8 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.startsWith("https://supabase.test/rest/v1/elixir_products")) return rep([{ cip: "3400000000011", name: "Produit 11", section: "otc", pn: 2.5 }]);
   if (url.startsWith("https://supabase.test/rest/v1/ec_pharmacy_segments")) return rep([{ pharmacy_cip: CIP_B, pharmacy_name: "Pharmacie B", total_ca: 1234 }]);
   if (url.startsWith("https://supabase.test/rest/v1/ec_rupture_predictions")) return rep([{ cip: "3400000000011", level: "critical" }]);
+  // fiche Odoo des produits en rupture prévue (lien « Fiche Odoo » de l'admin)
+  if (url.startsWith("https://supabase.test/rest/v1/odoo_catalog?cip=in.(") && url.endsWith("&select=cip,odoo_tmpl_id")) return rep([{ cip: "3400000000011", odoo_tmpl_id: 4242 }]);
   if (url.startsWith("https://supabase.test/rest/v1/product_associations")) return rep([]);
   if (url.startsWith("https://supabase.test/rest/v1/elixir_group_orders")) {
     if (methode === "POST") return rep(null, 201);
@@ -390,6 +392,10 @@ for (const mode of ["segments", "ruptures"]) {
   eq(`ml-recommend ${mode} par une pharmacie → 403`, r.statut, 403);
   r = await mlr({ jeton: "jeton-admin", q: { mode } });
   eq(`ml-recommend ${mode} par l'admin → 200`, [r.statut, (r.corps.segments || r.corps.predictions || []).length], [200, 1]);
+  if (mode === "ruptures") {
+    eq("ml-recommend ruptures : fiche Odoo jointe pour l'admin", r.corps.predictions[0].odoo_tmpl_id, 4242);
+    eq("ml-recommend ruptures : une seule lecture de fiches, bornée aux CIP de la liste", appelsVers("odoo_catalog?cip=in.").map(u => decodeURIComponent(String(u.url || u))).filter(u => u.includes('("3400000000011")')).length, 1);
+  }
 }
 r = await mlr({ q: { cip: "3400000000011", limit: "3" } });
 eq("ml-recommend « commandent aussi » (?cip=) : public", [r.statut, Array.isArray(r.corps.recommendations)], [200, true]);

@@ -310,7 +310,18 @@ export const handler = async (event) => {
     if (params.mode === "ruptures") {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?order=days_before_rupture.asc&limit=50`, { headers: H });
       const data = await res.json();
-      return json(200, { predictions: Array.isArray(data) ? data : [] });
+      const predictions = Array.isArray(data) ? data : [];
+      // fiche article Odoo de chaque produit (lien « Fiche Odoo » de l'admin, 13/12/2026) : identifiant lu dans odoo_catalog ;
+      // lecture en échec : la liste part sans lien
+      try {
+        const cips = predictions.map(p => String(p.cip || "")).filter(c => /^[\w.-]{1,40}$/.test(c));
+        if (cips.length) {
+          const r = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?cip=in.(${cips.map(c => `"${c}"`).join(",")})&select=cip,odoo_tmpl_id`, { headers: H });
+          const fiches = new Map((r.ok ? await r.json() : []).map(l => [String(l.cip), l.odoo_tmpl_id]));
+          for (const p of predictions) { const id = fiches.get(String(p.cip)); if (Number.isInteger(id) && id > 0) p.odoo_tmpl_id = id; }
+        }
+      } catch { /* sans lien */ }
+      return json(200, { predictions });
     }
     const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_pharmacy_segments?order=score.desc&limit=100`, { headers: H });
     const data = await res.json();
