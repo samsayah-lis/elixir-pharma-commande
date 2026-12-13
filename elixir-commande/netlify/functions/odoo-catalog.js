@@ -17,22 +17,22 @@ const SB = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
 // recherche. Index indisponible ou trop long à charger → ancienne recherche (sous-chaîne du nom), jamais une erreur.
 const INDEX_DUREE_MS = 10 * 60 * 1000, INDEX_ATTENTE_MS = 7000, PAGE = 1000;
 let indexCatalogue = null, indexLe = 0, indexEnCours = null;
-async function lirePageIndex(de) {
+// compter : le total exact n'est demandé qu'à la première page (le recompter à chaque page ralentit le chargement)
+async function lirePageIndex(de, compter = false) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?select=cip,barcode,name,in_stock&order=cip.asc`,
-    { headers: { ...SB, "Range": `${de}-${de + PAGE - 1}`, "Prefer": "count=exact" } });
+    { headers: { ...SB, "Range": `${de}-${de + PAGE - 1}`, ...(compter ? { "Prefer": "count=exact" } : {}) } });
   if (!res.ok) throw new Error(`index : Supabase ${res.status}`);
-  const total = Number(res.headers.get("Content-Range")?.split("/")[1]);
+  const total = compter ? Number(res.headers.get("Content-Range")?.split("/")[1]) : NaN;
   return { lignes: await res.json(), total };
 }
 async function chargerIndex() {
-  const premiere = await lirePageIndex(0);
+  const premiere = await lirePageIndex(0, true);
   if (!Array.isArray(premiere.lignes) || !Number.isInteger(premiere.total)) throw new Error("index : réponse inattendue");
   const debuts = [];
   for (let de = premiere.lignes.length; de < premiere.total; de += PAGE) debuts.push(de);
   const lignes = [...premiere.lignes];
-  for (let i = 0; i < debuts.length; i += 8) {   // 8 pages à la fois
-    for (const p of await Promise.all(debuts.slice(i, i + 8).map(lirePageIndex))) lignes.push(...p.lignes);
-  }
+  // toutes les pages restantes ensemble (une trentaine de lectures courtes) : première recherche d'une instance plus rapide
+  for (const p of await Promise.all(debuts.map(de => lirePageIndex(de)))) lignes.push(...p.lignes);
   // une lecture incomplète fausserait « aucun résultat » : on la refuse plutôt que de servir un index troué
   if (lignes.length < premiere.total) throw new Error(`index : ${lignes.length} lignes lues sur ${premiere.total}`);
   const vus = new Set();

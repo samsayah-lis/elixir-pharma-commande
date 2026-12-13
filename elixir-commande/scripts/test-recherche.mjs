@@ -146,6 +146,12 @@ for (const saisie of ['doliprane 1g', 'doliparne']) {
   eq('douchette : Datamatrix → CIP13', chercher(voisins, '010340091111111217270131102A45B').produits.map(p => p.cip), ['3400911111112']);
   eq('douchette : préfixe de symbologie ]d2', chercher(voisins, ']d2010340091111111217270131102A45B').produits.map(p => p.cip), ['3400911111112']);
   eq('douchette : CIP13 seul', chercher(voisins, '3400911111113').produits.map(p => p.cip), ['3400911111113']);
+  // CIP7 : contenu dans le CIP13 (34009 + CIP7 + clé)
+  const sept = ['3400935955838', '3400941533969', '3760000000017'].map((cip, n) => preparer({ cip, barcode: '', name: `PRODUIT ${'ABC'[n]} 10 mg`, in_stock: true }));
+  eq('CIP7 seul → le produit', chercher(sept, '3595583').produits.map(p => p.cip), ['3400935955838']);
+  eq('CIP7 et CIP13 collés ensemble', chercher(sept, '4153396 3400935955838 9999999').produits.map(p => p.cip), ['3400941533969', '3400935955838']);
+  eq('CIP7 inconnu listé parmi les introuvables', chercher(sept, '4153396 9999999').introuvables, ['9999999']);
+  eq('un code EAN hors 34009 n’a pas de CIP7', chercher(sept, '0000000').produits.length, 0);
   const { messageRecherche } = await import('../netlify/functions/odoo-catalog.js');
   eq('message : autre dosage', /dosage/.test(messageRecherche({ note: 'autres_dosages', correction: 'x' })), true);
   eq('message : correction', messageRecherche({ correction: 'doliprane', approche: true }), 'Résultats pour « doliprane ».');

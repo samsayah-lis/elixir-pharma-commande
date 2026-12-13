@@ -74,6 +74,8 @@ export function distanceEdition(a, b, max = Math.max(a.length, b.length)) {
 }
 
 const egal = (a, b) => Math.abs(a - b) <= 1e-6;
+// CIP7 (ancien code à 7 chiffres) : il est contenu dans le CIP13 « 34009 + CIP7 + clé »
+const cip7 = (cip) => (/^34009\d{8}$/.test(cip || '') ? cip.slice(5, 12) : null);
 function comparerMot(saisie, mot, approche) {
   if (mot === saisie) return 100;
   if (saisie.length >= 2 && mot.startsWith(saisie)) return 60;
@@ -163,7 +165,8 @@ export function chercher(index, saisie, { limite = 100, stockSeul = false } = {}
     const parCode = new Map();
     for (const { produit } of index) {
       if (stockSeul && !produit.in_stock) continue;
-      for (const code of new Set([produit.cip, produit.barcode])) {
+      for (const code of new Set([produit.cip, produit.barcode, cip7(produit.cip)])) {
+        if (!code) continue;
         if (!parCode.has(code)) parCode.set(code, []);
         parCode.get(code).push(produit);
       }
@@ -183,7 +186,7 @@ export function chercher(index, saisie, { limite = 100, stockSeul = false } = {}
     const prefixe = saisie.replace(/\D/g, '');
     if (prefixe.length < 2) return { produits: [], total: 0 };
     return couper(index.filter(e => (!stockSeul || e.produit.in_stock) &&
-      [e.produit.cip, e.produit.barcode].some(c => c?.startsWith(prefixe)))
+      ([e.produit.cip, e.produit.barcode].some(c => c?.startsWith(prefixe)) || (prefixe.length === 7 && cip7(e.produit.cip) === prefixe)))
       .map(e => e.produit).sort((a, b) => a.name.localeCompare(b.name, 'fr')));
   }
   // Quatre passages, du plus strict au plus large ; on s'arrête au premier qui trouve :
