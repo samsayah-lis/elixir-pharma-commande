@@ -6,6 +6,7 @@ export default function AdminSearchML({ adminFetch }) {
   const [mlCompute, setMlCompute] = useState({ running: false, result: null });
   const [mlRuptures, setMlRuptures] = useState([]);
   const [mlSegments, setMlSegments] = useState([]);
+  const [tousSegments, setTousSegments] = useState(false);
 
   const loadSearchML = async () => {
     setSearchML(prev => ({ ...prev, loading: true }));
@@ -35,6 +36,7 @@ export default function AdminSearchML({ adminFetch }) {
       const [rupt, seg] = await Promise.all([ruptRes.json().catch(() => ({})), segRes.json().catch(() => ({}))]);
       setMlRuptures(rupt.predictions || []);
       setMlSegments(seg.segments || []);
+      setTousSegments(false);
     } catch {}
   };
 
@@ -236,7 +238,7 @@ export default function AdminSearchML({ adminFetch }) {
           <div style={{fontWeight:700,fontSize:15,color:T.petrol,marginBottom:4}}>🏷️ Segmentation pharmacies</div>
           <div style={{fontSize:11,color:T.inkMute,marginBottom:12}}>Score composite (fréquence, CA, diversité, récence)</div>
           <div style={{maxHeight:400,overflowY:"auto"}}>
-            {mlSegments.map((s, i) => (
+            {(tousSegments ? mlSegments : mlSegments.slice(0, 100)).map((s, i) => (
               <div key={i} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 0",borderBottom:"1px solid var(--line-soft)"}}>
                 <div style={{width:36,height:36,borderRadius:8,background:alpha(segColors[s.segment]||"#888",.125),display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:14,color:segColors[s.segment]||T.inkMute}}>{s.score}</div>
                 <div style={{flex:1,minWidth:0}}>
@@ -250,6 +252,10 @@ export default function AdminSearchML({ adminFetch }) {
               </div>
             ))}
           </div>
+          {!tousSegments && mlSegments.length > 100 && <button onClick={() => setTousSegments(true)}
+            style={{padding:"10px 18px",borderRadius:8,border:"1px solid var(--line)",background:T.surface,color:T.petrol,cursor:"pointer",fontWeight:600,marginTop:12}}>
+            Afficher les {mlSegments.length - 100} autres
+          </button>}
         </div>
       )}
     </div>

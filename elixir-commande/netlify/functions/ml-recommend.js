@@ -10,6 +10,7 @@ import { verifyAdmin, verifyTokenAsync } from "./auth.js";
 import { aRenouveler, habitudesOdoo, suggestionsDe } from "./_renouveler.js";
 export { aRenouveler } from "./_renouveler.js";
 import { validCip } from "./_pharmacies.js";
+import { lireActivite, lireVentes, segmentsDepuisActivite, rupturesDepuisVentes } from "./_activite-odoo.js";
 import { getCors } from "./cors.js";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
@@ -55,6 +56,35 @@ export async function lireCommandes(filtre = "") {
 
 const listeCips = cips => cips.map(c => String(c || "")).filter(c => /^[\w.-]{1,40}$/.test(c)).map(c => `"${c}"`).join(",");
 
+// Lots de stock indépendants, huit lectures simultanées au maximum.
+async function lireStock(cips) {
+  cips = [...new Set(cips)].filter(c => /^[\w.-]{1,40}$/.test(c));
+  const stock = {};
+  for (let i = 0; i < cips.length; i += 1600) {
+    const lots = [];
+    for (let j = i; j < Math.min(i + 1600, cips.length); j += 200) lots.push(cips.slice(j, j + 200));
+    const pages = await Promise.all(lots.map(async lot => {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?cip=in.(${listeCips(lot)})&select=cip,name,available,list_price`, { headers: H });
+      const rows = await res.json();
+      return Array.isArray(rows) ? rows : [];
+    }));
+    pages.flat().forEach(p => { stock[p.cip] = p; });
+  }
+  return stock;
+}
+
+// Les lectures d'identité se suivent : borner aussi leur durée totale pour laisser le temps aux écritures.
+async function tenterOdoo(lire, deps) {
+  let timer;
+  try {
+    return await Promise.race([
+      lire(deps),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), 6500); }),
+    ]);
+  } catch { return null; }
+  finally { clearTimeout(timer); }
+}
+
 // ── CROSS-SELL : co-occurrence + Lift ────────────────────────────────────
 async function computeAssociations(orders) {
   orders = orders.slice(-5000);
@@ -89,10 +119,10 @@ async function computeAssociations(orders) {
 
   if (associations.length > 0) {
     await fetch(`${SUPABASE_URL}/rest/v1/product_associations?last_computed=lt.${new Date().toISOString()}`, { method: "DELETE", headers: H });
-    for (let i = 0; i < associations.length; i += 100)
+    for (let i = 0; i < associations.length; i += 500)
       await fetch(`${SUPABASE_URL}/rest/v1/product_associations`, {
         method: "POST", headers: { ...H, Prefer: "resolution=merge-duplicates" },
-        body: JSON.stringify(associations.slice(i, i + 100))
+        body: JSON.stringify(associations.slice(i, i + 500))
       });
   }
   return { computed: associations.length, baskets: N };
@@ -146,10 +176,10 @@ export function calculerHabitudes(orders, maintenant = new Date()) {
 async function computePatterns(orders) {
   const patterns = calculerHabitudes(orders);
   if (patterns.length > 0)
-    for (let i = 0; i < patterns.length; i += 100)
+    for (let i = 0; i < patterns.length; i += 500)
       await fetch(`${SUPABASE_URL}/rest/v1/pharmacy_patterns`, {
         method: "POST", headers: { ...H, Prefer: "resolution=merge-duplicates" },
-        body: JSON.stringify(patterns.slice(i, i + 100))
+        body: JSON.stringify(patterns.slice(i, i + 500))
       });
 
   return { computed: patterns.length };
@@ -179,13 +209,7 @@ async function computeRuptures(orders) {
   // 3. Charger le stock actuel
   const cips = Object.keys(cipData).filter(c => /^[\w.-]{1,40}$/.test(c));
   if (cips.length === 0) return { computed: 0 };
-  const stockMap = {};
-  for (let i = 0; i < cips.length; i += 200) {
-    const batch = cips.slice(i, i + 200);
-    const sRes = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?cip=in.(${listeCips(batch)})&select=cip,name,available,list_price`, { headers: H });
-    const rows = await sRes.json();
-    if (Array.isArray(rows)) rows.forEach(r => { stockMap[r.cip] = r; });
-  }
+  const stockMap = await lireStock(cips);
 
   // 4. Calculer les prédictions
   const predictions = [];
@@ -211,13 +235,17 @@ async function computeRuptures(orders) {
     });
   }
 
+  return sauverRuptures(predictions);
+}
+
+async function sauverRuptures(predictions) {
   // 5. Sauver dans Supabase
   if (predictions.length > 0) {
     await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?updated_at=lt.${new Date().toISOString()}`, { method: "DELETE", headers: H });
-    for (let i = 0; i < predictions.length; i += 100)
+    for (let i = 0; i < predictions.length; i += 500)
       await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions`, {
         method: "POST", headers: { ...H, Prefer: "return=minimal" },
-        body: JSON.stringify(predictions.slice(i, i + 100)),
+        body: JSON.stringify(predictions.slice(i, i + 500)),
       });
   }
 
@@ -275,12 +303,16 @@ async function computeSegments(orders) {
     });
   }
 
+  return sauverSegments(segments);
+}
+
+async function sauverSegments(segments) {
   if (segments.length > 0) {
     await fetch(`${SUPABASE_URL}/rest/v1/ec_pharmacy_segments?updated_at=lt.${new Date().toISOString()}`, { method: "DELETE", headers: H });
-    for (let i = 0; i < segments.length; i += 100)
+    for (let i = 0; i < segments.length; i += 500)
       await fetch(`${SUPABASE_URL}/rest/v1/ec_pharmacy_segments`, {
         method: "POST", headers: { ...H, Prefer: "return=minimal" },
-        body: JSON.stringify(segments.slice(i, i + 100)),
+        body: JSON.stringify(segments.slice(i, i + 500)),
       });
   }
 
@@ -337,11 +369,29 @@ export async function traiter(event, deps = {}) {
     let body;
     try { body = JSON.parse(event.body || "{}") || {}; } catch { return json(400, { error: "JSON invalide" }); }
     if (body.action === "compute") {
+      const activitePromise = tenterOdoo(deps.lireActivite || lireActivite, deps);
+      const ventesPromise = tenterOdoo(deps.lireVentes || lireVentes, deps);
       let orders;
       try { orders = await lireCommandes(); }
       catch { return json(502, { error: "Lecture des commandes impossible : rien n'a été recalculé." }); }
       const [assoc, pats, rupt, seg] = await Promise.all([
-        computeAssociations(orders), computePatterns(orders), computeRuptures(orders), computeSegments(orders)
+        computeAssociations(orders), computePatterns(orders),
+        (async () => {
+          const ventes = await ventesPromise;
+          const source = Array.isArray(ventes) && ventes.length ? "odoo" : "site";
+          const resultat = source === "odoo"
+            ? await sauverRuptures(rupturesDepuisVentes(ventes, await lireStock(ventes.map(v => v.cip)), deps.maintenant ? new Date(deps.maintenant()) : new Date()))
+            : await computeRuptures(orders);
+          return { ...resultat, source };
+        })(),
+        (async () => {
+          const activite = await activitePromise;
+          const source = Array.isArray(activite) && activite.length ? "odoo" : "site";
+          const resultat = source === "odoo"
+            ? await sauverSegments(segmentsDepuisActivite(activite, deps.maintenant ? new Date(deps.maintenant()) : new Date()))
+            : await computeSegments(orders);
+          return { ...resultat, source };
+        })()
       ]);
       return { statusCode: 200, headers: cors, body: JSON.stringify({ success: true, commandes_lues: orders.length, derniere_commande: orders.length ? new Date(orders[orders.length - 1].date).toISOString() : null, associations: assoc, patterns: pats, ruptures: rupt, segments: seg }) };
     }
@@ -353,7 +403,7 @@ export async function traiter(event, deps = {}) {
     const auth = await verifyAdmin(event);
     if (auth.error) return { ...auth.error, headers: { ...auth.error.headers, "Cache-Control": "no-store" } };
     if (params.mode === "ruptures") {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?order=days_before_rupture.asc&limit=50`, { headers: H });
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?order=days_before_rupture.asc,velocity.desc&limit=50`, { headers: H });
       const data = await res.json();
       const predictions = Array.isArray(data) ? data : [];
       // fiche article Odoo de chaque produit (lien « Fiche Odoo » de l'admin, 13/12/2026) : identifiant lu dans odoo_catalog ;
@@ -368,7 +418,7 @@ export async function traiter(event, deps = {}) {
       } catch { /* sans lien */ }
       return json(200, { predictions });
     }
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_pharmacy_segments?order=score.desc&limit=100`, { headers: H });
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_pharmacy_segments?order=score.desc&limit=1000`, { headers: H });
     const data = await res.json();
     return json(200, { segments: Array.isArray(data) ? data : [] });
   }

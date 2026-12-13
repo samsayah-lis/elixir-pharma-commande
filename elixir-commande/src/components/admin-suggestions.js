@@ -1,7 +1,7 @@
 export function pharmaciesARelancer(segments, max = 8) {
   return segments
     .filter(p => p.total_orders >= 3 && p.avg_interval_days > 0
-      && p.days_since_last > 1.5 * p.avg_interval_days && p.days_since_last <= 120)
+      && p.days_since_last > Math.max(1.5 * p.avg_interval_days, 7) && p.days_since_last <= 120)
     .sort((a, b) => b.total_ca - a.total_ca)
     .slice(0, max)
     .map(({ pharmacy_name, pharmacy_cip, days_since_last, avg_interval_days }) => ({
