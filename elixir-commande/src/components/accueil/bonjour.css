@@ -1,0 +1,13 @@
+/* Accueil : « Bonjour, <pharmacie> », date et commandes en cours (maquette de Zineb, 13/12/2026). */
+.bj { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 2px 0 18px; }
+.bj-textes { min-width: 0; }
+.bj-titre { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; color: var(--petrol, var(--ink)); overflow-wrap: anywhere; }
+.bj-ligne { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 0; font-size: 14px; color: var(--ink-soft); }
+.bj-point { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-mute); }
+.bj-commandes { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 2px; border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--teal); cursor: pointer; }
+.bj-commandes:hover { text-decoration: underline; }
+.bj-commander { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--teal); color: var(--paper); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.bj-commander:hover { background: var(--petrol, var(--teal)); }
+.bj button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+@media (max-width: 767px) { .bj-titre { font-size: 22px; } .bj-commander { width: 100%; justify-content: center; } }
+@media print { .bj-commander { display: none; } }

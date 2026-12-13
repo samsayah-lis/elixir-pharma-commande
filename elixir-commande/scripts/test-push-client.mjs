@@ -437,7 +437,7 @@ eq("accueil : carte des alertes APRÈS les accès rapides (aucun décalage des t
 eq("bundle principal : aucun import statique de client.js ni de Notifications.jsx", /^import .*(client\.js|Notifications\.jsx)/m.test(ENTREE), false);
 // fusion avec origin/master (alertes retour, outils de l'accueil) : rien de perdu d'un côté ni de l'autre
 eq("accueil : outils (gp) ET carte des alertes passés par App et reçus par l'accueil",
-  [APP.includes("gp={{ autorise: gpAllowed === true && !actingFor"), /suggestions = null, gp = null, alertes = null \}\) \{/.test(ACCUEIL)], [true, true]);
+  [APP.includes("gp={{ autorise: gpAllowed === true && !actingFor"), /officine, gp = null, alertes = null \}\) \{/.test(ACCUEIL)], [true, true]);
 const ADMIN = readFileSync(join(RACINE, "src/AdminPanel.jsx"), "utf8");
 eq("admin : onglets « Alertes retour » et « Notifications » distincts, chacun son composant",
   [ADMIN.includes('{k:"alertes", label:"Alertes retour", icone:"alerte"'), ADMIN.includes('{k:"notifications", label:"Notifications", icone:"cloche"'), /tab==="alertes"&&\(\s*<AdminAlertesRetour/.test(ADMIN), /tab==="notifications"&&\(\s*<AdminNotifications/.test(ADMIN)],

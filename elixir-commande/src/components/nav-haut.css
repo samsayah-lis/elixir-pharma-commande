@@ -16,4 +16,53 @@
 .ex-nav-tuile { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); color: var(--ink); text-align: left; }
 .ex-nav-icone { display: inline-flex; flex-shrink: 0; color: var(--teal); }
 .ex-nav-libelle { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; }
+.ex-nav-cartes { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; max-height: min(82vh, 760px); }
+.ex-nav-haut .ex-nav-carte { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); color: var(--ink); text-align: left; overflow: hidden; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.ex-nav-haut .ex-nav-carte:hover { border-color: var(--teal); background: var(--surface); transform: translateY(-2px); box-shadow: var(--shadow-2); }
+.ex-nav-haut .ex-nav-carte[aria-current="page"] { border: 2px solid var(--teal); background: var(--surface); color: var(--ink); }
+.ex-nav-haut .ex-nav-carte:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
+.ex-nav-carte-icone { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; background: color-mix(in srgb, var(--cat-teinte, var(--teal)) 14%, var(--surface)); color: var(--cat-teinte, var(--teal)); }
+.ex-nav-carte-texte { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; align-self: stretch; }
+.ex-nav-carte-nom, .ex-nav-carte-sous-titre { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; line-height: 1.4; }
+.ex-nav-carte-nom { font-size: 14px; font-weight: 700; }
+.ex-nav-carte-sous-titre { font-size: 12px; color: var(--ink-soft); }
+.ex-nav-carte-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; padding-top: 5px; font-size: 11px; color: var(--ink-soft); }
+.ex-nav-carte-etiquettes { display: inline-flex; align-items: center; gap: 6px; color: var(--teal); }
+.ex-nav-carte-etiquettes .ex-cat-nouveau { margin: 0; }
+@media (prefers-reduced-motion: reduce) { .ex-nav-haut .ex-nav-carte { transition: none; } }
+@media print { .ex-nav-cartes { display: none !important; } }
 @media print { .ex-nav-haut { display: none !important; } }
+
+.ex-cat-panneau, .ex-cat-rail { position: sticky; align-self: flex-start; flex-shrink: 0; box-sizing: border-box; margin: 20px 0 20px 24px; overflow-y: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 20px; }
+.ex-cat-panneau { width: 280px; padding: 12px; }
+.ex-cat-panneau button, .ex-cat-rail { font: inherit; cursor: pointer; }
+.ex-cat-panneau button:focus-visible, .ex-cat-rail:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+.ex-cat-laboratoires { padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.ex-cat-titre { display: flex; align-items: center; gap: 5px; padding: 0 0 8px; }
+.ex-cat-titre h2 { flex: 1; margin: 0; font-size: 10px; letter-spacing: .1em; color: var(--ink-soft); }
+.ex-cat-compte { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border-radius: 99px; background: var(--mint); color: var(--teal); font-size: 11px; font-weight: 700; }
+.ex-cat-or { background: var(--or); color: var(--ink-fixe); }
+.ex-cat-replier, .ex-cat-epingle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; min-height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink-soft); }
+.ex-cat-replier { width: 34px; min-height: 34px; height: 34px; border: 1px solid var(--mint-2, var(--line)); border-radius: 99px; background: var(--mint); color: var(--teal); }
+.ex-cat-panneau button.ex-cat-replier:hover { background: var(--teal); color: var(--paper); }
+.ex-cat-rail:hover .ex-cat-replier { background: var(--teal); color: var(--paper); }
+a.ex-nav-tuile { text-decoration: none; box-sizing: border-box; }
+.ex-nav-externe { display: inline-flex; margin-left: auto; color: var(--ink-soft); }
+.ex-nav-lu { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ex-cat-liste { margin: 0; padding: 0; list-style: none; }
+.ex-cat-liste li { display: flex; align-items: center; gap: 2px; margin-top: 4px; }
+.ex-cat-entree { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; width: 100%; min-height: 36px; padding: 9px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; }
+.ex-cat-libelle { min-width: 0; overflow-wrap: anywhere; font-size: 13px; line-height: 1.4; }
+.ex-cat-nouveau { display: block; width: fit-content; margin-top: 3px; padding: 1px 5px; border-radius: 6px; background: var(--mint); color: var(--teal); font-size: 10px; font-weight: 600; }
+.ex-cat-panneau button:hover { background: var(--surface-2); }
+.ex-cat-panneau button[aria-current="page"] { background: var(--mint); color: var(--teal); }
+.ex-cat-epingle[aria-pressed="true"] { color: var(--teal); background: var(--mint); }
+.ex-cat-raccourcis { padding: 6px 0 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.ex-cat-raccourcis .ex-cat-liste li:first-child { margin-top: 0; }
+.ex-cat-rail { display: flex; align-items: center; flex-direction: column; gap: 14px; width: 48px; padding: 14px 5px; }
+.ex-cat-vertical { writing-mode: vertical-rl; font-size: 13px; font-weight: 600; }
+.ex-cat-nouveautes { color: var(--or); font-size: 12px; }
+.ex-cat-rail .ex-cat-compte { animation: ex-cat-pulse 1.6s ease-in-out 3; }
+@keyframes ex-cat-pulse { 50% { transform: scale(1.12); opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .ex-cat-rail .ex-cat-compte { animation: none; } }
+@media print { .ex-cat-panneau, .ex-cat-rail { display: none !important; } }

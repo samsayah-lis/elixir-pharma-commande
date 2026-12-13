@@ -276,6 +276,8 @@ const LOTS = {
   // copie des CIP (27/10/2026, docs/cip-copie.md) : CipCell cliquable en entier, lots de CIP du panier et de Mes commandes
   // (ECARTS_AUTORISES « copie du bon de commande », clé cip_copie_format)
   cipCopie: { nom: "copie des CIP (clic sur le numéro, lots du panier et de Mes commandes)", repere: "src/cip-copie.js" },
+  // panneau des catalogues à gauche, rétractable (demande de Zineb, 13/12/2026) : état gardé sur le poste
+  navCatalogues: { nom: "panneau des catalogues (ouvert / replié, épingles, catalogues déjà vus)", repere: "src/nav-catalogues-etat.js" },
 };
 // Fichiers intouchables et clés de stockage modifiés volontairement : affichés, non comptés comme écarts. À vider
 // dès que master contient la modification. Correctif de sécurité du 19/10/2026 (order-list, restock-alert et
@@ -421,6 +423,8 @@ const CLES_AUTORISEES = {
   // src/cip-copie.js, clé cip_copie_format : dernier format de collage choisi pour « Copier les CIP » (lignes | pv | tab), gardé
   // sur l'appareil ; stockage refusé → aucun format mémorisé, le menu s'ouvre à chaque fois
   cipCopie: { "localStorage.getItem(CLE_FORMAT": 1, "localStorage.setItem(CLE_FORMAT, id": 1 },
+  // réserve de largeur pendant le chargement du panneau (App.jsx) ; le reste de l'état passe par src/nav-catalogues-etat.js
+  navCatalogues: { 'localStorage.getItem("nav_cat"': 1 },
 };
 
 // ── lecture ──

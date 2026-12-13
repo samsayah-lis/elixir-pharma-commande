@@ -49,6 +49,8 @@ const AdminPanel = React.lazy(() => import("./AdminPanel").catch(() => ({ defaul
 import { lireOffres } from "./components/accueil/precharge.js";
 import SqueletteAccueil, { AccueilIndisponible, salleProbable } from "./components/accueil/Squelette.jsx";
 const NavHaut = React.lazy(() => import("./components/NavHaut.jsx"));
+const LiensOutils = React.lazy(() => import("./components/LiensOutils.jsx"));
+const PanneauCatalogues = React.lazy(() => import("./components/NavHaut.jsx").then(m => ({ default: m.PanneauCatalogues })));
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
 const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
@@ -2619,12 +2621,14 @@ function SitePharmacie() {
                 </button>
               );
             })}
+            {/* liens externes du groupe Outils (logiciel d'étiquettes, catalogue PDF) : nouvel onglet */}
+            {group.title === "OUTILS" && <React.Suspense fallback={null}><LiensOutils dc={getDisplayConfig()} /></React.Suspense>}
           </div>
         ))}
         {/* Assistant Elixir : groupe « AIDE » sous « OUTILS » (ouvre le panneau, ce n'est pas un onglet du catalogue) */}
         {assistantDispo && <GroupeAide isDesktop={false} infos={assistant.infos} onOuvrir={() => ouvrirAssistant()} />}
         {/* Notifications de l'appli : groupe « MON COMPTE » (accessible aussi sur mobile par le menu ☰) */}
-        {notif?.visible && <EntreeMenuNotifications isDesktop={false} onOuvrir={() => ouvrirNotifications()} />}
+        {notif?.visible && <EntreeMenuNotifications isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}
         </nav>
       </aside>}
 
@@ -2729,7 +2733,7 @@ function SitePharmacie() {
 
         {isDesktop && <React.Suspense fallback={<div style={{ height: 46 }} />}>
           <NavHaut groupes={groupes} catalogue={CATALOG_WITH_ADMIN} actif={activeTab} aller={naviguerVers} icone={iconeMenu}
-            stock={{ maj: stockUpdatedAt, occupe: stockRefreshing, enCours: stockLoading, rafraichir: handleRefresh }} />
+            stock={{ maj: stockUpdatedAt, occupe: stockRefreshing, enCours: stockLoading, rafraichir: handleRefresh }} dc={getDisplayConfig()} />
         </React.Suspense>}
 
         {/* Recherche (mobile : sous la barre) */}
@@ -2743,6 +2747,7 @@ function SitePharmacie() {
       <div style={{ display: "flex", flex: 1, position: "relative" }}>
         {/* Main content */}
         {/* bas réservé aux boutons flottants : panier (96 px), lanceur de l'Assistant Elixir (+72 px, posé au-dessus du panier) */}
+        {isDesktop && <React.Suspense fallback={<div style={{ width: localStorage.getItem("nav_cat") === "0" ? 72 : 304, flexShrink: 0 }} />}><PanneauCatalogues groupes={groupes} catalogue={CATALOG_WITH_ADMIN} actif={activeTab} aller={naviguerVers} icone={iconeMenu} haut={hauteurEntete} /></React.Suspense>}
         <main style={{ flex: 1, padding: isMobile ? `12px 10px ${(panierFlottant ? 96 : 12) + (assistantDispo ? 72 : 0)}px` : `20px 24px ${(panierFlottant ? 96 : 20) + (assistantDispo ? 72 : 0)}px`, minWidth: 0 }}>
         {/* contingentement dans la ligne de l'article (src/components/quota/entree.jsx) */}
         <ContexteQuota.Provider value={ctxQuota}>
@@ -2836,7 +2841,7 @@ function SitePharmacie() {
                 promos={promoSections}
                 ouvrirMesCommandes={pharmacyCip && pharmacyCip !== "0" ? () => { setShowMyOrders(true); fetchMyOrders(); } : null}
                 dateFin={dateFin}
-                suggestions={blocSuggestions}
+                officine={{ renouveler: reorderSuggestions, favoris: favorites, basculerFavori: toggleFav, appel: appelAuthentifie, cip: pharmacyCip, nom: pharmacyName }}
                 gp={{ autorise: gpAllowed === true && !actingFor, ouvertes: gpOuvertes, attente: gpAllowed === null && !actingFor }}
                 alertes={notif?.carte && !actingFor ? <CarteNotifications appel={appelAuthentifie} identite={identiteNotif} etat={notif} mobile={isMobile} onOuvrir={ouvrirNotifications} onEtat={setNotif} /> : null}
               />

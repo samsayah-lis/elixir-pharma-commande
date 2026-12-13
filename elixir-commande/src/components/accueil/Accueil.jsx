@@ -24,6 +24,8 @@ import Vitrine, { SceneCarte } from "./Vitrine.jsx";
 import Etiquette from "./Etiquette.jsx";
 import Cinema from "./Cinema.jsx";
 import Livraison from "./Livraison.jsx";
+import MonOfficine from "./MonOfficine.jsx";
+import Bonjour from "./Bonjour.jsx";
 import Bento from "./Bento.jsx";
 import { construireDiapos, promosEnCours, jourParis } from "./resolution.js";
 import { construireMisesEnAvant } from "./vedettes.js";
@@ -44,7 +46,7 @@ const reponseValide = (d) => !!(d && typeof d === "object" && (vitrineValide(d) 
 
 export default function Accueil({ identite, lireOffres, catalogue = {}, catalogueCharge: chargementFini, ordre = [], iconeMenu, regleSaisie, menuOuvrable,
   estCampagne, justifProducts = {}, stockData = {}, qteAuPanier = {}, onAjouter, onModifier, onOuvrirPanier, naviguer, voirDansSaisie, reglages = {},
-  pauseExterne, promos: menusPromo = [], ouvrirMesCommandes, dateFin, suggestions = null, gp = null, alertes = null }) {
+  pauseExterne, promos: menusPromo = [], ouvrirMesCommandes, dateFin, officine, gp = null, alertes = null }) {
   // menus promo actifs et pas encore échus (une offre « jusqu'au 25 sept. » n'est plus mise en avant le 19 oct.)
   const promos = promosEnCours(menusPromo, jourParis());
   const teinteDe = (k) => catalogue[k]?.accent || catalogue.saisie?.accent || "#2d9cbc";
@@ -53,8 +55,6 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
   const menus = ordre.filter(k => catalogue[k] && !RUBRIQUES_HORS_CATALOGUE.includes(k) && !k.startsWith("promo_")).slice(0, 4)
     .map(k => ({ key: k, label: catalogue[k].label, sousTitre: catalogue[k].subtitle, icone: iconeMenu(k, catalogue[k], 22), couleur: catalogue[k].accent }));
   const reduit = useMedia(REDUIT), finPointer = useMedia(POINTEUR_FIN), isMobile = useMedia("(max-width: 767px)");   // mêmes seuils qu'App
-  const isDesktop = useMedia("(min-width: 1024px)");
-  const catalogues = ordre.filter(k => catalogue[k] && !RUBRIQUES_HORS_CATALOGUE.includes(k) && k !== "laboratoires");
   const large = useMedia("(min-width: 1280px)");
   const format = isMobile ? "s" : large ? "l" : "m";
   // catalogue chargé (products-get) : sans lui, un produit d'un menu partirait au mauvais prix → ajout désactivé
@@ -183,17 +183,14 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
 
   return (
     <div ref={page} className="acc-page">
+      <Bonjour identite={identite} nom={officine?.nom} ouvrirMesCommandes={ouvrirMesCommandes} commander={catalogue.saisie ? () => aller(naviguer("saisie")) : null} />
       {/* bandeau « Prochaine livraison » : au-dessus du squelette comme de la vitrine (sa place est réservée dès l'attente) */}
       <Livraison identite={identite} />
+      {/* « Pour mon officine » : sous la livraison, replié par défaut (les offres restent visibles) */}
+      <MonOfficine officine={officine} catalogue={catalogue} catalogueCharge={catalogueCharge} stockData={stockData} qteAuPanier={qteAuPanier} onAjouter={onAjouter} onModifier={onModifier} onOuvrirPanier={onOuvrirPanier} naviguer={naviguer} voirDansSaisie={voirDansSaisie} regleSaisie={regleSaisie} />
       {vues === undefined && <SqueletteAccueil mobile={isMobile} vedettes={salleProbable(menusPromo, menuOuvrable)} />}
       {vues !== undefined && (montreMea || slides.length === 0) && <h1 className="acc-vh">Accueil</h1>}
       {mea.vitrine.length > 0 && <Cinema items={mea.vitrine} defilement={mea.defilement} pauseExterne={pauseExterne} onDefile={setCinemaDefile} {...proprietesMea} />}
-      {isDesktop && <section className="acc-section acc-catalogues" aria-labelledby="acc-catalogues-titre">
-        <h2 id="acc-catalogues-titre" className="acc-h2">Vos catalogues</h2>
-        <div className="acc-catalogues-grille">
-          {catalogues.map(k => <Tuile key={k} compacte icone={iconeMenu(k, catalogue[k], 22)} titre={sansEmoji(catalogue[k].label)} onClick={() => aller(naviguer(k))} />)}
-        </div>
-      </section>}
       {mea.grille.length > 0 && <Bento items={mea.grille} depart={mea.vitrine.length ? 1000 : 200} {...proprietesMea} />}
       {slides.length >= 3 && (
         <Vitrine slides={slides} periode={classement.periode} isMobile={isMobile} reduit={reduit} finPointer={finPointer} reglages={reglages} pauseExterne={pauseExterne || cinemaDefile}
@@ -239,9 +236,6 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
         </section>
       )}
 
-      {/* suggestions de recommande (App) : sous la vitrine et les offres, plus au-dessus de la vitrine */}
-      {suggestions}
-
       <section className="acc-section" aria-labelledby="acc-acces-titre">
         <h2 id="acc-acces-titre" className="acc-h2">Accès rapides</h2>
         <div className="acc-acces">
@@ -258,9 +252,9 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
   );
 }
 
-function Tuile({ icone, titre, texte, couleur, onClick, compacte }) {
+function Tuile({ icone, titre, texte, couleur, onClick }) {
   return (
-    <button type="button" className="ex-carte acc-tuile" title={compacte ? titre : undefined} onClick={onClick} style={couleur ? { "--acc-teinte": couleur } : undefined}>
+    <button type="button" className="ex-carte acc-tuile" onClick={onClick} style={couleur ? { "--acc-teinte": couleur } : undefined}>
       <span className="acc-tuile-icone" aria-hidden="true">{icone}</span>
       <span className="acc-tuile-textes"><span className="acc-tuile-titre">{titre}</span>{texte && <span className="acc-tuile-texte">{texte}</span>}</span>
     </button>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { T } from "../theme.js";
 import AdminAccueil from "./AdminAccueil.jsx";
+import { adresseLien } from "../liens-outils.js";
 
 export default function AdminDisplay({ displayConfig, saveDisplayConfig, orderedKeys, allMeta, allSectionKeys, hiddenTabs, defaultTab, syncConfigToSupabase, flash, setTab, adminFetch, promos, onVedettesDirty, majAccueil }) {
   // Local state
@@ -12,6 +13,8 @@ export default function AdminDisplay({ displayConfig, saveDisplayConfig, ordered
   const [editingLabel, setEditingLabel] = useState(null);
   const [labelInput, setLabelInput] = useState("");
   const [showNewSection, setShowNewSection] = useState(false);
+  const [lienPdf, setLienPdf] = useState(displayConfig.liens?.cataloguePdf || "");
+  const lienPdfNet = adresseLien(lienPdf);
   const [newSection, setNewSection] = useState({ key: "", label: "", subtitle: "", icon: "📁", color: "#333333", accent: "#666666" });
 
   const saveSubtitle = (key) => {
@@ -75,6 +78,23 @@ export default function AdminDisplay({ displayConfig, saveDisplayConfig, ordered
             {/* Page d'accueil (docs/accueil.md) : réglages et aperçu du classement */}
             <AdminAccueil displayConfig={displayConfig} majAccueil={majAccueil} adminFetch={adminFetch} promos={promos} setTab={setTab} onVedettesDirty={onVedettesDirty}
               accents={Object.fromEntries(Object.entries(allMeta || {}).map(([k, m]) => [k, m?.accent]))} />
+
+            {/* Liens du menu « Outils » des pharmacies : le logiciel d'étiquettes y est toujours ; le catalogue PDF dès qu'une adresse est donnée */}
+            <div style={{background:T.surface,borderRadius:14,padding:"20px 24px",marginBottom:20,border:"1px solid var(--line)"}}>
+              <div style={{fontWeight:700,fontSize:14,color:T.petrol,marginBottom:4}}>Liens du menu « Outils »</div>
+              <div style={{fontSize:12,color:T.inkMute,marginBottom:12}}>Le lien « Étiquettes promo » est toujours affiché. Le lien « Catalogue PDF » apparaît dès qu'une adresse est enregistrée ici (lien de partage du PDF, en https) ; champ vide = pas de lien.</div>
+              <label htmlFor="adm-lien-pdf" style={{display:"block",fontSize:12,fontWeight:600,color:T.inkSoft,marginBottom:4}}>Adresse du catalogue PDF</label>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                <input id="adm-lien-pdf" type="url" value={lienPdf} onChange={e => setLienPdf(e.target.value)} placeholder="https://…" autoComplete="off"
+                  style={{flex:"1 1 320px",minWidth:0,padding:"8px 12px",border:"1px solid var(--line)",borderRadius:8,fontSize:13,fontFamily:"inherit",background:T.paper,color:T.ink}} />
+                <button type="button" disabled={!!lienPdf.trim() && !lienPdfNet}
+                  onClick={() => { saveDisplayConfig({ liens: { ...(displayConfig.liens || {}), cataloguePdf: lienPdfNet || "" } }); flash(lienPdfNet ? "Lien du catalogue PDF enregistré" : "Lien du catalogue PDF retiré"); }}
+                  style={{background:T.teal,color:T.paper,border:"none",borderRadius:8,padding:"8px 16px",fontSize:12,fontWeight:700,cursor:"pointer",opacity:(lienPdf.trim() && !lienPdfNet) ? 0.5 : 1}}>
+                  Enregistrer
+                </button>
+              </div>
+              {!!lienPdf.trim() && !lienPdfNet && <div role="alert" style={{fontSize:12,color:T.danger || "#b42318",marginTop:6}}>L'adresse doit commencer par https:// et ne contenir aucun espace.</div>}
+            </div>
 
             {/* Ordre + visibilité des onglets */}
             <div style={{background:T.surface,borderRadius:14,padding:"20px 24px",marginBottom:20,border:"1px solid var(--line)"}}>
