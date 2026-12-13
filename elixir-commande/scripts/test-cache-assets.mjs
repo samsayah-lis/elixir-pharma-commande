@@ -47,7 +47,7 @@ const regles = (texte) => [...texte.matchAll(/^(\/\S+)\n {2}Cache-Control: (.+)$
     await build({ root: RACINE, configFile: join(RACINE, "vite.config.js"), logLevel: "silent", build: { outDir: sortie, emptyOutDir: true } });
     const assets = readdirSync(join(sortie, "assets")).sort();
     const r = regles(readFileSync(join(sortie, "_headers"), "utf8"));
-    eq("build : au moins le bundle des pharmacies (index JS et CSS) et la police Inter", ["js", "css", "woff2"].map(x => assets.some(f => f.startsWith(x === "woff2" ? "inter-" : "index-") && f.endsWith("." + x))), [true, true, true]);
+    eq("build : au moins le bundle des pharmacies (index JS et CSS) et la police du site (IBM Plex Sans)", ["js", "css", "woff2"].map(x => assets.some(f => f.startsWith(x === "woff2" ? "ibm-plex-sans-" : "index-") && f.endsWith("." + x))), [true, true, true]);
     eq("build : tous les fichiers de dist/assets portent une empreinte", assets.filter(f => !EMPREINTE.test(f)), []);
     eq("build : une règle par fichier de dist/assets, et rien d'autre", r.map(([c]) => c), assets.map(f => `/assets/${f}`));
     eq("build : toutes gardées un an (immutable)", [...new Set(r.map(([, v]) => v))], [CACHE_LONG]);
