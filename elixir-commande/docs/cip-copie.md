@@ -143,3 +143,7 @@ Non repris : le `role="group"` à la place de `role="menu"` (variante proposée)
   Si une pharmacie préfère une ligne par ligne de commande (lot, prix distinct), c'est un choix à faire trancher par Zineb : il
   suffirait de retirer la fusion de `lignesCip`.
 - Le message en bas calé à gauche sous 768 px et la zone de toucher restent à confirmer sur l'iPhone de Zineb.
+
+## Design 2027 (12/12/2026)
+
+Les suggestions de recommande sont devenues un bandeau d'une ligne (pastilles « nom × quantité ») : le CIP n'y est plus affiché, donc plus copiable à cet endroit. Il le reste au panier, dans la recherche, les menus et Mes commandes.

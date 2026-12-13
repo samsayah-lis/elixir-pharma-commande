@@ -50,14 +50,14 @@
 .mea-barres { flex: 1; display: flex; gap: 4px; min-width: 0; max-width: 300px; }
 .mea-f-s .mea-barres { max-width: none; }
 .mea-barre { flex: 1 1 0; min-width: 0; height: 44px; padding: 0; border: none; background: none; cursor: pointer; display: flex; align-items: center; border-radius: 4px; }
-.mea-barre-fond { display: block; width: 100%; height: 3px; border-radius: 2px; overflow: hidden; background: rgba(251,248,242,.25); }
+.mea-barre-fond { display: block; width: 100%; height: 3px; border-radius: 2px; overflow: hidden; background: rgba(251,252,252,.25); }
 .mea-barre-rempli { display: block; height: 100%; background: var(--paper); transform: scaleX(0); transform-origin: left center; }
 .mea-barre--passee .mea-barre-rempli, .mea-barre[aria-selected="true"] .mea-barre-rempli { transform: scaleX(1); }
 .mea--defile .mea-barre[aria-selected="true"] .mea-barre-rempli { transform: scaleX(0); }
-@media (hover: hover) { .mea-barre:hover .mea-barre-fond { background: rgba(251,248,242,.42); } }
+@media (hover: hover) { .mea-barre:hover .mea-barre-fond { background: rgba(251,252,252,.42); } }
 .mea-rond { width: 40px; height: 40px; flex-shrink: 0; padding: 0; border: none; border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center;
-  justify-content: center; background: rgba(251,248,242,.1); color: var(--paper); box-shadow: inset 0 0 0 1px rgba(251,248,242,.22); transition: background-color .15s var(--ease); }
-@media (hover: hover) { .mea-rond:hover { background: rgba(251,248,242,.2); } }
+  justify-content: center; background: rgba(251,252,252,.1); color: var(--paper); box-shadow: inset 0 0 0 1px rgba(251,252,252,.22); transition: background-color .15s var(--ease); }
+@media (hover: hover) { .mea-rond:hover { background: rgba(251,252,252,.2); } }
 @media (pointer: coarse) { .mea-rond { width: 44px; height: 44px; } }
 
 /* ── l'écran : toujours clair (le produit y garde ses couleurs ; multiply efface le fond blanc des photos opaques) ── */
@@ -168,7 +168,7 @@
 .mea-fin { margin: 0; font-size: 13px; color: var(--paper-mute); }
 .mea-fin-texte { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .mea-fin--proche { color: var(--or-clair); font-weight: 600; }
-.mea-puce-temps { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 7px; border-radius: 8px; background: rgba(251,248,242,.12); color: var(--paper-mute); }
+.mea-puce-temps { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 7px; border-radius: 8px; background: rgba(251,252,252,.12); color: var(--paper-mute); }
 .mea-puce-temps b { font-size: 15px; font-weight: 700; color: var(--paper); }
 .mea-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; margin-top: 10px; }
 .mea-cache, .mea-gabarit { visibility: hidden; }
@@ -176,13 +176,13 @@
 /* l'ajout au panier, habillé clair sur la salle */
 .mea-cinema .acc-lot { max-width: 420px; margin-top: 0; }
 .mea-cinema .acc-lot-centre, .mea-cinema .acc-lot-plus { background: var(--paper); color: var(--petrol); }
-.mea-cinema .acc-lot-moins { background: rgba(251,248,242,.14); color: var(--paper); }
+.mea-cinema .acc-lot-moins { background: rgba(251,252,252,.14); color: var(--paper); }
 .mea-cinema .acc-lot[data-plein] .acc-lot-centre { background: var(--mint); color: var(--teal); }
-.mea-cinema .acc-lot-centre--attente, .mea-cinema .acc-lot-centre[aria-disabled] { background: rgba(251,248,242,.16); color: var(--paper-mute); }
+.mea-cinema .acc-lot-centre--attente, .mea-cinema .acc-lot-centre[aria-disabled] { background: rgba(251,252,252,.16); color: var(--paper-mute); }
 .mea-cinema .acc-lot-note { color: var(--paper-mute); text-align: left; }
 @media (hover: hover) {
   .mea-cinema .acc-lot-centre:not([aria-disabled]):hover, .mea-cinema .acc-lot-plus:hover { background: #fff; color: var(--petrol); }
-  .mea-cinema .acc-lot-moins:hover { background: rgba(251,248,242,.24); }
+  .mea-cinema .acc-lot-moins:hover { background: rgba(251,252,252,.24); }
 }
 .mea-f-s .acc-lot { max-width: none; }
 .mea-cta { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 24px; border: none; border-radius: 999px; cursor: pointer;

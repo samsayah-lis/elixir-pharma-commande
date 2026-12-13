@@ -1194,7 +1194,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
             <CroixElixir taille={22} style={{color:T.orClair}} />
             <span style={{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>Administration Elixir Pharma</span>
           </div>
-          <div className="num ex-admin-stats" style={{fontSize:11,color:T.paperMute,paddingLeft:16,borderLeft:"1px solid rgba(251,248,242,0.18)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+          <div className="num ex-admin-stats" style={{fontSize:11,color:T.paperMute,paddingLeft:16,borderLeft:"1px solid rgba(251,252,252,0.18)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
             {products.filter(p=>p.source==="admin").length} ajoutés · {products.length} produits · {orders.length} commandes
           </div>
         </div>

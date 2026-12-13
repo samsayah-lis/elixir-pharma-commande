@@ -88,7 +88,7 @@ export function vuesJauge(j, n) {
 // 02/12/2026, Zineb : tous les paliers sur les cartes, largeur indépendante de la frappe.
 // Étiquette de 52 px (prix à 10 px), 64 px de marges, points répartis sur 84 % de piste.
 export function grillePaliers(n, mobile = false) {
-  const largeur = n <= 2 ? 220 : Math.max(260, Math.ceil((64 + n * 52 / 0.84) / 10) * 10);
+  const largeur = n <= 2 ? 200 : Math.max(260, Math.ceil((64 + n * 52 / 0.84) / 10) * 10);
   return mobile ? `repeat(${n > 2 ? 1 : 2}, minmax(0, 1fr))` : `repeat(auto-fill, minmax(${largeur}px, 1fr))`;
 }
 

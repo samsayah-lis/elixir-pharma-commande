@@ -241,7 +241,8 @@ for (const f of ["src/App.jsx", "src/components/OrderEntry.jsx", "src/components
   "src/components/LabJustifOrder.jsx", "src/components/GroupOrders.jsx", "src/components/assistant/Cartes.jsx"]) importe(f);
 rend("src/App.jsx", "CIP <CipCell cip={item.cip} />", "ligne du panier : CIP copiable");
 rend("src/App.jsx", "CIP <CipCell cip={p.cip} />", "recherche globale");
-rend("src/App.jsx", "CIP <CipCell cip={s.cip} />", "suggestions de recommande (carte cliquable : le clic sur le CIP n'ajoute pas au panier)");
+// design 2027 (12/12/2026) : les suggestions de recommande sont un bandeau de pastilles (nom × quantité), sans CIP affiché ;
+// le CIP se copie une fois le produit au panier. Le contrôle « aucun CIP en texte brut » ci-dessous reste.
 vrai("src/App.jsx : plus aucun CIP en texte brut dans les suggestions", !/CIP \{s\.cip\}/.test(src("src/App.jsx")));
 vrai("src/App.jsx : menus en tableau (≥ 10 cellules CipCell) et grille", (src("src/App.jsx").match(/<td style=\{tdStyle\}><CipCell cip=\{p\.cip\} \/><\/td>/g) || []).length >= 10 && src("src/App.jsx").includes("EAN : <CipCell cip={p.cip}/>"));
 rend("src/components/OrderEntry.jsx", "<CipCell cip={p.cip} tabulable={false} />", "Saisie : hors tabulation (enchaînement − / quantité / + gardé)");

@@ -294,7 +294,7 @@ eq("paliers à rebours : à 20, plus de prochaine (32 est moins bon)", jaugePali
     vrai("carte : ni détail ni titre", !/ex-jauge__detail|ex-jauge__titre|<table/.test(h));
   }
   eq("largeurs ordinateur : 1, 2, 3, 4 étapes", [1, 2, 3, 4].map(n => M.grillePaliers(n)),
-    [220, 220, 260, 320].map(n => `repeat(auto-fill, minmax(${n}px, 1fr))`));
+    [200, 200, 260, 320].map(n => `repeat(auto-fill, minmax(${n}px, 1fr))`));
   eq("colonnes téléphone : 1, 2, 3, 4 étapes", [1, 2, 3, 4].map(n => M.grillePaliers(n, true)),
     [2, 2, 1, 1].map(n => `repeat(${n}, minmax(0, 1fr))`));
   const menus = [{ id: 1, name: "Skincare Corée", delaiLivraison: " 1 semaine " },

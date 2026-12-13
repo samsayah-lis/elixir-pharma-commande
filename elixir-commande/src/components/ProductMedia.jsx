@@ -45,7 +45,7 @@ export function Lightbox({ photos, index, onClose, onIndex, legendes, grand }) {
   // boutons foncés : visibles même sur une photo à fond blanc (téléphone : flèches posées sur l'image) ; pétrole à 82 %,
   // icônes au trait, anneau de focus or clair (ex-on-dark), survol sarcelle (ex-btn-visionneuse)
   const nav = { position: "absolute", top: "50%", transform: "translateY(-50%)", color: T.paper, display: "flex", alignItems: "center", justifyContent: "center",
-    border: "1px solid rgba(251,248,242,0.35)", boxShadow: "0 2px 8px rgba(10,29,34,0.35)", borderRadius: R.pill, width: 44, height: 44, padding: 0, cursor: "pointer" };
+    border: "1px solid rgba(251,252,252,0.35)", boxShadow: "0 2px 8px rgba(10,29,34,0.35)", borderRadius: R.pill, width: 44, height: 44, padding: 0, cursor: "pointer" };
   return (
     <div ref={boxRef} role="dialog" aria-modal="true" aria-label="Photo agrandie" onClick={onClose} className="ex-on-dark"
       style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(10,29,34,0.9)", display: "flex", alignItems: "center", justifyContent: "center", ...(legendes ? { flexDirection: "column", gap: 12 } : {}) }}>

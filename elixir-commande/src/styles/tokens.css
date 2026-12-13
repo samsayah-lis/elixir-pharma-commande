@@ -9,27 +9,27 @@
    plus aucune police externe (Google Fonts retiré d'index.html) */
 @import "@fontsource-variable/inter/wght.css";
 
-/* Palette claire (la charte). Redéclarée sur les zones qui gardent leur dessin dans le thème sombre (plus bas) :
+/* Palette claire (la charte) : neutres clairs et froids, prototype design-2027. Redéclarée sur les zones qui gardent leur dessin dans le thème sombre (plus bas) :
    .ex-on-dark (bandeaux pétrole : en-tête, salle de cinéma de l'accueil, visionneuse…) et .ex-clair (objets dessinés
    en clair : boîtes de médicament de l'accueil…) */
 :root, .ex-on-dark, .ex-clair {
   /* marque — copie de site/src/styles/base.css */
-  --cream: #f4efe4; --paper: #fbf8f2; --ink: #201917; --ink-soft: #4b4440;
+  --cream: #f5f7f8; --paper: #fbfcfc; --ink: #14232a; --ink-soft: #3d4b52;
   --teal: #285557; --teal-2: #3c7782; --petrol: #0f2d3d; --deep: #0a1d22;
   --mint: #d3e6df; --mint-2: #a9cdc2; --or: #b5904a; --or-clair: #d7bb7f;
   /* applicatif */
-  --surface: #fff; --surface-2: #f1ece2; --sand: #ebe6dc;
-  --line: rgba(32,25,23,.14); --line-soft: rgba(32,25,23,.08); --line-field: #949190;
-  --ink-mute: #6f6863; --ink-faint: #b9b5b0;     /* ink-mute jamais sur --sand (4,40:1) ; ink-faint : décoratif seulement */
+  --surface: #fff; --surface-2: #eff2f4; --sand: #e6eaed;
+  --line: rgba(15,45,61,.14); --line-soft: rgba(15,45,61,.08); --line-field: #808e96;
+  --ink-mute: #586870; --ink-faint: #b3bcc1;     /* ink-mute jamais sur --sand (4,40:1) ; ink-faint : décoratif seulement */
   --petrol-field: #2b4553;                        /* champ sur pétrole (paper 12 %) */
-  --paper-mute: rgba(251,248,242,.72);            /* texte secondaire sur pétrole (≥ 7:1) */
+  --paper-mute: rgba(251,252,252,.72);            /* texte secondaire sur pétrole (≥ 7:1) */
   --ok: #065f46; --ok-bg: #dce9e5; --danger: #b91c1c; --danger-bg: #f7e4e4;
   --warn: #92400e; --warn-bg: #f4e7dd; --tier-bg: #f0e9da; --orange-acting: #9a3412;
   --or-fonce: #93733a;                             /* or des tracés de la jauge des paliers : 3,55:1 sur --sand, 4,17:1 sur --paper */
   /* thème sombre : fonds et filets qui étaient écrits en dur (rupture, survols, tons de theme.js) */
   --ink-fixe: #201917;                             /* encre qui reste foncée dans les deux thèmes : texte sur or et or clair (5,82:1) */
   --acting-bg: #fff7ed; --labo-bg: #e4ecee; --violet: #6d28d9;   /* violet des textes de l'admin (7,1:1) */
-  --rupture-bg: #fcf1f0; --rupture-survol: #f9e9e8; --sand-survol: #e2dccf; --hover-tint: rgba(15,45,61,.035);
+  --rupture-bg: #fcf1f0; --rupture-survol: #f9e9e8; --sand-survol: #d9dfe3; --hover-tint: rgba(15,45,61,.035);
   --ok-line: rgba(6,95,70,.28); --danger-line: rgba(185,28,28,.28); --danger-line-2: rgba(185,28,28,.45);
   --warn-line: rgba(146,64,14,.28); --acting-line: rgba(154,52,18,.3);
   --scrim: rgba(10,29,34,.55);
@@ -132,7 +132,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .ex-menu:hover { background: var(--surface-2); }
 .ex-icone-entete { background: transparent; transition: background-color .15s var(--ease); }
 .ex-icone-entete:hover:not(:disabled) { background: var(--petrol-field); }
-.ex-icone-pastille:hover:not(:disabled) { background: rgba(251,248,242,.14); }   /* bouton posé sur --petrol-field */
+.ex-icone-pastille:hover:not(:disabled) { background: rgba(251,252,252,.14); }   /* bouton posé sur --petrol-field */
 .ex-panier-flottant { background: var(--petrol); transition: background-color .15s var(--ease); }
 .ex-panier-flottant:hover { background: var(--teal); }
 /* rail A–Z défilant sur mobile : pas de barre de défilement rognée par la pastille (la lettre coupée au bord suffit) */
@@ -141,14 +141,22 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 @media (max-width: 479px) { .ex-mot-elixir { display: none; } }
 /* en-tête d'ordinateur (revue, § 20) : titre de vue au plus 30 % de la barre ; de 1 024 à 1 279 px (barre latérale
    affichée), 22 % et « Bon de commande » masqué (reste « stocks 14:32 » et l'actualisation) : la recherche garde
-   ~240 px au lieu de 180. Nom de la pharmacie : jusqu'à 220 px dès 1 280 px (144 px tronquaient « PHARMACIE DU … ») */
+   ~240 px au lieu de 180. */
 .ex-titre-vue { max-width: 30%; }
-@media (max-width: 1279px) {
-  .ex-titre-vue { max-width: 22%; }
-  .ex-titre-vue__bdc { display: none; }
-}
+.ex-titre-vue__bdc { display: none; }
+@media (max-width: 1279px) { .ex-titre-vue { max-width: 22%; } }
 .ex-nom-pharmacie { max-width: clamp(110px, 10vw, 150px); }
-@media (min-width: 1280px) { .ex-nom-pharmacie { max-width: clamp(110px, 14vw, 220px); } }
+.ex-libelle-entete { display: none; }
+/* Dès 1 280 px (design 2027) : « Aide », « Mes commandes », « Panier » écrits en toutes lettres. Le nom du menu, déjà en
+   titre de la page et surligné dans le menu latéral, laisse sa place à la recherche ; l'heure des stocks reste.
+   Seuil en CSS : isDesktop est vrai dès 1 024 px, où les icônes seules sont gardées. */
+@media (min-width: 1280px) {
+  .ex-nom-pharmacie { max-width: clamp(110px, 22vw - 200px, 220px); }
+  .ex-libelle-entete { display: inline; }
+  .ex-avec-libelle { width: auto !important; padding: 0 12px !important; gap: 6px; font-size: 13px; font-weight: 600 !important; white-space: nowrap; }
+  .ex-titre-vue > div > div:first-child { display: none; }
+  .ex-titre-vue + div { max-width: 560px !important; }
+}
 /* ── Boutons pastille (lot 3, identification) : le fond est posé ici et non en inline, sinon pas de survol ── */
 .ex-btn-petrole { background: var(--petrol); color: var(--paper); transition: background-color .15s var(--ease); }
 .ex-btn-petrole:hover:not(:disabled) { background: var(--teal); }

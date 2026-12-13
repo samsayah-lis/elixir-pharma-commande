@@ -164,7 +164,7 @@
   background: var(--sand); color: var(--ink); font: 600 13px/1 var(--sans); font-variant-numeric: tabular-nums; transition: background-color .15s var(--ease), color .15s var(--ease); }
 .acc-puce-dosage::before { content: ""; position: absolute; inset: -6px -3px; }   /* cible de 44 px de haut (lot 9) */
 .acc-puce-dosage[aria-checked="true"] { background: var(--ink); color: var(--paper); }
-@media (hover: hover) { .acc-puce-dosage:not([aria-checked="true"]):hover { background: #e2dccf; } }
+@media (hover: hover) { .acc-puce-dosage:not([aria-checked="true"]):hover { background: #d9dfe3; } }
 .acc-dosages-unite { flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
 .acc-prix-bloc { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
 .acc-prix-ligne { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
@@ -217,7 +217,7 @@
 .acc-lot-centre--attente { background: var(--sand); color: var(--ink-soft); cursor: progress; }
 @media (hover: hover) {
   .acc-lot-centre:not([aria-disabled]):hover { background: var(--teal); color: var(--paper); }
-  .acc-lot-moins:hover { background: #e2dccf; }
+  .acc-lot-moins:hover { background: #d9dfe3; }
   .acc-lot-plus:hover { background: var(--teal); }
 }
 

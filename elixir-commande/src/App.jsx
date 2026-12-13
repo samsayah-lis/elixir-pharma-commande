@@ -2,7 +2,7 @@ import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trier
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
 import JaugePaliers from "./components/JaugePaliers.jsx";
-import { CrossSellBanner, ReorderSuggestion } from "./components/MLRecommendations";
+import { CrossSellBanner } from "./components/MLRecommendations";
 import OrderEntry from "./components/OrderEntry";
 import ShortExpiry from "./components/ShortExpiry";
 import WheelchairOrder from "./components/WheelchairOrder";
@@ -49,6 +49,8 @@ const AdminPanel = React.lazy(() => import("./AdminPanel").catch(() => ({ defaul
 import { lireOffres } from "./components/accueil/precharge.js";
 import SqueletteAccueil, { AccueilIndisponible, salleProbable } from "./components/accueil/Squelette.jsx";
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
+const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
+const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
 // « Accès API » dans Mes commandes (API des pharmacies) : lien et panneau chargés à la demande ; échec du chargement : rien
 const LienApi = React.lazy(() => import("./components/api/LienApi.jsx").catch(() => ({ default: () => null })));
 // Mes commandes : fenêtre chargée à la demande depuis le 27/10/2026 (place gagnée dans le bundle des pharmacies pour la copie
@@ -133,13 +135,14 @@ const SECTION_META = {
 // Icône d'un menu de la barre latérale : SVG pour un rayon connu resté à son icône d'origine ; une icône saisie
 // dans l'admin (dc.icons, campagne…), un menu promo ou une section perso gardent leur emoji
 const iconeMenu = (key, c, taille = 18) => {
-  const nom = ICONES_RAYON[key];
+  const nom = key === "laboratoires" ? "flacon" : ICONES_RAYON[key];
   const origine = key === "groupees" ? "🤝" : SECTION_META[key]?.icon;
   return nom && c.icon === origine ? <Icone nom={nom} taille={taille} /> : c.icon;
 };
 // bouton rond de 36 px de l'en-tête pétrole (fond au survol : classe ex-icone-entete)
 const btnEntete = { width: 36, height: 36, padding: 0, border: "none", borderRadius: R.pill, color: T.paper, cursor: "pointer",
   flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" };
+const libelleEntete = texte => <span className="ex-libelle-entete">{texte}</span>;
 // ── Catalogue (refonte charte, lot 4) ──
 // pastille de filtre de 32 px : fond et couleur posés par la classe ex-filtre selon aria-pressed (survol possible)
 const filtreStyle = { ...ui.pill(false), background: undefined, color: undefined };
@@ -906,6 +909,9 @@ function SitePharmacie() {
     // propose pas comme rayon. Sans icône : la barre latérale prend la maison au trait (ICONES_RAYON)
     if (!dc.accueil?.masque) {
       merged.accueil = { label: "Accueil", accent: "#2d9cbc", columns: [], products: [], specialView: "accueil" };
+    }
+    if (LABO_SECTIONS.some(k => merged[k]?.products?.some(p => cleLabo(p.labo)))) {
+      merged.laboratoires = { label: "Laboratoires", columns: [], products: [], specialView: "laboratoires" };
     }
     return merged;
   }, [dbProducts, promoSections, campaigns, pharmacyEmail, configLoaded, gpAllowed]);
@@ -1676,6 +1682,12 @@ function SitePharmacie() {
     if (cip || key !== activeTab) setInitialProductQuery(cip);
     setGpDirty(false); navParClic.current = true; menuDemande.current = ""; setActiveTab(key); setSearch(terme || ""); setSidebarOpen(false);
     return true;
+  };
+  const ouvrirLabo = (labo, cleMenu = labo.menus[0].cle) => {
+    if (CATALOG_WITH_ADMIN[cleMenu]?.isPromo) setChoixPromos(prev => ({ ...prev, [cleMenu]: { ...prev[cleMenu], labo: labo.nom } }));
+    else setFiltreLabo(labo.nom);
+    setGlobalSearch("");
+    naviguerVers(cleMenu);
   };
   const allerAccueil = () => { if (CATALOG_WITH_ADMIN.accueil) naviguerVers("accueil"); };
   // « Offres du moment » : la fenêtre ne s'ouvre pas par-dessus l'accueil (bandeau sur grand écran et rangée sous la
@@ -2487,7 +2499,7 @@ function SitePharmacie() {
   const rechercheGlobale = (mobile) => (
     <div style={mobile ? { position: "relative" } : { position: "relative", flex: "1 1 300px", minWidth: 150, maxWidth: 420, marginLeft: "auto" }}>
       <Icone nom="recherche" taille={16} style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: T.paperMute, pointerEvents: "none" }} />
-      <input value={globalSearch} onChange={e => setGlobalSearch(e.target.value)} placeholder="Rechercher CIP ou nom…" aria-label="Rechercher un produit par CIP ou nom"
+      <input value={globalSearch} onChange={e => setGlobalSearch(e.target.value)} placeholder="Produit, CIP ou laboratoire…" aria-label="Rechercher un produit par CIP ou nom, ou un laboratoire"
         style={{ width: "100%", height: mobile ? 40 : 36, background: T.petrolField, border: "none", borderRadius: R.pill, color: T.paper, padding: "0 36px 0 38px", fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: "inherit" }} />
       {globalSearch && <button className="ex-icone-entete ex-icone-pastille ex-cible" onClick={() => setGlobalSearch("")} aria-label="Effacer la recherche" style={{ ...btnEntete, width: 28, height: 28, position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)" }}><Icone nom="fermer" taille={14} /></button>}
     </div>
@@ -2499,46 +2511,49 @@ function SitePharmacie() {
   // message flash : un « ⚠ » en tête décide du ton (avertissement), sinon confirmation
   const tonFlash = tone(flashMsg.startsWith("⚠") ? "warn" : "ok");
 
-  // Suggestions de recommande (ML) — lot 7 : carte paper à filet (plus de dégradé violet), vignettes blanches. En tête de
-  // chaque vue ; sur l'accueil, rendues sous la vitrine (elles repoussaient « Ajouter » sous la ligne de flottaison)
+  // Pose la quantité suggérée sur le premier produit correspondant du catalogue.
+  const ajouterSuggestion = s => {
+    let added = false;
+    Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
+      if (added) return;
+      const idx = (c.products || []).findIndex(p => p.cip === s.cip);
+      if (idx >= 0) {
+        setQuantities(prev => ({ ...prev, [`${catKey}-${idx}`]: s.suggested_qty || 1 }));
+        added = true;
+      }
+    });
+    return added;
+  };
+
+  // Bandeau de recommande en tête des vues ; sur l’accueil, sous la vitrine.
   const blocSuggestions = showReorder && reorderSuggestions.length > 0 && (
-    <section aria-labelledby="suggestions-titre" style={{ background:T.paper, borderRadius:R.m, padding:"14px 18px", marginBottom:20, border:`1px solid ${T.line}` }}>
-      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, marginBottom:10 }}>
-        {/* paragraphe (plus un h2) : le bloc est rendu avant le h1 des autres vues ; il reste une région nommée (section) */}
-        <p id="suggestions-titre" className="num" style={{ margin:0, fontWeight:700, fontSize:14, color:T.ink, display:"flex", alignItems:"center", gap:8 }}>
-          <Icone nom="ampoule" taille={18} style={{ color:T.teal }} />
-          Suggestions de recommande — {reorderSuggestions.length} produit(s) à recommander
-        </p>
+    <section aria-labelledby="suggestions-titre" style={{ background:T.paper, borderRadius:R.m, padding:"9px 12px", marginBottom:20, border:`1px solid ${T.line}`, display:"grid", gridTemplateColumns:isMobile ? "minmax(0, 1fr) auto" : "auto minmax(0, 1fr) auto", alignItems:"center", gap:8 }}>
+      <p id="suggestions-titre" className="num" style={{ margin:0, fontWeight:700, fontSize:12, color:T.ink, display:"flex", alignItems:"center", gap:6, whiteSpace:"nowrap" }}>
+        <Icone nom="ampoule" taille={18} style={{ color:T.teal, flexShrink:0 }} />
+        À recommander · {reorderSuggestions.length}
+      </p>
+      <div className="ex-sans-barre" style={{ display:"flex", gap:8, minWidth:0, overflowX:"auto", scrollbarWidth:"none", gridColumn:isMobile ? "1 / -1" : undefined, gridRow:isMobile ? 2 : undefined }}>
+        {reorderSuggestions.map(s => (
+          <button type="button" key={s.cip} className="ex-carte" title={s.name} style={{
+            background:T.surface, border:`1px solid ${T.line}`, borderRadius:R.pill, padding:"6px 10px", flexShrink:0,
+            cursor:"pointer", display:"flex", alignItems:"center", gap:6, height:32, fontSize:12, color:T.ink, fontWeight:600,
+          }} onClick={() => {
+            if (ajouterSuggestion(s)) flash(`✓ ${s.suggested_qty || 1}x ${s.name} ajouté`);
+          }}>
+            <span style={{ maxWidth:220, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{s.name}</span>
+            <span className="num" style={{ whiteSpace:"nowrap" }}>×{s.suggested_qty}</span>
+          </button>
+        ))}
+      </div>
+      <div style={{ display:"flex", alignItems:"center", gap:6, gridColumn:isMobile ? 2 : undefined, gridRow:isMobile ? 1 : undefined }}>
+        <button type="button" className="ex-btn-petrole" style={{ ...ui.btn("primaire", "s"), background:undefined, color:undefined, whiteSpace:"nowrap", padding:"0 10px" }} onClick={() => {
+          let added = 0;
+          reorderSuggestions.forEach(s => { if (ajouterSuggestion(s)) added++; });
+          flash(added ? `✓ ${added} produit${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""} au panier` : "⚠ Ces produits ne sont plus au catalogue");
+          setShowReorder(false);
+        }}>Tout ajouter</button>
         <button className="ex-btn-discret ex-cible" onClick={() => setShowReorder(false)} aria-label="Masquer les suggestions de recommande" title="Masquer"
           style={ui.rond(30)}><Icone nom="fermer" taille={14} epaisseur={2.4} /></button>
-      </div>
-      <div style={{ display:"flex", gap:10, overflowX:"auto", paddingBottom:6 }}>
-        {reorderSuggestions.map(s => (
-          <div key={s.cip} className="ex-carte" style={{
-            background:T.surface, borderRadius:R.s, padding:"10px 14px", minWidth:180, flexShrink:0,
-            cursor:"pointer",
-          }} onClick={() => {
-            // Cherche le produit dans le catalogue et ajoute 1
-            let added = false;
-            Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
-              if (added) return;
-              const idx = (c.products || []).findIndex(p => p.cip === s.cip);
-              if (idx >= 0) {
-                setQuantities(prev => ({ ...prev, [`${catKey}-${idx}`]: s.suggested_qty || 1 }));
-                added = true;
-              }
-            });
-            if (added) flash(`✓ ${s.suggested_qty || 1}x ${s.name} ajouté`);
-          }}>
-            <div style={{ fontWeight:600, fontSize:12, color:T.ink, marginBottom:4, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{s.name}</div>
-            {/* CIP copié d'un clic (CipCell, docs/cip-copie.md) ; le clic sur le CIP ne remonte pas à la carte (pas d'ajout au panier) */}
-            <div style={{ fontSize:11, color:T.inkMute, display:"flex", alignItems:"center", gap:4 }}>CIP <CipCell cip={s.cip} /></div>
-            <div className="num" style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginTop:6 }}>
-              <span style={{ fontSize:12, color:T.ink, fontWeight:700 }}>×{s.suggested_qty}</span>
-              <span style={{ fontSize:11, color:T.warn, fontWeight:600 }}>il y a {s.days_since_last} j</span>
-            </div>
-          </div>
-        ))}
       </div>
     </section>
   );
@@ -2577,8 +2592,8 @@ function SitePharmacie() {
         <nav aria-label="Menus" style={{ padding: "8px 0 16px" }}>
         {/* « Accueil » : première entrée, hors des groupes (groupe sans titre) */}
         {[
-          { title: "", keys: CATALOG_WITH_ADMIN.accueil ? ["accueil"] : [] },
-          { title: "CATALOGUES", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => !["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees", "accueil"].includes(k)) },
+          { title: "", keys: ["accueil", "laboratoires"].filter(k => CATALOG_WITH_ADMIN[k]) },
+          { title: "CATALOGUES", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => !["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees", "accueil", "laboratoires"].includes(k)) },
           { title: "OUTILS", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => ["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees"].includes(k)) },
         ].map(group => group.keys.length === 0 ? null : (
           <div key={group.title} style={{ marginBottom: 6 }}>
@@ -2695,7 +2710,7 @@ function SitePharmacie() {
           <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: isMobile ? 1 : 0, minWidth: 0, marginLeft: isMobile ? "auto" : undefined }}>
             <div style={{ display: "flex", alignItems: "center", gap: 2, height: 36, minWidth: 0, background: T.petrolField, borderRadius: R.pill, padding: "0 4px 0 12px" }}>
               {/* or orangé clair (saisie Elixir pour une pharmacie) : 8,5:1 sur pétrole. Largeur du nom (revue, § 20) : 140 px sur
-                  mobile ; ailleurs classe ex-nom-pharmacie, clamp(110px, 10vw, 150px), jusqu'à 220 px dès 1 280 px.
+                  mobile ; ailleurs classe ex-nom-pharmacie, resserrée dès 1 280 px pour les libellés des actions.
                   Crayon au trait au lieu de l'emoji 🛠 (comme le bandeau de saisie et l'admin, lots 7 et 10) */}
               <span title={pharmacyName} className={isMobile ? undefined : "ex-nom-pharmacie"} style={{ fontSize: isMobile ? 11 : 12, fontWeight: 600, color: actingFor ? "#fdba74" : T.paper, maxWidth: isMobile ? 140 : undefined, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "inline-block", marginRight: 4 }}>{actingFor && <Icone nom="crayon" taille={12} epaisseur={2.4} style={{ marginRight: 4 }} />}{pharmacyName}</span>
               {/* équipe Elixir (jeton admin, ou appli « Elixir Admin » : APPLI_ADMIN) : retour à l'administration, page rechargée
@@ -2711,20 +2726,21 @@ function SitePharmacie() {
             {isDesktop && notif?.visible && <button className="ex-icone-entete ex-cible" onClick={() => ouvrirNotifications()} title="Notifications" aria-label="Notifications" style={btnEntete}><Icone nom="cloche" /></button>}
             {/* Assistant Elixir : avant « Mes commandes » ; data-assistant-ouvrir : le focus y revient à la fermeture du panneau */}
             {assistantDispo && (
-              <button className="ex-icone-entete ex-cible" data-assistant-ouvrir onClick={() => (assistantOuvert ? setAssistantOuvert(false) : ouvrirAssistant())}
-                title="Assistant Elixir" aria-label="Assistant Elixir" aria-expanded={assistantOuvert} style={btnEntete}><Icone nom="bulle" /></button>
+              <button className="ex-icone-entete ex-cible ex-avec-libelle" data-assistant-ouvrir onClick={() => (assistantOuvert ? setAssistantOuvert(false) : ouvrirAssistant())}
+                title="Assistant Elixir" aria-label="Assistant Elixir" aria-expanded={assistantOuvert} style={btnEntete}><Icone nom="bulle" />{libelleEntete("Aide")}</button>
             )}
             {pharmacyCip && pharmacyCip !== "0" && (
-              <button className="ex-icone-entete ex-cible" onClick={() => { setShowMyOrders(true); fetchMyOrders(); }} onMouseEnter={prechargerMesCommandes} onFocus={prechargerMesCommandes} onTouchStart={prechargerMesCommandes}
-                title="Mes commandes" aria-label="Mes commandes" style={btnEntete}><Icone nom="commandes" /></button>
+              <button className="ex-icone-entete ex-cible ex-avec-libelle" onClick={() => { setShowMyOrders(true); fetchMyOrders(); }} onMouseEnter={prechargerMesCommandes} onFocus={prechargerMesCommandes} onTouchStart={prechargerMesCommandes}
+                title="Mes commandes" aria-label="Mes commandes" style={btnEntete}><Icone nom="commandes" />{libelleEntete("Commandes")}</button>
             )}
             {/* panier rempli : pastille or + encre avec le compteur (seul rôle de l'or dans l'en-tête) */}
-            <button data-cible-panier className={cartCount > 0 ? "ex-cible" : "ex-icone-entete ex-cible"} onClick={() => setCartOpen(!cartOpen)} aria-expanded={cartOpen}
+            <button data-cible-panier className={(cartCount > 0 ? "" : "ex-icone-entete ") + "ex-cible ex-avec-libelle"} onClick={() => setCartOpen(!cartOpen)} aria-expanded={cartOpen}
               aria-label={cartCount > 0 ? `Panier : ${cartCount} unité${cartCount > 1 ? "s" : ""}` : "Panier (vide)"} title="Panier"
               style={cartCount > 0
                 ? { ...btnEntete, width: "auto", gap: 6, padding: "0 13px 0 10px", background: T.or, color: T.inkFixe, fontSize: 13, fontWeight: 700 }
                 : btnEntete}>
               <Icone nom="panier" />
+              {libelleEntete("Panier")}
               {cartCount > 0 && <span className="num">{cartCount}</span>}
             </button>
           </div>
@@ -2784,7 +2800,10 @@ function SitePharmacie() {
           {activeTab !== "accueil" && blocSuggestions}
 
           {/* ── Recherche de l'en-tête : mêmes lignes et ajout que la Saisie de commande ── */}
-          {globalSearch.trim().length >= 2 && (
+          {globalSearch.trim().length >= 2 && (<>
+            <React.Suspense fallback={null}>
+              <RaccourcisLabos catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} requete={globalSearch.trim()} onOuvrir={ouvrirLabo} />
+            </React.Suspense>
             <OrderEntry integre requete={globalSearch.trim()} limiteLigne={limiteLigne} onResultats={setGlobalResults}
               justifProducts={justifProducts}
               pharmacyCip={pharmacyCip}
@@ -2796,6 +2815,12 @@ function SitePharmacie() {
               arrondiQuantite={arrondiSaisie}
               fetchAuth={appelAuthentifie}
             />
+          </>)}
+
+          {CATALOG_WITH_ADMIN[activeTab]?.specialView === "laboratoires" && (
+            <React.Suspense fallback={<Chargement />}>
+              <Laboratoires catalogue={CATALOG_WITH_ADMIN} sections={LABO_SECTIONS} onOuvrir={ouvrirLabo} isMobile={isMobile} />
+            </React.Suspense>
           )}
 
           {/* ── PAGE D'ACCUEIL « La Tête de gondole » (docs/accueil.md) : chunk à la demande, squelette en attendant.
@@ -2892,23 +2917,6 @@ function SitePharmacie() {
 
           {/* ── CATALOG NORMAL (masqué si vue spéciale active ou onglet inexistant) ── */}
           {CATALOG_WITH_ADMIN[activeTab] && !CATALOG_WITH_ADMIN[activeTab]?.specialView && (<>
-
-          {/* ── ML: Réapprovisionnement suggéré ── */}
-          {pharmacyCip && (
-            <ReorderSuggestion
-              pharmacyCip={pharmacyCip}
-              fetchAuth={appelAuthentifie}
-              onApply={(cart) => {
-                // Cherche l'index de chaque CIP dans le catalogue et pré-remplit
-                Object.entries(cart).forEach(([cip, qty]) => {
-                  Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
-                    const idx = (c.products || []).findIndex(p => p.cip === cip);
-                    if (idx >= 0) setQuantities(prev => ({ ...prev, [`${catKey}-${idx}`]: qty }));
-                  });
-                });
-              }}
-            />
-          )}
 
           {/* Category header : en-tête de vue (refonte charte, lot 4) — la couleur du rayon n'est plus qu'un filet
               et une pastille d'icône ; titres, compteurs et filtres aux jetons */}
@@ -3231,7 +3239,10 @@ function SitePharmacie() {
                         </div>
                         {/* Info centrale */}
                         <div style={{ flex: 1, padding: isMobile ? "10px 10px 4px" : "12px 14px 6px", minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: isMobile ? 12.5 : 13.5, color: T.ink, lineHeight: 1.35, marginBottom: 4, overflowWrap: "anywhere" }}>{p.name}</div>
+                          {!modeLabo && nomDe.get(cleDe.get(p)) && (
+                            <div style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em", color: T.inkMute, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: 4 }}>{nomDe.get(cleDe.get(p))}</div>
+                          )}
+                          <div title={p.name} style={{ fontWeight: 600, fontSize: isMobile ? 12.5 : 13.5, color: T.ink, lineHeight: 1.35, marginBottom: 4, overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.name}</div>
                           <DetailProduit produit={p} />
                           {p.cip && <div style={{ fontSize: 11, color: T.inkMute, marginBottom: 4 }}>EAN : <CipCell cip={p.cip}/></div>}
                           {p.note && <span style={{ ...ui.badge("warn"), whiteSpace: "normal" }}>{p.note}</span>}
@@ -3258,19 +3269,19 @@ function SitePharmacie() {
                           )}
                         </div>
                         {/* Prix + remise + qté */}
-                        <div style={{ padding: isMobile ? "8px 8px 10px" : "10px 14px 14px", textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 6, borderTop: `1px solid ${T.lineSoft}` }}>
-                          {/* prix barré --ink-mute, remise en badge or + encre, prix net 20/700 encre */}
-                          {(p.pv && p.pct || remisePct > 0) && (
-                            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <div style={{ padding: isMobile ? "8px 8px 10px" : "10px 14px 14px", textAlign: "left", display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 6 }}>
+                          {/* Prix net sarcelle, prix barré et remise sur la même ligne de base (retour à la ligne sur carte étroite). */}
+                          <div style={{ display: "flex", alignItems: "baseline", flexWrap: "wrap", gap: "2px 6px", maxWidth: "100%" }}>
+                            <span className="num" style={{ fontSize: 20, fontWeight: 700, color: T.teal, letterSpacing: "-0.01em" }}>{pnAffiche != null ? fmt(pnAffiche) : "–"}</span>
+                            {(p.pv && p.pct || remisePct > 0) && (<>
                               <span className="num" style={{ fontSize: 12, color: T.inkMute, textDecoration: "line-through" }}>{fmt(p.pv)}</span>
                               <span className="num" style={{ ...ui.badge("promo"), padding: "1px 7px", lineHeight: 1.25 }}>
                                 {remisePct > 0 ? fmtPct(remisePct) : fmtPct(p.pct)}
                               </span>
-                            </div>
-                          )}
-                          <div className="num" style={{ fontSize: 20, fontWeight: 700, color: T.ink, letterSpacing: "-0.01em" }}>{pnAffiche != null ? fmt(pnAffiche) : "–"}</div>
+                            </>)}
+                          </div>
                           {has6plus2 && qty >= 6 ? (
-                            <div style={{ background: T.okBg, border: `1px solid ${COND_COLORS["6+2"].border}`, borderRadius: R.s, padding: "5px 10px", textAlign: "center", marginTop: 2 }}>
+                            <div style={{ background: T.okBg, border: `1px solid ${COND_COLORS["6+2"].border}`, borderRadius: R.s, padding: "5px 10px", textAlign: "left", marginTop: 2 }}>
                               <div style={{ fontSize: 11, color: T.ok, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em" }}>prix effectif avec UG</div>
                               <div className="num" style={{ fontSize: 18, fontWeight: 700, color: T.ok }}>{fmt(pnEffectif)}<span style={{ fontSize: 11, fontWeight: 500 }}>/u livrée</span></div>
                             </div>
@@ -3316,7 +3327,15 @@ function SitePharmacie() {
                                   sous 768 px (lot 9) : 40 px au doigt (classes ex-qte-* / ex-qte-champ), écart de 4 px pour
                                   tenir dans une carte de 172 px (deux colonnes à 375 px). Revue (§ 20) : « − » / « + » dessinés
                                   en CSS (ex-ico, aucun nœud SVG sur les 675 cartes OTC) et nommés avec le produit */}
-                              <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 4 : 6, maxWidth: "100%" }}>
+                              {qty === 0 ? (
+                                <button {...stockAttributs}
+                                  className={stockAttributs.disabled ? undefined : "ex-btn-petrole ex-ico ex-ico-plus"}
+                                  onClick={handlePlus} aria-label={stockAttributs.disabled ? `Rupture : ${p.name}` : `Ajouter ${p.name} au panier`}
+                                  style={{ ...ui.btn("doux", "s"), background: stockAttributs.disabled ? T.sand : undefined, color: stockAttributs.disabled ? T.ink : undefined, width: "100%", height: 36, borderRadius: R.pill, fontSize: 13, fontWeight: 700 }}>
+                                  {stockAttributs.disabled ? "Rupture" : "Ajouter"}
+                                </button>
+                              ) : (
+                              <div style={{ display: "flex", alignItems: "center", gap: isMobile ? 4 : 6, width: "100%" }}>
                                 <button className="ex-qte-moins ex-ico ex-ico-moins" onClick={handleMinus} aria-label={`Diminuer la quantité de ${p.name}`} style={qtyBtnStyle("moins", 32)} />
                                 <input
                                   {...stockAttributs} type="number"
@@ -3328,9 +3347,10 @@ function SitePharmacie() {
                                   placeholder="0"
                                   aria-label={`Quantité ${p.name}`}
                                   className="ex-qte-champ"
-                                  style={{ ...ui.qtyInput(qty > 0), height: 32, fontSize: 14 }}/>
+                                  style={{ ...ui.qtyInput(qty > 0), height: 32, fontSize: 14, flex: 1, minWidth: 44 }}/>
                                 <button {...stockAttributs} className="ex-qte-plus ex-ico ex-ico-plus" onClick={handlePlus} aria-label={`Augmenter la quantité de ${p.name}`} style={qtyBtnStyle("plus", 32)} />
                               </div>
+                              )}
                               {/* contingentement (src/components/quota/) : sous les boutons, texte court — le « + » ne bouge pas */}
                               <Quota cip={p.cip} forme="courte" pas={m > 1 ? m : step} style={{ marginTop: 0 }} />
                               {limiteLigne(p.cip, { marginTop: 0 })}{/* limite de quantité (menus promo, précommandes) */}

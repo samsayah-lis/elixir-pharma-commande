@@ -501,8 +501,8 @@ function Vignette({ it, menu, offre, couleur, outil }) {
           : it.type === "outil" && OUTILS[it.outil] ? <span style={{ color: T.petrol, display: "inline-flex" }}><Icone nom={OUTILS[it.outil].icone} taille={26} epaisseur={1.8} /></span>
             : <span style={{ width: 22, height: 30, borderRadius: 2, background: "var(--surface)", borderTop: `3px solid ${t.trait}`, boxShadow: "0 2px 6px rgba(0,0,0,.2)" }} />}
       </span>
-      <span style={{ position: "absolute", left: 7, top: 14, width: 30, height: 4, borderRadius: 2, background: "rgba(251,248,242,.85)" }} />
-      <span style={{ position: "absolute", left: 7, top: 22, width: 22, height: 4, borderRadius: 2, background: "rgba(251,248,242,.55)" }} />
+      <span style={{ position: "absolute", left: 7, top: 14, width: 30, height: 4, borderRadius: 2, background: "rgba(251,252,252,.85)" }} />
+      <span style={{ position: "absolute", left: 7, top: 22, width: 22, height: 4, borderRadius: 2, background: "rgba(251,252,252,.55)" }} />
       <span style={{ position: "absolute", left: 7, bottom: 12, width: 26, height: 7, borderRadius: 4, background: "var(--paper)" }} />
       {remise >= 1 && <span style={{ position: "absolute", right: 2, top: 2, width: 15, height: 15, borderRadius: "50%", background: "var(--or)" }} />}
       {illisible && <span style={{ position: "absolute", left: 44, right: 6, bottom: 3, padding: "1px 4px", borderRadius: 4, background: T.danger, color: T.paper, fontSize: 9, fontWeight: 700, textAlign: "center", lineHeight: 1.3 }}>illisible</span>}
