@@ -1,4 +1,5 @@
 import { getCors } from "./cors.js";
+import { preparer, chercher } from "./_recherche.js";
 // ── Catalogue Odoo — recherche côté serveur avec prix remisés ───────────
 // GET /odoo-catalog?q=EYLEA&limit=100          → recherche
 // GET /odoo-catalog?q=EYLEA&stock_only=1       → que les produits en stock
@@ -8,6 +9,55 @@ import { getCors } from "./cors.js";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 const SB = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` };
+
+// ── Index de recherche (moteur : _recherche.js) ─────────────────────────
+// Le moteur classe tout le catalogue en mémoire : mots dans le désordre, accents, dosages équivalents (1 g = 1 000 mg),
+// fautes de frappe, correspondances exactes d'abord. L'index ne garde que code, code-barres, nom et « en stock » ; il est
+// relu au plus toutes les 10 minutes par instance. Prix, remises et stock des résultats sont TOUJOURS relus à chaque
+// recherche. Index indisponible ou trop long à charger → ancienne recherche (sous-chaîne du nom), jamais une erreur.
+const INDEX_DUREE_MS = 10 * 60 * 1000, INDEX_ATTENTE_MS = 7000, PAGE = 1000;
+let indexCatalogue = null, indexLe = 0, indexEnCours = null;
+async function lirePageIndex(de) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?select=cip,barcode,name,in_stock&order=cip.asc`,
+    { headers: { ...SB, "Range": `${de}-${de + PAGE - 1}`, "Prefer": "count=exact" } });
+  if (!res.ok) throw new Error(`index : Supabase ${res.status}`);
+  const total = Number(res.headers.get("Content-Range")?.split("/")[1]);
+  return { lignes: await res.json(), total };
+}
+async function chargerIndex() {
+  const premiere = await lirePageIndex(0);
+  if (!Array.isArray(premiere.lignes) || !Number.isInteger(premiere.total)) throw new Error("index : réponse inattendue");
+  const debuts = [];
+  for (let de = premiere.lignes.length; de < premiere.total; de += PAGE) debuts.push(de);
+  const lignes = [...premiere.lignes];
+  for (let i = 0; i < debuts.length; i += 8) {   // 8 pages à la fois
+    for (const p of await Promise.all(debuts.slice(i, i + 8).map(lirePageIndex))) lignes.push(...p.lignes);
+  }
+  // une lecture incomplète fausserait « aucun résultat » : on la refuse plutôt que de servir un index troué
+  if (lignes.length < premiere.total) throw new Error(`index : ${lignes.length} lignes lues sur ${premiere.total}`);
+  const vus = new Set();
+  return lignes.filter(l => l && l.cip && l.name && !vus.has(l.cip) && vus.add(l.cip)).map(preparer);
+}
+async function indexPret() {
+  if (indexCatalogue && Date.now() - indexLe < INDEX_DUREE_MS) return indexCatalogue;
+  if (!indexEnCours) {
+    indexEnCours = chargerIndex().then(idx => { indexCatalogue = idx; indexLe = Date.now(); return idx; })
+      .finally(() => { indexEnCours = null; });
+    indexEnCours.catch(() => {});   // l'échec est traité par celui qui attend (ou ignoré si personne n'attend plus)
+  }
+  if (indexCatalogue) return indexCatalogue;   // index périmé : servi pendant qu'il se recharge
+  let minuterie;
+  const delai = new Promise((_, rej) => { minuterie = setTimeout(() => rej(new Error("index : délai dépassé")), INDEX_ATTENTE_MS); });
+  try { return await Promise.race([indexEnCours, delai]); } finally { clearTimeout(minuterie); }
+}
+// Phrase affichée telle quelle sous la recherche (écrite ici : le site n'a qu'à l'afficher)
+export function messageRecherche(r) {
+  if (r.introuvables?.length) return `${r.introuvables.length} code${r.introuvables.length > 1 ? "s" : ""} introuvable${r.introuvables.length > 1 ? "s" : ""} : ${r.introuvables.slice(0, 20).join(", ")}${r.introuvables.length > 20 ? "…" : ""}`;
+  if (r.note === "autres_dosages") return "Aucun produit à ce dosage. Voici les autres présentations : vérifiez le dosage et la forme avant de commander.";
+  if (r.correction) return `Résultats pour « ${r.correction} ».`;
+  if (r.approche) return "Aucun nom exact : voici les produits au nom le plus proche.";
+  return null;
+}
 
 export const handler = async (event) => {
   const cors = getCors(event);
@@ -75,6 +125,34 @@ export const handler = async (event) => {
 
     // Champs retournés : inclut discounted_price et discount_pct (calculés pendant le sync)
     const fields = "cip,barcode,name,list_price,discounted_price,discount_pct,price_tiers,in_stock,earliest_expiry,updated_at";
+    // ── Moteur de recherche : classement en mémoire, puis relecture des lignes retenues (prix et stock du moment) ──
+    let trouve = null;
+    try {
+      trouve = chercher(await indexPret(), q, { limite: limit, stockSeul: stockOnly });
+    } catch (e) { console.warn("[odoo-catalog] moteur indisponible, ancienne recherche :", e.message); }
+    if (trouve) {
+      const cips = trouve.produits.map(p => String(p.cip));
+      let produits = [];
+      if (cips.length) {
+        const liste = cips.map(c => `"${c.replace(/[\\"]/g, "")}"`).join(",");
+        const lire = (champs) => fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?select=${champs}&cip=in.(${encodeURIComponent(liste)})&limit=${cips.length}`, { headers: SB });
+        let r = await lire(fields);
+        if (!r.ok) {
+          const t = await r.text();
+          if (!/price_tiers/.test(t)) throw new Error(t);
+          r = await lire(fields.replace(",price_tiers", ""));
+          if (!r.ok) throw new Error(await r.text());
+        }
+        const parCip = new Map((await r.json()).map(p => [String(p.cip), p]));
+        produits = cips.map(c => parCip.get(c)).filter(p => p && (!stockOnly || p.in_stock));
+      }
+      const message = messageRecherche(trouve);
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ products: produits, total: Math.max(trouve.total || 0, produits.length),
+        ...(message ? { message } : {}), ...(trouve.note ? { note: trouve.note } : {}), ...(trouve.correction ? { correction: trouve.correction } : {}),
+        ...(trouve.introuvables?.length ? { introuvables: trouve.introuvables } : {}) }) };
+    }
+
+    // ── Ancienne recherche (repli) : la saisie entière comme sous-chaîne du nom ──
     let url;
     if (/^\d+$/.test(q)) {
       url = `${SUPABASE_URL}/rest/v1/odoo_catalog?select=${fields}&or=(cip.like.${q}*,barcode.like.${q}*)`;

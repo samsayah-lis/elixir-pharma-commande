@@ -44,6 +44,8 @@ import { repondreCrm } from "./crm-banc.mjs";
 // BANC_JOURNAL=<nom> (dossier du journal des envois, sinon la date du jour), BANC_CHAT=reconnexion (session sans jeton
 // valide, assistant ouvert à toutes les pharmacies : « etat » répond reconnexion + ouvert, l'ouverture 401 : encart
 // « Me reconnecter »).
+import { preparer, chercher } from "../../netlify/functions/_recherche.js";
+import { messageRecherche } from "../../netlify/functions/odoo-catalog.js";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
@@ -167,13 +169,11 @@ function getCalcule(fn, q) {
       const terme = String(q.q || "").trim().toLowerCase();
       if (terme.length < 2) return { products: [], total: 0 };
       const limite = Math.min(parseInt(q.limit) || 50, 200);
-      const chiffres = /^\d+$/.test(terme);
-      const trouves = catalogueLocal()
-        .filter(p => chiffres ? (String(p.cip || "").startsWith(terme) || String(p.barcode || "").startsWith(terme)) : String(p.name || "").toLowerCase().includes(terme))
-        .filter(p => q.stock_only !== "1" || p.in_stock)
-        .sort((a, b) => String(a.name).localeCompare(String(b.name)))
-        .slice(0, limite);
-      return { products: trouves, total: trouves.length };
+      // même moteur que la production (netlify/functions/_recherche.js), sur le catalogue figé du banc
+      const r = chercher(catalogueLocal().map(preparer), String(q.q || ""), { limite, stockSeul: q.stock_only === "1" });
+      const message = messageRecherche(r);
+      return { products: r.produits, total: r.total, ...(message ? { message } : {}), ...(r.note ? { note: r.note } : {}),
+        ...(r.correction ? { correction: r.correction } : {}), ...(r.introuvables?.length ? { introuvables: r.introuvables } : {}) };
     }
     // tableau de bord de l'admin (onglet « Aujourd'hui ») : recherches et prévisions d'EXEMPLE, aucune donnée réelle
     case "search-track":

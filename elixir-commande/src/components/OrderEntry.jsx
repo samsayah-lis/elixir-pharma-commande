@@ -28,6 +28,7 @@ export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, o
   const query = requete !== undefined ? requete : queryInterne;
   const cq = useContext(ContexteQuota);   // contingentement : paliers au-delà du reste retirés de la jauge et du badge
   const [results, setResults] = useState([]);
+  const [avis, setAvis] = useState(null);   // phrase du moteur de recherche (autre dosage, faute corrigée, codes introuvables)
   // lot 8 : ouverture par ?cip= / ?produit= → « Recherche… » dès le premier affichage (et non « 0 résultat »)
   const [searching, setSearching] = useState(() => query.trim().length >= 2);
   const [catalogInfo, setCatalogInfo] = useState(null);
@@ -87,16 +88,16 @@ export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, o
         // articles sous plusieurs CIP (même code fournisseur) : une seule ligne, la référence servie en premier
         const produits = collapseGroups(Array.isArray(data.products) ? data.products : [], await loadGroups());
         if (cancelled) return;
-        setResults(produits);
+        setResults(produits); setAvis(data.message || null);
         // Track search (fire-and-forget)
         const r = Array.isArray(data.products) ? data.products : [];
         fetch("/.netlify/functions/search-track", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ query: query.trim(), pharmacy_cip: pharmacyCip || null, results_count: r.length }),
         }).catch(() => {});
-      } catch (e) { if (!cancelled) setResults([]); }
+      } catch (e) { if (!cancelled) { setResults([]); setAvis(null); } }
       finally { if (!cancelled) setSearching(false); }
-    }, 350);
+    }, 250);
     return () => { cancelled = true; clearTimeout(delai); };
   }, [query, stockOnly]);
 
@@ -271,6 +272,7 @@ export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, o
               texte={stockOnly ? "Le filtre « En stock seulement » est actif : les produits en rupture ne sont pas affichés." : "Vérifiez l’orthographe ou cherchez par code CIP / EAN."}
               actions={stockOnly && <ActionEtat icone="fermer" onClick={() => setStockOnly(false)}>Afficher aussi les ruptures</ActionEtat>} />
           )}
+          {avis && !searching && <p role="status" style={{ ...ui.badge("warn"), display: "block", margin: "0 0 10px", padding: "8px 12px", fontSize: 13, whiteSpace: "normal" }}>{avis}</p>}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {results.map(p => {
               const qty = quantities[p.cip] || 0;

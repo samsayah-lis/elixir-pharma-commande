@@ -275,7 +275,9 @@ async function envoyer(etat) {
 {
   const diff = (f) => { try { return execFileSync("git", ["diff", "--name-only", LOT0_REF, "--", f], { cwd: RACINE, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return "?"; } };
   // order-save.js : seul écart admis, les limites des menus promo (26/10/2026, scripts/ecart-order-save.mjs), lignes ajoutées
-  if (PROD) eq("envoi PharmaML, enregistrement, catalogue, restock-alert, RPC Odoo : fichiers inchangés depuis la production", ["netlify/functions/odoo-catalog.js", "netlify/functions/restock-alert.js", "netlify/functions/_odoo-rpc.js", "netlify/functions/odoo.js"].map(diff).filter(Boolean), []);
+  // odoo-catalog.js : retiré de la liste le 13/12/2026 (moteur de recherche, scripts/test-recherche-serveur.mjs) ; sa branche
+  // « péremption courte » (expiry_months) n'a pas bougé
+  if (PROD) eq("envoi PharmaML, enregistrement, restock-alert, RPC Odoo : fichiers inchangés depuis la production", ["netlify/functions/restock-alert.js", "netlify/functions/_odoo-rpc.js", "netlify/functions/odoo.js"].map(diff).filter(Boolean), []);
   if (PROD) eq("order-save.js : inchangé depuis la production, limites des menus promo exceptées", orderSaveAdmis(LOT0_REF, RACINE), true);
   if (PROD) {
     // Versions exactes admises des lots portail et retour en stock, comme test-api-commandes.
