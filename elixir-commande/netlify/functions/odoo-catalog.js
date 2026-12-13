@@ -17,9 +17,12 @@ const SB = { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${SUPABASE_KEY}` }
 // recherche. Index indisponible ou trop long à charger → ancienne recherche (sous-chaîne du nom), jamais une erreur.
 const INDEX_DUREE_MS = 10 * 60 * 1000, INDEX_ATTENTE_MS = 7000, PAGE = 1000;
 let indexCatalogue = null, indexLe = 0, indexEnCours = null;
+// Produits sans prix (0 € ou vide) : jamais montrés aux pharmacies (demande de Zineb, 13/12/2026) tant que la fiche n'est
+// pas corrigée ; l'admin les retrouve avec ?sans_prix=1 pour pouvoir les corriger.
+const aUnPrix = (p) => Number(p?.list_price) > 0;
 // compter : le total exact n'est demandé qu'à la première page (le recompter à chaque page ralentit le chargement)
 async function lirePageIndex(de, compter = false) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?select=cip,barcode,name,in_stock&order=cip.asc`,
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/odoo_catalog?select=cip,barcode,name,in_stock,list_price&order=cip.asc`,
     { headers: { ...SB, "Range": `${de}-${de + PAGE - 1}`, ...(compter ? { "Prefer": "count=exact" } : {}) } });
   if (!res.ok) throw new Error(`index : Supabase ${res.status}`);
   const total = compter ? Number(res.headers.get("Content-Range")?.split("/")[1]) : NaN;
@@ -36,7 +39,8 @@ async function chargerIndex() {
   // une lecture incomplète fausserait « aucun résultat » : on la refuse plutôt que de servir un index troué
   if (lignes.length < premiere.total) throw new Error(`index : ${lignes.length} lignes lues sur ${premiere.total}`);
   const vus = new Set();
-  return lignes.filter(l => l && l.cip && l.name && !vus.has(l.cip) && vus.add(l.cip)).map(preparer);
+  const tous = lignes.filter(l => l && l.cip && l.name && !vus.has(l.cip) && vus.add(l.cip)).map(preparer);
+  return { tous, avecPrix: tous.filter(e => aUnPrix(e.produit)) };
 }
 async function indexPret() {
   if (indexCatalogue && Date.now() - indexLe < INDEX_DUREE_MS) return indexCatalogue;
@@ -117,6 +121,7 @@ export const handler = async (event) => {
     // ── Recherche ──
     const q = (params.q || "").trim();
     const stockOnly = params.stock_only === "1";
+    const sansPrix = params.sans_prix === "1";   // admin : voir aussi les produits sans prix
     const limit = Math.min(parseInt(params.limit) || 50, 200);
 
     if (q.length < 2) {
@@ -128,7 +133,8 @@ export const handler = async (event) => {
     // ── Moteur de recherche : classement en mémoire, puis relecture des lignes retenues (prix et stock du moment) ──
     let trouve = null;
     try {
-      trouve = chercher(await indexPret(), q, { limite: limit, stockSeul: stockOnly });
+      const idx = await indexPret();
+      trouve = chercher(sansPrix ? idx.tous : idx.avecPrix, q, { limite: limit, stockSeul: stockOnly });
     } catch (e) { console.warn("[odoo-catalog] moteur indisponible, ancienne recherche :", e.message); }
     if (trouve) {
       const cips = trouve.produits.map(p => String(p.cip));
@@ -144,7 +150,7 @@ export const handler = async (event) => {
           if (!r.ok) throw new Error(await r.text());
         }
         const parCip = new Map((await r.json()).map(p => [String(p.cip), p]));
-        produits = cips.map(c => parCip.get(c)).filter(p => p && (!stockOnly || p.in_stock));
+        produits = cips.map(c => parCip.get(c)).filter(p => p && (!stockOnly || p.in_stock) && (sansPrix || aUnPrix(p)));
       }
       const message = messageRecherche(trouve);
       return { statusCode: 200, headers: cors, body: JSON.stringify({ products: produits, total: Math.max(trouve.total || 0, produits.length),
@@ -160,6 +166,7 @@ export const handler = async (event) => {
       url = `${SUPABASE_URL}/rest/v1/odoo_catalog?select=${fields}&name=ilike.*${encodeURIComponent(q)}*`;
     }
     if (stockOnly) url += "&in_stock=eq.true";
+    if (!sansPrix) url += "&list_price=gt.0";
     url += `&order=name.asc&limit=${limit}`;
 
     let res = await fetch(url, { headers: SB });

@@ -170,7 +170,7 @@ function getCalcule(fn, q) {
       if (terme.length < 2) return { products: [], total: 0 };
       const limite = Math.min(parseInt(q.limit) || 50, 200);
       // même moteur que la production (netlify/functions/_recherche.js), sur le catalogue figé du banc
-      const r = chercher(catalogueLocal().map(preparer), String(q.q || ""), { limite, stockSeul: q.stock_only === "1" });
+      const r = chercher(catalogueLocal().filter(p => q.sans_prix === "1" || Number(p.list_price) > 0).map(preparer), String(q.q || ""), { limite, stockSeul: q.stock_only === "1" });
       const message = messageRecherche(r);
       return { products: r.produits, total: r.total, ...(message ? { message } : {}), ...(r.note ? { note: r.note } : {}),
         ...(r.correction ? { correction: r.correction } : {}), ...(r.introuvables?.length ? { introuvables: r.introuvables } : {}) };

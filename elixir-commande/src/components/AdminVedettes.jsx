@@ -703,7 +703,7 @@ function AjoutProduit({ verif, verifier, deja, onChoisir }) {
     minuteur.current = setTimeout(async () => {
       setRes("…");
       try {
-        const r = await fetch(`/.netlify/functions/odoo-catalog?q=${encodeURIComponent(v.trim())}&limit=8`);
+        const r = await fetch(`/.netlify/functions/odoo-catalog?q=${encodeURIComponent(v.trim())}&limit=8&sans_prix=1`);
         const j = r.ok ? await r.json() : { products: [] };
         const l = (j.products || []).filter(p => p.cip);
         setRes(l); verifier(l.map(p => p.cip));

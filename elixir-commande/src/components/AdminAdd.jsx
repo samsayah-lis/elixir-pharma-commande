@@ -110,7 +110,7 @@ export default function AdminAdd({ allSectionsList, adminFetch, flash, fetchProd
     catSearchRef.current = setTimeout(async () => {
       setCatSearching(true);
       try {
-        const res = await fetch(`/.netlify/functions/odoo-catalog?q=${encodeURIComponent(q)}&limit=8`);
+        const res = await fetch(`/.netlify/functions/odoo-catalog?q=${encodeURIComponent(q)}&limit=8&sans_prix=1`);
         if (res.ok) { const data = await res.json(); setCatResults(data.products || []); }
       } catch {}
       setCatSearching(false);
