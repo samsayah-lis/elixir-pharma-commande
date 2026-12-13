@@ -118,7 +118,8 @@ function Conversation({ identite, auth, mobile, pharmacyName, acting, contexte, 
   }, [messages, demandes]);
 
   // nouvelle question depuis « Mes commandes » pendant que le panneau est ouvert
-  useEffect(() => { if (contexte) setCtx(contexte); }, [contexte]);
+  // contexte.message (réclamation, retour, question depuis « Mes commandes » tous canaux) : proposé dans la saisie, jamais envoyé seul
+  useEffect(() => { if (contexte) { setCtx(contexte); if (contexte.message) setTexte((cur) => cur || String(contexte.message).slice(0, 400)); } }, [contexte]);
 
   // ── erreurs : identité (vue dédiée) ou avis au-dessus de la saisie ; téléphone ajouté seulement s'il n'y est pas déjà
   // (plusieurs messages du serveur le donnent) ──
@@ -223,7 +224,7 @@ function Conversation({ identite, auth, mobile, pharmacyName, acting, contexte, 
     setTexte("");
     setEnvoi(true);
     try {
-      const r = await envoyer(auth, conv.id, t, ctx ? { commande_site_id: String(ctx.commande_site_id) } : null);
+      const r = await envoyer(auth, conv.id, t, ctx?.commande_site_id ? { commande_site_id: String(ctx.commande_site_id) } : null);
       if (!monte.current) return;
       setCtx(null);
       if (r.message) ajoute(r.message);                 // aperçus : réponse fictive immédiate

@@ -23,6 +23,7 @@ import SqueletteAccueil, { noterSalle, salleProbable } from "./Squelette.jsx";
 import Vitrine, { SceneCarte } from "./Vitrine.jsx";
 import Etiquette from "./Etiquette.jsx";
 import Cinema from "./Cinema.jsx";
+import Livraison from "./Livraison.jsx";
 import Bento from "./Bento.jsx";
 import { construireDiapos, promosEnCours, jourParis } from "./resolution.js";
 import { construireMisesEnAvant } from "./vedettes.js";
@@ -180,6 +181,8 @@ export default function Accueil({ identite, lireOffres, catalogue = {}, catalogu
 
   return (
     <div ref={page} className="acc-page">
+      {/* bandeau « Prochaine livraison » : au-dessus du squelette comme de la vitrine (sa place est réservée dès l'attente) */}
+      <Livraison identite={identite} />
       {vues === undefined && <SqueletteAccueil mobile={isMobile} vedettes={salleProbable(menusPromo, menuOuvrable)} />}
       {vues !== undefined && (montreMea || slides.length === 0) && <h1 className="acc-vh">Accueil</h1>}
       {mea.vitrine.length > 0 && <Cinema items={mea.vitrine} defilement={mea.defilement} pauseExterne={pauseExterne} onDefile={setCinemaDefile} {...proprietesMea} />}

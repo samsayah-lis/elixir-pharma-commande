@@ -3804,7 +3804,8 @@ function SitePharmacie() {
             onClose={() => setShowMyOrders(false)}
             extra={<React.Suspense fallback={null}><LienApi appel={appelAuthentifie} pour={actingFor?.odoo_id} qui={actingFor ? `a${actingFor.odoo_id}` : pharmacyEmail} /></React.Suspense>}
             // Assistant Elixir : « Une question sur cette commande ? » — seule la référence du site part (revérifiée par le serveur)
-            onQuestion={assistantDispo ? (order) => ouvrirAssistant({ commande_site_id: String(order.id), date: order.date }) : undefined}
+            onQuestion={assistantDispo ? (order) => ouvrirAssistant(order.ctx || { commande_site_id: String(order.id), date: order.date }) : undefined}
+            auth={authAssistant(actingFor)}
             onReorder={async (items) => {
               // article à plusieurs références : une ligne au prix du jour (référence servie en premier),
               // répartie par CIP à l'envoi ; quantité remplacée comme pour les lignes du catalogue

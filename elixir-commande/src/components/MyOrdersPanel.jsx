@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import MesCommandesToutes from "./MesCommandesToutes.jsx";
 import { JUSTIF_STATUTS } from "../lab-justif-client.js";
 import { estPeremption, badgePeremption } from "../peremption-panier.js";
 import { T, R, ui, fmtEur } from "../theme.js";
@@ -25,7 +26,9 @@ const btnFilet = { ...ui.btn("ligne", "m"), background:undefined, color:T.petrol
 
 // onQuestion(order) (facultatif) : « Une question sur cette commande ? » ouvre l'Assistant Elixir sur cette commande
 // (App ne le passe que si l'assistant est disponible pour la pharmacie) ; extra : lien « Accès API » (chargé à la demande par App)
-export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, onReorder, onQuestion, erreur = null, onReconnecter = null, extra = null }) {
+export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, onReorder, onQuestion, erreur = null, onReconnecter = null, extra = null, auth }) {
+  const [onglet, setOnglet] = useState("toutes");
+  const toutes = !!auth && onglet === "toutes";
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="mes-commandes-titre" style={{ ...ui.overlay, zIndex:400, padding:16 }}
       onClick={onClose}>
@@ -38,14 +41,33 @@ export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, 
         <div style={{ padding:"20px 20px 16px 24px", borderBottom:`1px solid ${T.line}`, display:"flex", justifyContent:"space-between", alignItems:"center", gap:12 }}>
           <div style={{ minWidth:0 }}>
             <h2 id="mes-commandes-titre" style={ui.titreModal}><Icone nom="commandes" taille={22} style={{ color:T.teal }} />Mes commandes</h2>
-            <div className="num" style={{ fontSize:12, color:T.inkSoft, marginTop:4 }}>{pharmacyName}{loading || erreur ? "" : ` · ${pluriel(orders.length, "commande")}`}</div>
+            <div className="num" style={{ fontSize:12, color:T.inkSoft, marginTop:4 }}>{pharmacyName}{toutes || loading || erreur ? "" : ` · ${pluriel(orders.length, "commande")}`}</div>
           </div>
           {extra}
           <button className="ex-btn-discret ex-cible" data-focus-initial onClick={onClose} aria-label="Fermer" title="Fermer" style={ui.rond(36)}><Icone nom="fermer" taille={18} /></button>
         </div>
 
+        {auth && <div role="tablist" aria-label="Canaux des commandes" style={{ display:"flex", gap:8, padding:"12px 16px", flexWrap:"wrap" }}>
+          {[["toutes", "Toutes mes commandes"], ["site", "Commandes du site"]].map(([cle, libelle], index) => (
+            <button key={cle} type="button" role="tab" id={`onglet-commandes-${cle}`} aria-controls={`commandes-${cle}`}
+              aria-selected={onglet === cle} tabIndex={onglet === cle ? 0 : -1} className="ex-tactile"
+              style={{ ...ui.pill(onglet === cle), minHeight:44 }} onClick={() => setOnglet(cle)}
+              onKeyDown={e => {
+                if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+                e.preventDefault();
+                const suivant = index === 0 ? "site" : "toutes";
+                setOnglet(suivant);
+                e.currentTarget.parentElement.querySelector(`#onglet-commandes-${suivant}`)?.focus();
+              }}>{libelle}</button>
+          ))}
+        </div>}
+
         {/* Contenu */}
         <div style={{ flex:1, overflowY:"auto", padding:"16px 16px 20px", background:T.cream }}>
+          {auth && <div id="commandes-toutes" role="tabpanel" aria-labelledby="onglet-commandes-toutes" hidden={!toutes}>
+            <MesCommandesToutes auth={auth} onQuestion={onQuestion} onReconnecter={onReconnecter} />
+          </div>}
+          <div id={auth ? "commandes-site" : undefined} role={auth ? "tabpanel" : undefined} aria-labelledby={auth ? "onglet-commandes-site" : undefined} hidden={toutes}>
           {/* chargement, aucune commande : composants communs (lot 8) ; « 0 commande » n'est plus annoncé pendant la lecture */}
           {loading && <Chargement texte="Chargement de vos commandes…" />}
           {/* lecture refusée (jeton absent ou expiré, compte sans pharmacie) ou en échec : jamais « Aucune commande » */}
@@ -151,6 +173,7 @@ export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, 
             );
           })}
           </ul>
+          </div>
         </div>
       </div>
     </div>

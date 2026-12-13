@@ -137,6 +137,10 @@
 [functions."pml-relais"]
   timeout = 26
 
+# « Mes commandes » tous canaux : plusieurs lectures Odoo à la suite (liste, lignes, sorties, factures)
+[functions."mes-commandes"]
+  timeout = 26
+
 # CRM : 04:30 heure de Paris, été comme hiver (le code filtre les deux créneaux UTC).
 [functions."crm-indicateurs-cron"]
   schedule = "30 2,3 * * *"

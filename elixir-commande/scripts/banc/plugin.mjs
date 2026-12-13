@@ -51,6 +51,7 @@ import { createHash } from "node:crypto";
 import { basename, resolve } from "node:path";
 import { DOSSIER_FIXTURES, DOSSIER_GET, DOSSIER_POST, DOSSIER_ENVOIS, decoupe, nomFixture } from "./commun.mjs";
 import { reponseFictive, FICHIERS_FICTIFS, accueilFictif, BONS_FICTIFS, idBonFictif } from "../../src/dev/reponses-fictives.js";
+import { mesCommandesBanc } from "./mes-commandes-banc.mjs";
 import { contexteMenus } from "../../netlify/functions/_accueil-selection.js";
 import { cipsAVerifier, verification } from "../../netlify/functions/_accueil-vedettes.js";
 import { categoriesAffichees, filtrerCategories, verifierReglages, fusionnerReglages, CATEGORIES_DEFAUT, verifierMessage, verifierProgrammation, estTransactionnel,
@@ -315,6 +316,7 @@ function verificationBanc(liste) {
     menus: contexteMenus({ displayConfig: valeur("display_config") || {}, promos, campagnes: [] }) });
 }
 
+let livraisonBanc = null;   // mode de livraison choisi à chaud (livraison?banc_livraison=…)
 // GET : priorité à la configuration du banc, puis donnée figée, puis calcul
 function reponseGet(url) {
   const { fn, query } = decoupe(url);
@@ -323,6 +325,9 @@ function reponseGet(url) {
     return { statut: 200, corps: { key: "pharmacy_auth_mode", value: process.env.BANC_AUTH === "legacy" ? "legacy" : "otp" }, source: "banc" };
   if (fn === "config-get" && configsDuBanc.has(query.key)) return { statut: 200, corps: { key: query.key, ...configsDuBanc.get(query.key) }, source: "publié sur le banc" };
   if ((fn === "order-list" || fn === "ml-recommend") && query.pharmacy_cip === banc.cip) return { statut: 200, corps: getCalcule(fn, query), source: "calculé" };
+  // bandeau « Prochaine livraison » : BANC_LIVRAISON=chronopost | tournee (défaut) | nuit | aucune ; à chaud : livraison?banc_livraison=… (gardé jusqu'au redémarrage)
+  if (fn === "livraison") { if (query.banc_livraison) livraisonBanc = query.banc_livraison; const m = livraisonBanc || process.env.BANC_LIVRAISON || "tournee"; return { statut: 200, corps: { mode: ["chronopost", "tournee", "nuit"].includes(m) ? m : null }, source: "fictif (livraison)" }; }
+  if (fn === "mes-commandes") return mesCommandesBanc({ methode: "GET", query, fichiers: FICHIERS_FICTIFS });   // « Mes commandes » tous canaux : exemples inventés
   const f = fige(url);
   if (f !== undefined) return { statut: 200, corps: f, source: "figé" };
   const c = getCalcule(fn, query);
@@ -377,6 +382,7 @@ function reponsePost({ fn, methode, corps }) {
   const perso = (action ? litJson(resolve(DOSSIER_POST, `${fn}.${action}.json`)) : undefined) ?? litJson(resolve(DOSSIER_POST, `${fn}.json`));
   if (perso !== undefined) return { corps: perso, source: "post personnalisé" };
   if (fn === "chat") return reponseChatBanc(corps && typeof corps === "object" ? corps : {});
+  if (fn === "mes-commandes") return mesCommandesBanc({ methode: "POST", corps: corps && typeof corps === "object" ? corps : {}, fichiers: FICHIERS_FICTIFS });
   if (fn === "push-abonnement") return reponsePushBanc(corps && typeof corps === "object" ? corps : {});
   if (fn === "push-admin") return reponsePushAdminBanc(corps && typeof corps === "object" ? corps : {});
   if (fn === "product-upload-image") return photoBanc(corps);
