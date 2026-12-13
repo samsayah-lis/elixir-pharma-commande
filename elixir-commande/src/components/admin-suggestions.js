@@ -28,3 +28,19 @@ export function dernierCalcul(segments, predictions) {
     return Number.isFinite(instant) && (date === null || instant > Date.parse(date)) ? item.updated_at : date;
   }, null);
 }
+
+export async function suivreCalcul({ lire, depuis, pauseMs = 3000, maxMs = 180000,
+  attendre = ms => new Promise(resolve => setTimeout(resolve, ms)), maintenant = Date.now }) {
+  const debut = Number(maintenant());
+  while (Number(maintenant()) - debut < maxMs) {
+    try {
+      const calcul = await lire();
+      if (Date.parse(calcul?.fin) >= Date.parse(depuis)) {
+        if (calcul.etat === "termine") return { etat: "termine", resultat: calcul.resultat };
+        if (calcul.etat === "erreur") return { etat: "erreur", message: calcul.message };
+      }
+    } catch (e) { if (e.name === "AbortError") throw e; }
+    await attendre(Math.min(pauseMs, Math.max(0, maxMs - (Number(maintenant()) - debut))));
+  }
+  return { etat: "attente" };
+}

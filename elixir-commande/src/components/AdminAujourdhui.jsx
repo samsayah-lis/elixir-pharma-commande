@@ -4,7 +4,7 @@ import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide from "./ui/EtatVide.jsx";
 import { compterVues } from "./admin-commandes.js";
-import { pharmaciesARelancer, rupturesAPrevoir, dejaEnRupture, dernierCalcul } from "./admin-suggestions.js";
+import { pharmaciesARelancer, rupturesAPrevoir, dejaEnRupture, dernierCalcul, suivreCalcul } from "./admin-suggestions.js";
 import CipCell from "./ui/CipCell.jsx";       // CIP copié d'un clic (à coller dans Odoo, un tableur, un bon de commande)
 import CopieCips from "./ui/CopieCips.jsx";   // « Copier les CIP » de la liste entière
 
@@ -76,9 +76,23 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
     setCalculEnCours(true);
     try {
       const res = await adminFetch("/.netlify/functions/ml-recommend", { method: "POST", body: JSON.stringify({ action: "compute" }), signal });
-      if (!res.ok) throw new Error("Calcul impossible");
       const data = await res.json();
-      if (data.error) throw new Error("Calcul impossible");
+      if (res.status === 409) { if (!signal.aborted) flash("Un calcul est déjà en cours."); return; }
+      if (!res.ok || data.error) throw new Error("Calcul impossible");
+      if (res.status === 202) {
+        const suivi = await suivreCalcul({ depuis: data.depuis, lire: async () => {
+          signal.throwIfAborted();
+          const r = await adminFetch("/.netlify/functions/ml-recommend?mode=calcul", { signal });
+          if (!r.ok) throw new Error("État indisponible");
+          return (await r.json()).calcul;
+        } });
+        if (signal.aborted) return;
+        if (suivi.etat !== "termine") {
+          flash(suivi.etat === "erreur" ? suivi.message : "Le calcul continue en arrière-plan. Rechargez la page dans quelques minutes.");
+          await charger(signal);
+          return;
+        }
+      }
       const complet = await charger(signal);
       if (!signal.aborted) flash(complet ? "Suggestions recalculées." : "Calcul terminé, certaines suggestions n’ont pas pu être rechargées.");
     } catch {

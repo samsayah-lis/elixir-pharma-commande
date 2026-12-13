@@ -1,3 +1,6 @@
+import { avecVerrou } from "./_lab-justif.js";
+import { kvGet } from "./_kv.js";
+import { siteBase } from "./_api-http.js";
 // ── ML Engine — Cross-sell, Re-order, Segmentation ──────────────────────
 // Correctif de sécurité du 19/10/2026 :
 //  • GET ?mode=reorder : jeton obligatoire. Pharmacie : habitudes de SON CIP (celui du jeton ; ?pharmacy_cip ignoré) ;
@@ -79,7 +82,7 @@ async function tenterOdoo(lire, deps) {
   try {
     return await Promise.race([
       lire(deps),
-      new Promise(resolve => { timer = setTimeout(() => resolve(null), 6500); }),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), deps.delaiOdooMs ?? 6500); }),
     ]);
   } catch { return null; }
   finally { clearTimeout(timer); }
@@ -355,6 +358,49 @@ async function getReorder(pharmacyCip, limit = 20) {
   });
 }
 
+async function commandesPourCalcul() {
+  try { return await lireCommandes(); }
+  catch { throw Object.assign(new Error("Lecture des commandes impossible : rien n'a été recalculé."), { code: "lecture" }); }
+}
+
+export async function recalculer(deps = {}) {
+  const activitePromise = tenterOdoo(deps.lireActivite || lireActivite, deps);
+  const ventesPromise = tenterOdoo(deps.lireVentes || lireVentes, deps);
+  const orders = deps.orders || await commandesPourCalcul();
+  const [assoc, pats, rupt, seg] = await Promise.all([
+    computeAssociations(orders), computePatterns(orders),
+    (async () => {
+      const ventes = await ventesPromise;
+      const source = Array.isArray(ventes) && ventes.length ? "odoo" : "site";
+      const resultat = source === "odoo"
+        ? await sauverRuptures(rupturesDepuisVentes(ventes, await lireStock(ventes.map(v => v.cip)), deps.maintenant ? new Date(deps.maintenant()) : new Date()))
+        : await computeRuptures(orders);
+      return { ...resultat, source };
+    })(),
+    (async () => {
+      const activite = await activitePromise;
+      const source = Array.isArray(activite) && activite.length ? "odoo" : "site";
+      const resultat = source === "odoo"
+        ? await sauverSegments(segmentsDepuisActivite(activite, deps.maintenant ? new Date(deps.maintenant()) : new Date()))
+        : await computeSegments(orders);
+      return { ...resultat, source };
+    })()
+  ]);
+  return { success: true, commandes_lues: orders.length, derniere_commande: orders.length ? new Date(orders[orders.length - 1].date).toISOString() : null, associations: assoc, patterns: pats, ruptures: rupt, segments: seg };
+}
+
+export async function lancerCalcul(event, deps = {}) {
+  const secret = deps.secret ?? process.env.CRON_SECRET;
+  if (!secret) return false;
+  try {
+    const r = await (deps.http || fetch)(`${siteBase(event)}/.netlify/functions/ml-calcul-background`, {
+      method: "POST", headers: { "x-cron-secret": secret }, signal: AbortSignal.timeout(3000),
+    });
+    return r.ok || r.status === 202;
+  // sans réponse à temps, la demande est sans doute partie : pas de second calcul immédiat, qui dépasserait la durée permise
+  } catch (e) { return e?.name === "TimeoutError"; }
+}
+
 // ── HANDLER ─────────────────────────────────────────────────────────────
 export async function traiter(event, deps = {}) {
   const cors = getCors(event);
@@ -369,33 +415,26 @@ export async function traiter(event, deps = {}) {
     let body;
     try { body = JSON.parse(event.body || "{}") || {}; } catch { return json(400, { error: "JSON invalide" }); }
     if (body.action === "compute") {
-      const activitePromise = tenterOdoo(deps.lireActivite || lireActivite, deps);
-      const ventesPromise = tenterOdoo(deps.lireVentes || lireVentes, deps);
-      let orders;
-      try { orders = await lireCommandes(); }
-      catch { return json(502, { error: "Lecture des commandes impossible : rien n'a été recalculé." }); }
-      const [assoc, pats, rupt, seg] = await Promise.all([
-        computeAssociations(orders), computePatterns(orders),
-        (async () => {
-          const ventes = await ventesPromise;
-          const source = Array.isArray(ventes) && ventes.length ? "odoo" : "site";
-          const resultat = source === "odoo"
-            ? await sauverRuptures(rupturesDepuisVentes(ventes, await lireStock(ventes.map(v => v.cip)), deps.maintenant ? new Date(deps.maintenant()) : new Date()))
-            : await computeRuptures(orders);
-          return { ...resultat, source };
-        })(),
-        (async () => {
-          const activite = await activitePromise;
-          const source = Array.isArray(activite) && activite.length ? "odoo" : "site";
-          const resultat = source === "odoo"
-            ? await sauverSegments(segmentsDepuisActivite(activite, deps.maintenant ? new Date(deps.maintenant()) : new Date()))
-            : await computeSegments(orders);
-          return { ...resultat, source };
-        })()
-      ]);
-      return { statusCode: 200, headers: cors, body: JSON.stringify({ success: true, commandes_lues: orders.length, derniere_commande: orders.length ? new Date(orders[orders.length - 1].date).toISOString() : null, associations: assoc, patterns: pats, ruptures: rupt, segments: seg }) };
+      const depuis = new Date().toISOString();
+      if (await (deps.lancerCalcul || lancerCalcul)(event, deps)) return json(202, { lance: true, depuis });
+      try {
+        // Valider la lecture avant même l'écriture du verrou ; réutilisée par le calcul.
+        const orders = await commandesPourCalcul();
+        const r = await (deps.avecVerrou || avecVerrou)(() => recalculer({ ...deps, orders }), 14 * 60000, "ml:lock");
+        return r.occupe ? json(409, { error: "Un calcul est déjà en cours." }) : json(200, r.resultat);
+      } catch (e) {
+        return json(e.code === "lecture" ? 502 : 500, { error: e.code === "lecture" ? "Lecture des commandes impossible : rien n'a été recalculé." : "Calcul interrompu : réessayez." });
+      }
     }
     return { statusCode: 400, headers: cors, body: JSON.stringify({ error: "action inconnue" }) };
+  }
+
+  if (params.mode === "calcul") {
+    const auth = await verifyAdmin(event);
+    if (auth.error) return { ...auth.error, headers: { ...auth.error.headers, "Cache-Control": "no-store" } };
+    let calcul = null;
+    try { calcul = await (deps.kvGet || kvGet)("ml:calcul"); } catch { /* état indisponible */ }
+    return json(200, { calcul });
   }
 
   // GET ruptures, segments : tableaux de bord de l'admin (données de toutes les pharmacies)

@@ -182,6 +182,13 @@ function getCalcule(fn, q) {
       if (q.trending) return { trending: [["doliprane", 41, 12], ["serum physiologique", 33, 8], ["masque ffp2", 21, 4], ["biseptine", 17, 3]].map(([query, count, avg_results]) => ({ query, count, avg_results })) };
       return undefined;
     case "ml-recommend": {
+      if (q.mode === "calcul") {
+        if (!calculMlBanc) return { calcul: null };
+        if (calculMlBanc.lectures++ === 0) return { calcul: { etat: "en_cours", debut: calculMlBanc.debut } };
+        return { calcul: { etat: "termine", debut: calculMlBanc.debut, fin: new Date().toISOString(), duree_ms: 3000,
+          resultat: { success: true, commandes_lues: 120, derniere_commande: calculMlBanc.debut,
+            associations: { computed: 12 }, patterns: { computed: 30 }, ruptures: { computed: 7, source: "odoo" }, segments: { computed: 8, source: "odoo" } } } };
+      }
       if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, ...(i % 3 === 2 ? {} : { odoo_tmpl_id: 9000 + i }), stock: [0, 0, 0, 30, 18, 60, 45][i],
         velocity: [3.2, 2.1, 2.4, 3.5, 1.6, 4.4, 3.1][i], days_before_rupture: [0, 0, 0, 7, 11, 14, 14][i], level: i < 3 ? "rupture" : i === 3 ? "critical" : "warning",
         order_count: 30 - i * 3, list_price: p.pv || p.pn, updated_at: new Date(Date.now() - 26 * 3600e3).toISOString() })) };
@@ -391,10 +398,17 @@ function photoBanc(corps) {
   return { corps: { success: true, image_url: `/banc-photos/elixir-images/products/${cle}.${ext}` }, source: "fictif (photo rangée sur le banc)" };
 }
 
+let calculMlBanc = null;
+
 function reponsePost({ fn, methode, corps }) {
   const action = corps && typeof corps === "object" && typeof corps.action === "string" ? corps.action : "";
   const perso = (action ? litJson(resolve(DOSSIER_POST, `${fn}.${action}.json`)) : undefined) ?? litJson(resolve(DOSSIER_POST, `${fn}.json`));
   if (perso !== undefined) return { corps: perso, source: "post personnalisé" };
+  if (fn === "ml-recommend" && action === "compute") {
+    const depuis = new Date().toISOString();
+    calculMlBanc = { debut: depuis, lectures: 0 };
+    return { statut: 202, corps: { lance: true, depuis }, source: "fictif (en mémoire)" };
+  }
   if (fn === "chat") return reponseChatBanc(corps && typeof corps === "object" ? corps : {});
   if (fn === "favoris") return reponseFavoris(null, corps && typeof corps === "object" ? corps : {});
   if (fn === "mes-commandes") return mesCommandesBanc({ methode: "POST", corps: corps && typeof corps === "object" ? corps : {}, fichiers: FICHIERS_FICTIFS });

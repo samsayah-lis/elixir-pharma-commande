@@ -13,7 +13,7 @@ const lignesDepuis = depuis => [...base, ["display_type", "=", false], ["product
 export async function lireActivite(deps = {}) {
   const depuis = dateOdoo(new Date(maintenantDe(deps) - 365 * JOUR));
   const lire = async (model, method, args, kwargs) => {
-    const rows = await (deps.odoo || odoo)(model, method, args, { ...kwargs, context: contexte }, { timeoutMs: 5000 });
+    const rows = await (deps.odoo || odoo)(model, method, args, { ...kwargs, context: contexte }, { timeoutMs: deps.delaiOdooMs ?? 5000 });
     if (!Array.isArray(rows)) throw new Error("Activité Odoo invalide");
     return rows;
   };
@@ -77,7 +77,7 @@ export async function lireVentes(deps = {}) {
   const rows = await (deps.odoo || odoo)("sale.order.line", "read_group", [[...lignesDepuis(depuis),
     ["order_partner_id.commercial_partner_id.cip", "!=", false]]], {
     fields: ["product_id", "product_uom_qty:sum", "create_date:min", "derniere:max(create_date)"], groupby: ["product_id"], lazy: false, context: contexte,
-  }, { timeoutMs: 6000 });
+  }, { timeoutMs: deps.delaiOdooMs ?? 6000 });
   if (!Array.isArray(rows)) throw new Error("Ventes Odoo invalides");
   // Plusieurs articles Odoo peuvent porter le même CIP : une seule ligne écrite par produit.
   const ventes = new Map();

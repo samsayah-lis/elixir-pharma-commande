@@ -1,8 +1,10 @@
-import { rupturesAPrevoir, dejaEnRupture } from "./admin-suggestions.js";
-import React, { useState } from "react";
+import { rupturesAPrevoir, dejaEnRupture, suivreCalcul } from "./admin-suggestions.js";
+import React, { useState, useEffect, useRef } from "react";
 import { T, alpha, tone } from "../theme.js";
 
 export default function AdminSearchML({ adminFetch }) {
+  const calculControleur = useRef(null);
+  useEffect(() => () => calculControleur.current?.abort(), []);
   const [searchML, setSearchML] = useState({ trending: [], zeroResults: [], funnel: null, stats: null, loading: false });
   const [mlCompute, setMlCompute] = useState({ running: false, result: null });
   const [mlRuptures, setMlRuptures] = useState([]);
@@ -42,17 +44,32 @@ export default function AdminSearchML({ adminFetch }) {
   };
 
   const runMLCompute = async () => {
+    calculControleur.current?.abort();
+    const controleur = new AbortController();
+    calculControleur.current = controleur;
+    const { signal } = controleur;
     setMlCompute({ running: true, result: null });
     try {
       const res = await adminFetch("/.netlify/functions/ml-recommend", {
         method: "POST",
-        body: JSON.stringify({ action: "compute" }),
+        body: JSON.stringify({ action: "compute" }), signal,
       });
-      const data = await res.json();
+      let data = await res.json();
+      if (res.status === 409) data = { error: "Un calcul est déjà en cours." };
+      else if (res.status === 202) {
+        const suivi = await suivreCalcul({ depuis: data.depuis, lire: async () => {
+          signal.throwIfAborted();
+          const r = await adminFetch("/.netlify/functions/ml-recommend?mode=calcul", { signal });
+          if (!r.ok) throw new Error("État indisponible");
+          return (await r.json()).calcul;
+        } });
+        data = suivi.etat === "termine" ? suivi.resultat : { error: suivi.etat === "erreur" ? suivi.message : "Le calcul continue en arrière-plan. Rechargez la page dans quelques minutes." };
+      }
+      if (signal.aborted) return;
       setMlCompute({ running: false, result: data });
       loadMLData();
     } catch (e) {
-      setMlCompute({ running: false, result: { error: e.message } });
+      if (!signal.aborted) setMlCompute({ running: false, result: { error: e.message } });
     }
   };
 

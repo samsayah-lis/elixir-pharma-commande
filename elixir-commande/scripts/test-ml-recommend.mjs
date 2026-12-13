@@ -49,7 +49,7 @@ globalThis.fetch = async (url, opts = {}) => {
     { cip_a: "A", cip_b: 'mauvais),x', lift: 2, confidence: 1 }, { cip_a: "A", cip_b: "PROD-B._", lift: 2, confidence: 1 }]);
   throw new Error(`Requête non simulée : ${url}`);
 };
-const { lireCommandes, calculerHabitudes, aRenouveler, handler } = await import("../netlify/functions/ml-recommend.js");
+const { lireCommandes, calculerHabitudes, aRenouveler, handler, traiter } = await import("../netlify/functions/ml-recommend.js");
 const event = { httpMethod: "POST", headers: { authorization: "Bearer jeton-admin" }, body: JSON.stringify({ action: "compute" }) };
 const lectures = () => appels.filter(a => a.u.pathname.endsWith("/elixir_orders"));
 await test("2 350 commandes : trois pages, total exact et ordre conservé", async () => {
@@ -138,6 +138,38 @@ await test("filtres CIP protégés dans reorder, recommandations et ruptures", a
   await handler(event);
   const filtres = appels.filter(a => a.u.searchParams.has("cip")).map(a => a.u.searchParams.get("cip"));
   assert.equal(filtres.length, 3); assert(filtres.every(f => f === 'in.("PROD-B._")'));
+});
+await test("compute : lancement réussi, 202 sans lecture ni écriture de calcul", async () => {
+  reset(); const res = await traiter(event, { lancerCalcul: async () => true });
+  assert.equal(res.statusCode, 202); const body = JSON.parse(res.body);
+  assert.equal(body.lance, true); assert(Number.isFinite(Date.parse(body.depuis)));
+  assert.equal(lectures().length, 0); assert(!appels.some(a => a.methode === "POST"));
+});
+await test("compute : lancement impossible, repli sous verrou partagé", async () => {
+  reset(0); let verrou = false;
+  const res = await traiter(event, { lancerCalcul: async () => false, avecVerrou: async (fn, duree, cle) => {
+    verrou = true; assert.equal(duree, 14 * 60000); assert.equal(cle, "ml:lock"); return { resultat: await fn() };
+  } });
+  assert.equal(res.statusCode, 200); assert.equal(JSON.parse(res.body).success, true); assert(verrou);
+});
+await test("compute : verrou occupé, 409", async () => {
+  reset(0); const res = await traiter(event, { lancerCalcul: async () => false, avecVerrou: async () => ({ occupe: true }) });
+  assert.equal(res.statusCode, 409); assert.deepEqual(JSON.parse(res.body), { error: "Un calcul est déjà en cours." });
+});
+await test("mode calcul : admin et no-store ; lecture impossible devient null", async () => {
+  reset(); const evt = { ...event, httpMethod: "GET", queryStringParameters: { mode: "calcul" } };
+  for (const panne of [false, true]) {
+    const res = await traiter(evt, { kvGet: async cle => { assert.equal(cle, "ml:calcul"); if (panne) throw new Error("panne"); return { etat: "en_cours" }; } });
+    assert.equal(res.statusCode, 200); assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.deepEqual(JSON.parse(res.body), { calcul: panne ? null : { etat: "en_cours" } });
+  }
+  const sansJeton = await traiter({ ...evt, headers: {} }, { kvGet: async () => { throw new Error("ne doit pas être lu"); } });
+  assert.equal(sansJeton.statusCode, 403);
+  const ancienFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => reponse({ id: "compte-fictif", app_metadata: {} });
+    assert.equal((await traiter(evt)).statusCode, 403);
+  } finally { globalThis.fetch = ancienFetch; }
 });
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exitCode = ko ? 1 : 0;
