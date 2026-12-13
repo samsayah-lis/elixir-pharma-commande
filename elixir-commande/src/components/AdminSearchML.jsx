@@ -1,3 +1,4 @@
+import { rupturesAPrevoir, dejaEnRupture } from "./admin-suggestions.js";
 import React, { useState } from "react";
 import { T, alpha, tone } from "../theme.js";
 
@@ -214,7 +215,11 @@ export default function AdminSearchML({ adminFetch }) {
           <div style={{fontWeight:700,fontSize:15,color:T.danger,marginBottom:4}}>⚠️ Prédictions de rupture</div>
           <div style={{fontSize:11,color:T.inkMute,marginBottom:12}}>Vélocité vente vs stock actuel</div>
           <div style={{maxHeight:400,overflowY:"auto"}}>
-            {mlRuptures.map((r, i) => (
+            {[["À prévoir sous 14 jours", rupturesAPrevoir(mlRuptures, mlRuptures.length)],
+              ["Déjà en rupture", dejaEnRupture(mlRuptures, mlRuptures.length)]].filter(([, lignes]) => lignes.length > 0).map(([titre, lignes]) => (
+              <React.Fragment key={titre}>
+                <h4 style={{fontSize:13,color:T.petrol,margin:"12px 0 4px"}}>{titre}</h4>
+                {lignes.map((r, i) => (
               <div key={i} style={{display:"flex",alignItems:"center",gap:12,padding:"8px 0",borderBottom:"1px solid var(--line-soft)"}}>
                 <span style={{
                   fontSize:11,fontWeight:700,borderRadius:4,padding:"2px 8px",minWidth:60,textAlign:"center",
@@ -227,6 +232,8 @@ export default function AdminSearchML({ adminFetch }) {
                 </div>
                 <span style={{fontWeight:700,fontSize:12,color:T.inkMute}}>{r.list_price ? parseFloat(r.list_price).toFixed(2)+" €" : ""}</span>
               </div>
+                ))}
+              </React.Fragment>
             ))}
           </div>
         </div>

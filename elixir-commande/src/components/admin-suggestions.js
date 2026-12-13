@@ -11,8 +11,14 @@ export function pharmaciesARelancer(segments, max = 8) {
 }
 
 export function rupturesAPrevoir(predictions, max = 8) {
-  return [...predictions]
+  return predictions.filter(p => p.level !== "rupture" && p.days_before_rupture > 0)
     .sort((a, b) => a.days_before_rupture - b.days_before_rupture || b.velocity - a.velocity)
+    .slice(0, max);
+}
+
+export function dejaEnRupture(predictions, max = 8) {
+  return predictions.filter(p => p.level === "rupture" || p.days_before_rupture <= 0)
+    .sort((a, b) => b.velocity - a.velocity)
     .slice(0, max);
 }
 

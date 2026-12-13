@@ -1,5 +1,5 @@
 // Hors ligne, Node seul : node scripts/test-admin-suggestions.mjs
-import { pharmaciesARelancer, rupturesAPrevoir, dernierCalcul } from "../src/components/admin-suggestions.js";
+import { pharmaciesARelancer, rupturesAPrevoir, dejaEnRupture, dernierCalcul } from "../src/components/admin-suggestions.js";
 let ok = 0, ko = 0;
 const eq = (label, got, exp) => { if (JSON.stringify(got) === JSON.stringify(exp)) ok++; else { ko++; console.log("✗", label, "→", JSON.stringify(got), "attendu", JSON.stringify(exp)); } };
 const pharmacie = { pharmacy_name: "Pharmacie du Centre", pharmacy_cip: "0012345", total_orders: 3, total_ca: 100, avg_interval_days: 20, days_since_last: 31 };
@@ -32,11 +32,25 @@ const predictions = [
   { cip: "c", days_before_rupture: 3, velocity: 8, stock: 24 },
 ];
 const copiePredictions = JSON.stringify(predictions);
-eq("tri délai puis vitesse décroissante", rupturesAPrevoir(predictions).map(p => p.cip), ["b", "c", "a"]);
-eq("champs rupture conservés", rupturesAPrevoir(predictions, 1), [predictions[1]]);
+eq("tri délai puis vitesse décroissante", rupturesAPrevoir(predictions).map(p => p.cip), ["c", "a"]);
+eq("champs rupture conservés", rupturesAPrevoir(predictions, 1), [predictions[2]]);
 eq("maximum zéro ruptures", rupturesAPrevoir(predictions, 0), []);
 eq("maximum par défaut ruptures", rupturesAPrevoir(Array.from({ length: 10 }, () => predictions[0])).length, 8);
 eq("ruptures vides", rupturesAPrevoir([]), []);
+eq("déjà en rupture, champs conservés", dejaEnRupture(predictions), [predictions[1]]);
+eq("déjà en rupture vide", dejaEnRupture([]), []);
+eq("déjà en rupture maximum zéro", dejaEnRupture(predictions, 0), []);
+eq("déjà en rupture maximum par défaut", dejaEnRupture(Array.from({ length: 10 }, () => predictions[1])).length, 8);
+const bornes = [
+  { cip: "zero", days_before_rupture: 0, level: "critical", velocity: 5 },
+  { cip: "negatif", days_before_rupture: -1, velocity: 10 },
+  { cip: "rupture", days_before_rupture: 2, level: "rupture", velocity: 7 },
+  { cip: "un", days_before_rupture: 1, level: "critical", velocity: 2 },
+  { cip: "quatorze", days_before_rupture: 14, level: "warning", velocity: 3 },
+];
+eq("à venir : jours positifs et niveau hors rupture", rupturesAPrevoir(bornes).map(p => p.cip), ["un", "quatorze"]);
+eq("déjà : niveau rupture OU jours non positifs, tri vitesse", dejaEnRupture(bornes).map(p => p.cip), ["negatif", "rupture", "zero"]);
+eq("déjà : coupe après tri", dejaEnRupture(bornes, 1).map(p => p.cip), ["negatif"]);
 eq("prédictions non modifiées", JSON.stringify(predictions), copiePredictions);
 eq("date vide", dernierCalcul([], []), null);
 eq("dates absentes ou invalides", dernierCalcul([{}, { updated_at: "invalide" }], [{ updated_at: null }]), null);

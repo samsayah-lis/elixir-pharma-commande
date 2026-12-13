@@ -403,9 +403,20 @@ export async function traiter(event, deps = {}) {
     const auth = await verifyAdmin(event);
     if (auth.error) return { ...auth.error, headers: { ...auth.error.headers, "Cache-Control": "no-store" } };
     if (params.mode === "ruptures") {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?order=days_before_rupture.asc,velocity.desc&limit=50`, { headers: H });
-      const data = await res.json();
-      const predictions = Array.isArray(data) ? data : [];
+      const groupes = await Promise.all([
+        "level=neq.rupture&order=days_before_rupture.asc,velocity.desc&limit=50",
+        "level=eq.rupture&order=velocity.desc&limit=50",
+      ].map(async filtre => {
+        try {
+          const res = await fetch(`${SUPABASE_URL}/rest/v1/ec_rupture_predictions?${filtre}`, { headers: H });
+          if (!res.ok) return [];
+          const data = await res.json();
+          return Array.isArray(data) ? data : [];
+        } catch { return []; }
+      }));
+      // un produit n'appartient qu'à un groupe : une seule ligne par CIP, quoi que renvoie la base
+      const vus = new Set();
+      const predictions = groupes.flat().filter(p => !vus.has(p.cip) && vus.add(p.cip));
       // fiche article Odoo de chaque produit (lien « Fiche Odoo » de l'admin, 13/12/2026) : identifiant lu dans odoo_catalog ;
       // lecture en échec : la liste part sans lien
       try {

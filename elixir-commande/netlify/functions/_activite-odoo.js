@@ -110,5 +110,8 @@ export function rupturesDepuisVentes(ventes, stockParCip, maintenant = new Date(
       level: jours <= 0 ? "rupture" : jours <= 7 ? "critical" : "warning", order_count: v.order_count,
       list_price: produit.list_price || 0, updated_at: maintenant.toISOString() });
   }
-  return predictions.sort((a, b) => a.days_before_rupture - b.days_before_rupture || b.velocity - a.velocity).slice(0, 300);
+  const deja = predictions.filter(p => p.level === "rupture").sort((a, b) => b.velocity - a.velocity).slice(0, 150);
+  const avenir = predictions.filter(p => p.level !== "rupture" && p.days_before_rupture > 0)
+    .sort((a, b) => a.days_before_rupture - b.days_before_rupture || b.velocity - a.velocity).slice(0, 150);
+  return [...deja, ...avenir];
 }

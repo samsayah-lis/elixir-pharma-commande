@@ -182,8 +182,8 @@ function getCalcule(fn, q) {
       if (q.trending) return { trending: [["doliprane", 41, 12], ["serum physiologique", 33, 8], ["masque ffp2", 21, 4], ["biseptine", 17, 3]].map(([query, count, avg_results]) => ({ query, count, avg_results })) };
       return undefined;
     case "ml-recommend": {
-      if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, ...(i % 3 === 2 ? {} : { odoo_tmpl_id: 9000 + i }), stock: [0, 4, 12, 30, 18, 60, 45][i],
-        velocity: [3.2, 2.1, 2.4, 3.5, 1.6, 4.4, 3.1][i], days_before_rupture: [0, 2, 5, 9, 11, 14, 14][i], level: i === 0 ? "rupture" : i < 3 ? "critical" : "warning",
+      if (q.mode === "ruptures") return { predictions: echantillon(["otc"], 7, 20).map((p, i) => ({ cip: p.cip, name: p.name, ...(i % 3 === 2 ? {} : { odoo_tmpl_id: 9000 + i }), stock: [0, 0, 0, 30, 18, 60, 45][i],
+        velocity: [3.2, 2.1, 2.4, 3.5, 1.6, 4.4, 3.1][i], days_before_rupture: [0, 0, 0, 7, 11, 14, 14][i], level: i < 3 ? "rupture" : i === 3 ? "critical" : "warning",
         order_count: 30 - i * 3, list_price: p.pv || p.pn, updated_at: new Date(Date.now() - 26 * 3600e3).toISOString() })) };
       if (q.mode === "segments") return { segments: PHARMACIES_EXEMPLE.map(([name, cip], i) => ({ pharmacy_cip: cip, pharmacy_name: name,
         segment: ["regulier", "dormant", "gros_generaliste", "parapharmacie", "nouveau"][i % 5], score: 90 - i * 6, total_orders: i % 5 === 4 ? 1 : 4 + i * 2,

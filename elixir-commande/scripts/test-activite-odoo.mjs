@@ -78,16 +78,26 @@ await test("ruptures : catalogue, trois lignes, plancher de sept jours, niveaux 
     level: "rupture", order_count: 3, list_price: 2, updated_at: T.toISOString() });
   assert.equal(rupturesDepuisVentes([vente("rupture", { premiere: new Date(+T - 70 * J) })], stock, T)[0].velocity, 1);
 });
-await test("ruptures : tri jours puis vitesse, plafond 300", () => {
+await test("ruptures : 150 déjà et 150 à venir, ordre indépendant de chaque groupe", () => {
   const ventes = Array.from({ length: 305 }, (_, i) => vente(String(i), { total_qty: 7 * (i + 1) }));
-  const stock = Object.fromEntries(ventes.map(v => [v.cip, { available: 0 }]));
-  const p = rupturesDepuisVentes(ventes, stock, T);
-  assert.equal(p.length, 300); assert.equal(p[0].cip, "304"); assert.equal(p.at(-1).cip, "5");
+  const avenir = Array.from({ length: 305 }, (_, i) => vente(`avenir${i}`, { total_qty: 7 * (i + 1) }));
+  const stock = Object.fromEntries([...ventes.map(v => [v.cip, { available: 0 }]),
+    ...avenir.map((v, i) => [v.cip, { available: (i + 1) * (1 + i % 14) }])]);
+  const p = rupturesDepuisVentes([...ventes, ...avenir], stock, T);
+  assert.equal(p.length, 300);
+  assert.equal(p.slice(0, 150).every(x => x.level === "rupture"), true);
+  assert.equal(p[0].cip, "304"); assert.equal(p[149].cip, "155");
+  const attendus = avenir.map((v, i) => ({ cip: v.cip, jours: 1 + i % 14, vitesse: i + 1 }))
+    .sort((a, b) => a.jours - b.jours || b.vitesse - a.vitesse).slice(0, 150);
+  assert.deepEqual(p.slice(150).map(x => x.cip), attendus.map(x => x.cip));
+  assert(p.slice(150).every(x => x.days_before_rupture >= 1 && x.days_before_rupture <= 14));
+  assert.equal(rupturesDepuisVentes(ventes, stock, T).length, 150);
+  assert.equal(rupturesDepuisVentes(avenir, stock, T).length, 150);
 });
 
-let appels, commandes, stockActifs, stockPic, panneSite;
+let appels, commandes, stockActifs, stockPic, panneSite, groupesRuptures, panneGroupe, lecturesActives, lecturesPic;
 function reset() {
-  appels = []; commandes = []; stockActifs = 0; stockPic = 0; panneSite = false;
+  appels = []; commandes = []; stockActifs = 0; stockPic = 0; panneSite = false; groupesRuptures = {}; panneGroupe = null; lecturesActives = 0; lecturesPic = 0;
 }
 globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(url), method = opts.method || "GET";
@@ -105,10 +115,22 @@ globalThis.fetch = async (url, opts = {}) => {
     await new Promise(r => setTimeout(r, 1)); stockActifs--;
     const cips = JSON.parse(`[${u.searchParams.get("cip").slice(4, -1)}]`);
     assert(cips.length <= 200);
-    return reponse(cips.map(cip => ({ cip, name: "Produit fictif", available: 0, list_price: 2 })));
+    return reponse(cips.map(cip => ({ cip, name: "Produit fictif", available: 0, list_price: 2,
+      ...(u.searchParams.get("select") === "cip,odoo_tmpl_id" ? { odoo_tmpl_id: 123 } : {}) })));
   }
   if (["POST", "DELETE"].includes(method)) return reponse({});
-  if (["/rest/v1/ec_pharmacy_segments", "/rest/v1/ec_rupture_predictions"].includes(u.pathname)) return reponse([]);
+  if (u.pathname === "/rest/v1/ec_rupture_predictions") {
+    const groupe = u.searchParams.get("level");
+    lecturesActives++; lecturesPic = Math.max(lecturesPic, lecturesActives);
+    await new Promise(r => setTimeout(r, groupe === "neq.rupture" ? 5 : 1)); lecturesActives--;
+    if (panneGroupe?.groupe === groupe) {
+      if (panneGroupe.type === "reseau") throw new Error("panne fictive");
+      if (panneGroupe.type === "json") return new Response("illisible", { status: 200 });
+      return reponse({}, panneGroupe.type === "statut" ? 503 : 200);
+    }
+    return reponse(groupesRuptures[groupe] || []);
+  }
+  if (u.pathname === "/rest/v1/ec_pharmacy_segments") return reponse([]);
   throw new Error(`Lecture non simulée ${url}`);
 };
 const event = { httpMethod: "POST", headers: { authorization: "Bearer fictif" }, body: JSON.stringify({ action: "compute" }) };
@@ -123,7 +145,7 @@ await test("compute : Odoo, quatre tables en lots de 500, stock par groupes de h
   const res = await traiter(event, { maintenant: () => T, lireActivite: async () => act, lireVentes: async () => ventes });
   assert.equal(res.statusCode, 200); const body = JSON.parse(res.body);
   assert.equal(body.segments.source, "odoo"); assert.equal(body.ruptures.source, "odoo");
-  assert.equal(body.segments.computed, 501); assert.equal(body.ruptures.computed, 300); assert.equal(stockPic, 8);
+  assert.equal(body.segments.computed, 501); assert.equal(body.ruptures.computed, 150); assert.equal(stockPic, 8);
   assert.deepEqual(ecritures("ec_pharmacy_segments").map(a => JSON.parse(a.opts.body).length), [500, 1]);
   assert.deepEqual(ecritures("pharmacy_patterns").map(a => JSON.parse(a.opts.body).length), [500, 500, 2]);
   assert.deepEqual(ecritures("product_associations").map(a => JSON.parse(a.opts.body).length), [500, 1]);
@@ -156,12 +178,28 @@ await test("compute : injection odoo et repli indépendant des deux sources", as
   assert.equal(res.statusCode, 200); const body = JSON.parse(res.body);
   assert.equal(body.segments.source, "odoo"); assert.equal(body.ruptures.source, "site");
 });
-await test("modes admin : 1000 segments et ruptures triées aussi par vitesse", async () => {
-  reset();
-  for (const mode of ["segments", "ruptures"]) await traiter({ ...event, httpMethod: "GET", queryStringParameters: { mode } });
+await test("modes admin : 1000 segments, deux lectures de ruptures parallèles, ordre et jointure complète", async () => {
+  reset(); groupesRuptures = { "neq.rupture": [{ cip: "1234567", level: "critical", days_before_rupture: 2 }],
+    "eq.rupture": [{ cip: "7654321", level: "rupture", days_before_rupture: 0 }] };
+  await traiter({ ...event, httpMethod: "GET", queryStringParameters: { mode: "segments" } });
+  const res = await traiter({ ...event, httpMethod: "GET", queryStringParameters: { mode: "ruptures" } });
+  assert.equal(res.statusCode, 200); assert.equal(lecturesPic, 2);
+  assert.deepEqual(JSON.parse(res.body).predictions.map(p => [p.cip, p.odoo_tmpl_id]), [["1234567", 123], ["7654321", 123]]);
   const seg = appels.find(a => a.u.pathname.endsWith("/ec_pharmacy_segments")); assert.equal(seg.u.searchParams.get("limit"), "1000");
-  const rupt = appels.find(a => a.u.pathname.endsWith("/ec_rupture_predictions")); assert.equal(rupt.u.searchParams.get("order"), "days_before_rupture.asc,velocity.desc");
+  const rupt = appels.filter(a => a.u.pathname.endsWith("/ec_rupture_predictions"));
+  assert.deepEqual(rupt.map(a => [a.u.searchParams.get("level"), a.u.searchParams.get("order"), a.u.searchParams.get("limit")]),
+    [["neq.rupture", "days_before_rupture.asc,velocity.desc", "50"], ["eq.rupture", "velocity.desc", "50"]]);
+  const jointure = appels.find(a => a.u.pathname.endsWith("/odoo_catalog"));
+  assert.equal(jointure.u.searchParams.get("cip"), 'in.("1234567","7654321")');
 });
+for (const groupe of ["eq.rupture", "neq.rupture"]) for (const type of ["statut", "reseau", "json", "corps"]) {
+  await test(`ruptures : échec ${type} de ${groupe}, autre groupe conservé`, async () => {
+    reset(); groupesRuptures = { "neq.rupture": [{ cip: "1234567" }], "eq.rupture": [{ cip: "7654321" }] }; panneGroupe = { groupe, type };
+    const res = await traiter({ ...event, httpMethod: "GET", queryStringParameters: { mode: "ruptures" } });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body).predictions.map(p => p.cip), [groupe === "eq.rupture" ? "1234567" : "7654321"]);
+  });
+}
 await test("Odoo sans réponse : attente bornée et repli site 200", async () => {
   reset(); const debut = Date.now();
   const sansReponse = () => new Promise(() => {});

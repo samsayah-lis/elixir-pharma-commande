@@ -4,7 +4,7 @@ import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide from "./ui/EtatVide.jsx";
 import { compterVues } from "./admin-commandes.js";
-import { pharmaciesARelancer, rupturesAPrevoir, dernierCalcul } from "./admin-suggestions.js";
+import { pharmaciesARelancer, rupturesAPrevoir, dejaEnRupture, dernierCalcul } from "./admin-suggestions.js";
 import CipCell from "./ui/CipCell.jsx";       // CIP copié d'un clic (à coller dans Odoo, un tableur, un bon de commande)
 import CopieCips from "./ui/CopieCips.jsx";   // « Copier les CIP » de la liste entière
 
@@ -91,6 +91,7 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
   const compteurs = compterVues(orders);
   const dateCalcul = dernierCalcul(donnees.segments.data, donnees.predictions.data);
   const ruptures = rupturesAPrevoir(donnees.predictions.data);
+  const deja = dejaEnRupture(donnees.predictions.data);
   const chargement = LECTURES.some(({ cle }) => donnees[cle].loading);
   const erreurCalcul = donnees.segments.error || donnees.predictions.error;
   return (
@@ -116,10 +117,14 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
           cle: p.pharmacy_cip, nom: p.pharmacy_name || p.pharmacy_cip,
           detail: `d'habitude tous les ${nombre(p.avg_interval_days)} j · dernière commande il y a ${nombre(p.days_since_last)} j`,
         }))} />
-        <CarteSuggestions titre="Ruptures à prévoir" icone="gelule" etat={donnees.predictions} vide="Aucune rupture à prévoir." lignes={ruptures.map(p => ({
+        <CarteSuggestions titre="Ruptures à prévoir sous 14 jours" icone="gelule" etat={donnees.predictions} vide="Aucune rupture à prévoir sous 14 jours." lignes={ruptures.map(p => ({
           cle: p.cip, nom: p.name || p.cip, cip: p.cip, lien: ficheOdoo(p.odoo_tmpl_id),
-          detail: `Stock : ${nombre(p.stock)} · ${p.level === "rupture" || p.stock <= 0 ? "en rupture" : `≈ ${nombre(p.days_before_rupture)} j de stock`}`,
+          detail: `Stock : ${nombre(p.stock)} · ≈ ${nombre(p.days_before_rupture)} j de stock`,
         }))} action={<CopieCips lignes={ruptures.map(p => ({ cip: p.cip, qty: 1 }))} libelle="Copier les CIP" compact />} />
+        <CarteSuggestions titre="Déjà en rupture, les plus demandés" icone="gelule" etat={donnees.predictions} vide="Aucun produit demandé en rupture." lignes={deja.map(p => ({
+          cle: p.cip, nom: p.name || p.cip, cip: p.cip, lien: ficheOdoo(p.odoo_tmpl_id),
+          detail: `Stock : ${nombre(p.stock)} · ≈ ${nombre(p.velocity)} unités demandées par jour`,
+        }))} action={<CopieCips lignes={deja.map(p => ({ cip: p.cip, qty: 1 }))} libelle="Copier les CIP" compact />} />
         <CarteSuggestions titre="Recherchés mais absents du catalogue" icone="recherche" etat={donnees.zero_results} vide="Aucune recherche sans résultat." lignes={donnees.zero_results.data.slice(0, 8).map(p => ({
           cle: p.query, nom: p.query, detail: `${nombre(p.count)} recherches en 30 jours`,
         }))} />
@@ -128,7 +133,7 @@ export default function AdminAujourdhui({ orders, adminFetch, flash, onOuvrir })
         <span style={{ color: T.inkMute, fontSize: 12 }}>{dateCalcul ? `Suggestions calculées le ${new Date(dateCalcul).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}` : chargement ? "Chargement de la date de calcul…" : erreurCalcul ? "Date de calcul indisponible" : "Suggestions jamais calculées"}</span>
         <button type="button" className="ex-btn-discret" disabled={calculEnCours || chargement} onClick={recalculer} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 12px", borderRadius: R.pill }}><Icone nom="actualiser" taille={16} />{calculEnCours ? "Calcul en cours…" : "Recalculer"}</button>
       </div>
-      <p style={{ color: T.inkMute, fontSize: 12 }}>Calculées à partir des commandes passées sur le site.</p>
+      <p style={{ color: T.inkMute, fontSize: 12 }}>Pharmacies à relancer et ruptures : toutes les commandes (site, logiciel de l’officine, saisie par Elixir), lues dans Odoo. Recherches : celles du site.</p>
     </div>
   );
 }
