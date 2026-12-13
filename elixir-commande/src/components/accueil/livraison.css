@@ -1,18 +1,21 @@
 /* hauteur réservée dès l'attente de la réponse : la vitrine du dessous ne saute pas à l'arrivée du bandeau */
-.acc-liv-bandeau { min-height: 204px; box-sizing: border-box; margin-bottom: 16px; position: relative; display: flex; align-items: center; gap: 20px; overflow: hidden; min-width: 0; padding: 28px 32px; border-radius: 26px; background: color-mix(in srgb, var(--mint) 48%, var(--paper)); color: var(--ink); }
+/* bandeau compact (demande de Zineb du 13/12/2026 : remonter le slider des promos) : heure limite et temps restant sur une
+   même rangée, illustration à hauteur fixe ; min-height = hauteur réelle, gardée par le gabarit vide (pas de saut) */
+.acc-liv-bandeau { min-height: 136px; box-sizing: border-box; margin-bottom: 16px; position: relative; display: flex; align-items: center; gap: 20px; overflow: hidden; min-width: 0; padding: 14px 28px; border-radius: 22px; background: color-mix(in srgb, var(--mint) 48%, var(--paper)); color: var(--ink); }
 .acc-liv-contenu { flex: 1 1 55%; min-width: 0; }
-.acc-liv-surtitre { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--teal); font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+.acc-liv-surtitre { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; color: var(--teal); font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
 .acc-liv-surtitre svg { flex-shrink: 0; }
-.acc-liv-titre { margin: 0 0 10px; font-size: clamp(26px, 3vw, 38px); line-height: 1.15; font-weight: 800; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.acc-liv-titre { margin: 0 0 8px; font-size: clamp(24px, 2.4vw, 30px); line-height: 1.15; font-weight: 800; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .acc-liv-titre span { display: inline-block; font-size: .56em; font-weight: 550; letter-spacing: -.01em; color: var(--teal); }
-.acc-liv-limite { margin: 0 0 16px; font-size: 15px; color: var(--ink-soft); }
+.acc-liv-limite { display: inline-block; vertical-align: middle; margin: 0 14px 0 0; font-size: 15px; color: var(--ink-soft); }
 .acc-liv-limite strong { color: var(--ink); }
-.acc-liv-reste { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; box-sizing: border-box; padding: 9px 13px; border-radius: 999px; background: var(--surface); color: var(--teal); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.acc-liv-froid { margin: 12px 0 0; color: var(--ink-soft); font-size: 12px; }
-.acc-liv-paysage { display: block; flex: 0 1 43%; width: 43%; max-width: 480px; height: auto; }
+.acc-liv-reste { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; box-sizing: border-box; vertical-align: middle; padding: 6px 12px; border-radius: 999px; background: var(--surface); color: var(--teal); font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.acc-liv-froid { margin: 8px 0 0; color: var(--ink-soft); font-size: 12px; }
+.acc-liv-paysage { display: block; flex: 0 0 auto; width: auto; height: 108px; max-width: 43%; }
 .acc-liv-lu { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (max-width: 699px) {
-  .acc-liv-bandeau { min-height: 196px; padding: 24px 20px; border-radius: 22px; }
+  .acc-liv-bandeau { min-height: 144px; padding: 14px 18px; border-radius: 20px; }   /* heure limite et temps restant sur deux rangées */
+  .acc-liv-limite { margin-bottom: 6px; }
   .acc-liv-paysage { display: none; }
   .acc-liv-contenu { flex-basis: 100%; }
 }
