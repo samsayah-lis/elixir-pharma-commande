@@ -1,3 +1,5 @@
+import { useAlertesRetour } from "./alertes-retour.js";
+import AlerteRetour from "./components/AlerteRetour.jsx";
 import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { applyTiers, TierBadge, jaugePaliers, grillePaliers, delaisLivraison } from "./tiers.jsx";
@@ -1705,6 +1707,8 @@ function SitePharmacie() {
   // Préchargement : sur l'accueil, GET des offres dès l'identité connue, en parallèle de products-get et du chunk (que
   // React.lazy charge au premier rendu) : pas de cascade chunk → données
   const identiteAccueil = actingFor ? `a${actingFor.odoo_id}` : (onboardingDone && pharmacyEmail ? `p${pharmacyEmail}:${jetonVersion}` : "");
+  const alertesRetour = useAlertesRetour({ appel: appelAuthentifie, cip: pharmacyCip, email: pharmacyEmail, identite: identiteAccueil });
+  useEffect(() => { if (activeTab === "accueil") alertesRetour.relire(); }, [activeTab, alertesRetour.relire]);
   useEffect(() => { if (identiteAccueil && activeTab === "accueil") lireOffres(appelAuthentifie, identiteAccueil); }, [identiteAccueil, activeTab]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const cat = CATALOG_WITH_ADMIN[activeTab];
@@ -2845,7 +2849,7 @@ function SitePharmacie() {
                 promos={promoSections}
                 ouvrirMesCommandes={pharmacyCip && pharmacyCip !== "0" ? () => { setShowMyOrders(true); fetchMyOrders(); } : null}
                 dateFin={dateFin}
-                officine={{ renouveler: reorderSuggestions, favoris: favorites, basculerFavori: toggleFav, appel: appelAuthentifie, cip: pharmacyCip, nom: pharmacyName }}
+                officine={{ alertes: alertesRetour, renouveler: reorderSuggestions, favoris: favorites, basculerFavori: toggleFav, appel: appelAuthentifie, cip: pharmacyCip, nom: pharmacyName }}
                 gp={{ autorise: gpAllowed === true && !actingFor, ouvertes: gpOuvertes, attente: gpAllowed === null && !actingFor }}
                 alertes={notif?.carte && !actingFor ? <CarteNotifications appel={appelAuthentifie} identite={identiteNotif} etat={notif} mobile={isMobile} onOuvrir={ouvrirNotifications} onEtat={setNotif} /> : null}
               />
@@ -3326,7 +3330,7 @@ function SitePharmacie() {
                                   sous 768 px (lot 9) : 40 px au doigt (classes ex-qte-* / ex-qte-champ), écart de 4 px pour
                                   tenir dans une carte de 172 px (deux colonnes à 375 px). Revue (§ 20) : « − » / « + » dessinés
                                   en CSS (ex-ico, aucun nœud SVG sur les 675 cartes OTC) et nommés avec le produit */}
-                              {qty === 0 ? (
+                              {qty === 0 ? (stockAttributs.disabled && alertesRetour.pret ? <AlerteRetour variante="carte" produit={p} alertes={alertesRetour} /> :
                                 <button {...stockAttributs}
                                   className={stockAttributs.disabled ? undefined : "ex-btn-petrole ex-ico ex-ico-plus"}
                                   onClick={handlePlus} aria-label={stockAttributs.disabled ? `Rupture : ${p.name}` : `Ajouter ${p.name} au panier`}
@@ -3417,7 +3421,7 @@ function SitePharmacie() {
                           {p.name}
                           <DetailProduit produit={p} />
                           {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 5, whiteSpace: "normal" }}>{p.note}</span>}
-                          {isRupture && <span style={{ ...ui.badge("danger"), marginLeft: 5 }}><Icone nom="alerte" taille={11} />Rupture</span>}
+                          {isRupture && <><span style={{ ...ui.badge("danger"), marginLeft: 5 }}><Icone nom="alerte" taille={11} />Rupture</span><AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} /></>}
                         </div>
                         <div className="num" style={{ fontSize: 12, fontWeight: 700, color: T.ink, marginTop: 3 }}>{prixUnitaire(pnLigne, p.pn)} {p.pct ? <span style={ui.badge("promo")}>{fmtPct(p.pct)}</span> : null}{!jauge && <TierBadge tiers={tq} pn={p.pn} compact />}</div>
                       </div>
@@ -3480,7 +3484,7 @@ function SitePharmacie() {
                     ) : null;
                     const prixNet = <>{prixUnitaire(pnLigne, p.pn)}{!jauge && <TierBadge tiers={reglage.tiers} pn={p.pn} compact bloc />}</>;
 
-                    const ruptureBadge = isRupture ? <span style={{ ...ui.badge("danger"), marginLeft: 6, verticalAlign: "middle" }}><Icone nom="alerte" taille={11} />Rupture</span> : null;
+                    const ruptureBadge = isRupture ? <><span style={{ ...ui.badge("danger"), marginLeft: 6, verticalAlign: "middle" }}><Icone nom="alerte" taille={11} />Rupture</span><AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} /></> : null;
                     // contingentement : pastille sous la désignation, état court (la ligne garde sa hauteur) ; puis limite de quantité
                     // (menus promo, précommandes : docs/limites-promo.md)
                     const qL = <><Quota cip={p.cip} pas={pasLigne} forme="moyenne" />{limiteLigne(p.cip)}</>;

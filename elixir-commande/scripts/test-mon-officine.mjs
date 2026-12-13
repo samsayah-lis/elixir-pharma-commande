@@ -1,7 +1,7 @@
 // Hors ligne : assembly de resolution.js et de sa dépendance JSX par esbuild.
 import assert from "node:assert/strict";
 import { build } from "esbuild";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -42,8 +42,22 @@ try {
   assert.equal(groupes.retours.length, 1); assert.equal(groupes.retours[0].cip, "A"); assert.equal(groupes.retours[0].alerteCip, "alerte"); assert.equal(groupes.retours[0].quantite, 1);
   assert.equal(groupes.favoris.length, 2); assert.equal(groupes.favoris[1].commandable, false); assert.equal(groupes.favoris[0].quantite, 1);
   for (const v of [-10, 0, NaN, Infinity, undefined]) assert.equal(listes({ renouveler: [{ cip: "A", suggested_qty: v }] }, catalogue).renouveler[0].quantite, 1);
-  assert.deepEqual(listes(), { renouveler: [], retours: [], favoris: [] });
-  process.stdout.write("Mon officine : tous les tests passent.\n");
-} catch (e) { process.stderr.write(`${e.stack}\n`); code = 1; }
+  assert.deepEqual(listes(), { renouveler: [], retours: [], attente: [], favoris: [] });
+  const attente = listes({ retours: [{ cip: "ancien", retour_cip: "A", retour: true }], attente: [
+    { cip: "A" }, { cip: "ancien" }, { cip: "X", product_name: "Nom historique" },
+    { cip: "B", notified: true }, { cip: "C", retour: true }, null, { cip: 123 },
+  ] }, catalogue);
+  assert.deepEqual(attente.attente.map(l => l.cip), ["X"]);
+  assert.equal(attente.attente[0].nom, "Nom historique");
+  assert.equal(attente.attente[0].alerteCip, "X");
+  assert.equal(listes({ attente: [{ cip: "A", product_name: "Ancien" }] }, catalogue).attente[0].nom, "Produit A");
+  const source = readFileSync(new URL("../src/components/accueil/MonOfficine.jsx", import.meta.url), "utf8");
+  assert.match(source, /if \(!catalogueCharge\) return null/);
+  assert.doesNotMatch(source, /!premier\) return null|disabled=\{!groupes|restock-alert/);
+  assert.match(source, /const actif = choix \|\| premier/);
+  assert.match(source, /mo-vide/);
+  assert.match(source, /En attente de retour/);
+  process.stdout.write("Mon officine : 1 OK, 0 KO\n");
+} catch (e) { process.stderr.write(`${e.stack}\n`); code = 1; process.stderr.write("Mon officine : 0 OK, 1 KO\n"); }
 finally { rmSync(dossier, { recursive: true, force: true }); }
 process.exit(code);

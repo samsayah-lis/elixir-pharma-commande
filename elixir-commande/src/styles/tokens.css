@@ -290,6 +290,8 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .ex-saisie-pas { width: 30px; height: 30px; }
 .ex-saisie-qte { width: 52px; height: 30px; }
 .ex-saisie-ajouter, .ex-saisie-alerte { height: 32px; }
+/* « M’avertir du retour » dans les lignes des menus : compact à la souris, 40 px au doigt */
+.ex-alerte-ligne { height: 26px; }
 .ex-saisie-ajouter { min-width: 140px; }   /* place réservée : « Ajouter 1 234,56 € » tient sans décaler la ligne */
 /* tablette et petit portable (barre latérale comprise) : « Ajouter » sous la quantité, pour laisser la largeur au nom */
 @media (min-width: 768px) and (max-width: 1199px) {
@@ -316,7 +318,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
   .ex-saisie-pas { width: 40px; height: 40px; }
   .ex-saisie-qte { width: 56px; height: 40px; font-size: 16px !important; }
   .ex-saisie-ajouter { height: 44px; }
-  .ex-saisie-alerte { height: 40px; }
+  .ex-saisie-alerte, .ex-alerte-ligne { height: 40px; }
   .ex-saisie-ajouter { flex: 1 1 auto; min-width: 0; }
   /* recherche globale : nom sur toute la largeur, puis prix et « + Panier » */
   .ex-resultat { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "info info" "prix action"; gap: 8px 12px; padding: 10px 12px; }

@@ -1,42 +1,34 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useId, useRef, useState } from "react";
 import { Icone } from "../../icons.jsx";
 import CipCell from "../ui/CipCell.jsx";
 import { applyTiers } from "../../tiers.jsx";
+import { trierAlertes } from "../../alertes-retour.js";
 import { listes, palier } from "./mon-officine.js";
 import "./mon-officine.css";
 
 const ONGLETS = [["renouveler", "À renouveler"], ["retours", "De retour en stock"], ["favoris", "Favoris"]];
+const VIDES = {
+  renouveler: "Rien à renouveler pour l’instant. Vos produits commandés régulièrement sur le site apparaîtront ici.",
+  retours: "Aucun produit de retour en stock. Sur un produit en rupture, cliquez sur « M’avertir du retour » : il apparaîtra ici à son retour.",
+  favoris: "Aucun favori. Cliquez sur l’étoile d’un produit pour le retrouver ici.",
+};
 const euros = n => `${Number(n).toFixed(2).replace(".", ",")} €`;
 
 export default function MonOfficine({ officine = {}, catalogue, catalogueCharge, stockData, qteAuPanier = {}, onAjouter, onModifier, onOuvrirPanier, naviguer, voirDansSaisie, regleSaisie }) {
   const [ouvert, setOuvert] = useState(false), [choix, setChoix] = useState(null);
-  const [masques, setMasques] = useState(() => new Set()), [retours, setRetours] = useState([]);
+  const [masques, setMasques] = useState(() => new Set());
   const [erreur, setErreur] = useState(""), [retrait, setRetrait] = useState(null);
   const [tout, setTout] = useState(false);   // liste longue (favoris) : 12 lignes, puis le reste à la demande
-  const id = useId(), tabs = useRef({}), appel = useRef(officine.appel);
-  appel.current = officine.appel;
-  const cip = officine.cip;
-  useEffect(() => {
-    let annule = false;
-    setRetours([]);
-    if (cip && String(cip) !== "0" && appel.current) {
-      (async () => {
-        try {
-          const r = await appel.current(`/.netlify/functions/restock-alert?pharmacy_cip=${encodeURIComponent(cip)}`);
-          const data = r.ok ? await r.json() : [];
-          if (!annule) setRetours(Array.isArray(data) ? data.filter(a => a && typeof a.cip === "string" && a.retour) : []);
-        } catch { if (!annule) setRetours([]); }
-      })();
-    }
-    return () => { annule = true; };
-  }, [cip]);
-  const groupes = listes({ ...officine, retours, masques }, catalogue, stockData);
-  const premier = ONGLETS.find(([k]) => groupes[k].length)?.[0];
-  const actif = groupes[choix]?.length ? choix : premier;
-  if (!catalogueCharge || !premier) return null;
+  const id = useId(), tabs = useRef({});
+  const { retours, attente } = trierAlertes(officine.alertes?.lignes);
+  const groupes = listes({ ...officine, retours, attente, masques }, catalogue, stockData);
+  const premier = ONGLETS.find(([k]) => groupes[k].length)?.[0] || "renouveler";
+  const actif = choix || premier;
+  if (!catalogueCharge) return null;
+  const compteurAttente = k => k === "retours" && groupes.attente.length > 0 ? <small> · {groupes.attente.length} en attente</small> : null;
   const ouvrir = k => { setChoix(k || premier); setOuvert(true); };
   const touche = (e, k) => {
-    const disponibles = ONGLETS.map(([key]) => key).filter(key => groupes[key].length);
+    const disponibles = ONGLETS.map(([key]) => key);
     let i = disponibles.indexOf(k);
     if (e.key === "ArrowRight") i++;
     else if (e.key === "ArrowLeft") i--;
@@ -51,25 +43,32 @@ export default function MonOfficine({ officine = {}, catalogue, catalogueCharge,
     if (actif === "renouveler") { setMasques(s => new Set([...s, l.cip])); return; }
     setRetrait(l.cip); setErreur("");
     try {
-      const r = await appel.current(`/.netlify/functions/restock-alert?pharmacy_cip=${encodeURIComponent(cip)}&cip=${encodeURIComponent(l.alerteCip)}`, { method: "DELETE" });
-      if (!r.ok) throw new Error();
-      setRetours(rs => rs.filter(a => a.cip !== l.alerteCip));
-    } catch { setErreur("Impossible de retirer l’alerte. Réessayez."); }
+      if (!await officine.alertes?.retirer(l.alerteCip)) setErreur(officine.alertes?.erreurs?.[l.alerteCip] || "Alerte non enregistrée, réessayez");
+    } catch { setErreur("Alerte non enregistrée, réessayez"); }
     finally { setRetrait(null); }
   };
   return <section className="mo ex-carte" aria-labelledby={`${id}-titre`}>
     <div className="mo-entete">
       <h2 id={`${id}-titre`}>Pour mon officine</h2>
-      {!ouvert && <div className="mo-compteurs">{ONGLETS.map(([k, label]) => <button type="button" key={k} disabled={!groupes[k].length} onClick={() => ouvrir(k)} aria-controls={`${id}-contenu`} aria-expanded={false}>{label} <span className="mo-compte num">{groupes[k].length}</span></button>)}</div>}
+      {!ouvert && <div className="mo-compteurs">{ONGLETS.map(([k, label]) => <button type="button" key={k} onClick={() => ouvrir(k)} aria-controls={`${id}-contenu`} aria-expanded={false}>{label} <span className="mo-compte num">{groupes[k].length}</span>{compteurAttente(k)}</button>)}</div>}
       {ouvert && <button type="button" className="mo-catalogue" onClick={() => naviguer(catalogue?.laboratoires ? "laboratoires" : "saisie")}>Tout le catalogue →</button>}
       <button type="button" className="mo-deplier" aria-expanded={ouvert} aria-controls={`${id}-contenu`} onClick={() => ouvert ? setOuvert(false) : ouvrir()}>{ouvert ? "Replier" : "Afficher"}<Icone nom="suivant" taille={16} style={{ transform: `rotate(${ouvert ? -90 : 90}deg)` }} /></button>
     </div>
     <div id={`${id}-contenu`} hidden={!ouvert}>
       {ouvert && <>
-        <div className="mo-onglets" role="tablist" aria-label="Pour mon officine">{ONGLETS.map(([k, label]) => <button type="button" key={k} ref={el => { tabs.current[k] = el; }} role="tab" id={`${id}-${k}`} aria-selected={actif === k} aria-controls={`${id}-panneau-${k}`} disabled={!groupes[k].length} tabIndex={actif === k ? 0 : -1} onClick={() => setChoix(k)} onKeyDown={e => touche(e, k)}>{label} <span className="mo-compte num">{groupes[k].length}</span></button>)}</div>
+        <div className="mo-onglets" role="tablist" aria-label="Pour mon officine">{ONGLETS.map(([k, label]) => <button type="button" key={k} ref={el => { tabs.current[k] = el; }} role="tab" id={`${id}-${k}`} aria-selected={actif === k} aria-controls={`${id}-panneau-${k}`} tabIndex={actif === k ? 0 : -1} onClick={() => setChoix(k)} onKeyDown={e => touche(e, k)}>{label} <span className="mo-compte num">{groupes[k].length}</span>{compteurAttente(k)}</button>)}</div>
         {ONGLETS.map(([k]) => <div key={k} role="tabpanel" id={`${id}-panneau-${k}`} aria-labelledby={`${id}-${k}`} hidden={actif !== k} tabIndex={0}>
+          {actif === k && !groupes[k].length && <p className="mo-vide">{VIDES[k]}</p>}
           {actif === k && groupes[k].slice(0, tout ? undefined : 12).map(l => <Produit key={l.cip} l={l} favori={officine.favoris?.has(l.cip)} basculerFavori={officine.basculerFavori} qte={qteAuPanier[l.cip] || 0} regle={regleSaisie?.(l.cip)} onAjouter={onAjouter} onModifier={onModifier} onOuvrirPanier={onOuvrirPanier} voirDansSaisie={voirDansSaisie} retirer={k === "favoris" ? null : () => retirer(l)} retrait={retrait === l.cip} />)}
           {actif === k && !tout && groupes[k].length > 12 && <button type="button" className="mo-tout" onClick={() => setTout(true)}>Afficher les {groupes[k].length - 12} autres</button>}
+          {actif === k && k === "retours" && groupes.attente.length > 0 && <>
+            <h3 className="mo-attente-titre">En attente de retour <span className="mo-compte num">{groupes.attente.length}</span></h3>
+            {groupes.attente.map(l => <div key={l.cip} className="mo-attente">
+              <div className="mo-identite"><strong>{l.nom}</strong><CipCell cip={l.cip} /></div>
+              <span>En attente de retour</span>
+              <button type="button" className="mo-retirer" title="Retirer l’alerte" aria-label={`Retirer l’alerte : ${l.nom}`} disabled={!!officine.alertes?.enCours?.[l.alerteCip] || retrait === l.cip} onClick={() => retirer(l)}><Icone nom="fermer" taille={17} /></button>
+            </div>)}
+          </>}
           {k === "renouveler" && <p className="mo-note"><Icone nom="ampoule" taille={16} />Estimation fondée sur vos achats connus, sans accès au stock de l'officine.</p>}
         </div>)}
         <p className="mo-erreur" role="status">{erreur}</p>

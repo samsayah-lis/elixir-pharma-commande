@@ -24,12 +24,14 @@ export function palier(tiers) {
   return t ? `${Number(t.price).toFixed(2).replace(".", ",")} € dès ${t.min_qty}` : null;
 }
 
-export function listes({ renouveler = [], retours = [], favoris = new Set(), masques = new Set() } = {}, catalogue = {}, stockData = {}) {
+export function listes({ renouveler = [], retours = [], attente = [], favoris = new Set(), masques = new Set() } = {}, catalogue = {}, stockData = {}) {
   const uniques = items => [...new Map(items.filter(x => x.cip).map(x => [x.cip, x])).values()];
+  const revenus = new Set(retours.filter(s => s?.retour).flatMap(s => [s.cip, s.retour_cip]));
   const qte = v => Number.isFinite(Number(v)) ? Math.max(1, Math.round(Number(v))) : 1;
   return {
     renouveler: uniques(renouveler.filter(s => s?.cip && !masques.has(s.cip)).map(s => ligne(s.cip, catalogue, stockData, { nom: s.name, cadence: cadence(s), quantite: qte(s.suggested_qty) }))),
     retours: uniques(retours.filter(s => s?.cip && s.retour).map(s => ligne(s.retour_cip || s.cip, catalogue, stockData, { nom: s.product_name, alerteCip: s.cip, quantite: 1 }))),
+    attente: uniques(attente.filter(s => typeof s?.cip === "string" && s.cip.trim() && !s.notified && !s.retour && !revenus.has(s.cip)).map(s => ligne(s.cip, catalogue, stockData, { nom: s.product_name, alerteCip: s.cip }))),
     favoris: uniques([...favoris].map(cip => ligne(cip, catalogue, stockData, { quantite: 1 }))),
   };
 }

@@ -923,5 +923,100 @@ eq("fenêtre 7 h – 21 h heure de Paris (été, hiver)", [R.dansFenetre(Date.pa
   R.dansFenetre(Date.parse("2026-10-20T18:59:00Z")), R.dansFenetre(Date.parse("2026-10-20T19:00:00Z")), R.dansFenetre(Date.parse("2026-12-01T06:00:00Z"))], [false, true, true, false, true]);
 eq("motif sans adresse", R.sansAdresse("Invalid to: <a.b+c@x.fr>, d@y.com"), "Invalid to: <‹adresse›>, ‹adresse›");
 
-console.log(`${ok} OK, ${ko} échec(s)`);
+// Lot A2 : tri partagé et insertions dans les menus.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { trierAlertes } from "../src/alertes-retour.js";
+function test(nom, fn) {
+  try { fn(); ok++; }
+  catch (e) { ko++; console.error(`${nom} : ${e.message}`); }
+}
+test("Tri et conservation des lignes", () => {
+  const active = { cip: "A", product_name: "A", notified: false, retour: false };
+  const retour = { cip: "B", notified: true, retour: true, retour_cip: "C" };
+  const lignes = Object.freeze([active, retour, { cip: "D", notified: true }]);
+  assert.deepEqual(trierAlertes(lignes), { actives: { A: true }, retours: [retour], attente: [active] });
+});
+test("Entrées invalides", () => {
+  for (const valeur of [null, undefined, {}, "texte", 0, [null, {}, { cip: 12 }, { cip: "" }, { cip: " " }]]) {
+    assert.deepEqual(trierAlertes(valeur), { actives: {}, retours: [], attente: [] });
+  }
+});
+test("Un retour n'est jamais actif", () => {
+  const retour = { cip: "A", retour: true, notified: false };
+  assert.deepEqual(trierAlertes([retour]), { actives: {}, retours: [retour], attente: [] });
+});
+const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+test("Hook partagé et relecture accueil", () => {
+  assert.equal((app.match(/useAlertesRetour\(\{/g) || []).length, 1);
+  assert.match(app, /useAlertesRetour\(\{ appel: appelAuthentifie, cip: pharmacyCip, email: pharmacyEmail, identite: identiteAccueil \}\)/);
+  assert.match(app, /if \(activeTab === "accueil"\) alertesRetour.relire\(\)/);
+  assert.match(app, /officine=\{\{ alertes: alertesRetour,/);
+});
+test("Cartes, mobile, tableau", () => {
+  assert.match(app, /stockAttributs.disabled && alertesRetour.pret \? <AlerteRetour variante="carte"/);
+  assert.match(app, /isRupture && <>[^\n]*Rupture<\/span><AlerteRetour variante="ligne"/);
+  assert.match(app, /const ruptureBadge = isRupture \? <>[^\n]*Rupture<\/span><AlerteRetour variante="ligne"/);
+  assert.equal((app.match(/<AlerteRetour /g) || []).length, 3);
+});
+
+// Exécution du hook sans DOM : effets et rendus pilotés, transport entièrement simulé.
+try {
+  const sourceHook = readFileSync(new URL("../src/alertes-retour.js", import.meta.url), "utf8");
+  let position = 0, effets = [];
+  const cases = [];
+  const memo = (fn, deps) => {
+    const i = position++, ancien = cases[i];
+    if (!ancien || deps.some((d, j) => !Object.is(d, ancien.deps[j]))) cases[i] = { valeur: fn(), deps };
+    return cases[i].valeur;
+  };
+  const hooks = {
+    useMemo: memo, useCallback: (fn, deps) => memo(() => fn, deps),
+    useRef: valeur => memo(() => ({ current: valeur }), []),
+    useState: initial => {
+      const cellule = memo(() => ({ valeur: initial }), []);
+      return [cellule.valeur, fn => { cellule.valeur = typeof fn === "function" ? fn(cellule.valeur) : fn; }];
+    },
+    useEffect: (fn, deps) => {
+      const cellule = memo(() => ({}), []);
+      memo(() => { effets.push(() => { cellule.nettoyer?.(); cellule.nettoyer = fn(); }); }, deps);
+    },
+  };
+  const hook = new Function("hooks", sourceHook.replace(/^import [^\n]+/, "const { useCallback, useEffect, useMemo, useRef, useState } = hooks;").replaceAll("export function", "function") + "\nreturn useAlertesRetour;")(hooks);
+  const requetes = [];
+  let parametres = { cip: "", identite: "", email: "test@example.test", appel: (url, options) => new Promise(resolve => requetes.push({ url, options, resolve })) };
+  const rendu = () => { position = 0; const valeur = hook(parametres); const suite = effets; effets = []; suite.forEach(fn => fn()); return valeur; };
+  const tour = async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); };
+  const repondre = (i, data = [], status = 200) => requetes[i].resolve({ ok: status === 200, status, json: async () => data });
+  let alertes = rendu();
+  await tour(); assert.equal(requetes.length, 0); assert.equal(alertes.pret, false);
+  parametres = { ...parametres, cip: "0", identite: "zero" }; rendu(); await tour(); assert.equal(requetes.length, 0);
+  parametres = { ...parametres, cip: "PH1", identite: "un" }; alertes = rendu();
+  const lecture = alertes.relire(); await tour(); assert.equal(requetes.length, 1);
+  const ajout = alertes.basculer({ cip: "A", name: "Produit A" });
+  assert.equal(alertes.enCours.A, true); assert.equal(requetes[1].options.method, "POST");
+  assert.deepEqual(JSON.parse(requetes[1].options.body), { pharmacy_cip: "PH1", pharmacy_email: "test@example.test", cip: "A", product_name: "Produit A" });
+  repondre(1); assert.equal(await ajout, true);
+  repondre(0, [{ cip: "B" }, { cip: "deja-notifie", notified: true }]); await lecture;
+  alertes = rendu(); assert.deepEqual(alertes.actives, { B: true, A: true }); assert.equal(alertes.lignes.length, 3);
+  const refus = alertes.basculer({ cip: "A" }); assert.equal(requetes[2].options.method, "DELETE");
+  repondre(2, [], 401); assert.equal(await refus, false);
+  alertes = rendu(); assert.equal(alertes.actives.A, true); assert.equal(alertes.erreurs.A, "Reconnectez-vous pour gérer vos alertes");
+  const echec = alertes.retirer("A"); repondre(3, [], 500); assert.equal(await echec, false);
+  alertes = rendu(); assert.equal(alertes.erreurs.A, "Alerte non enregistrée, réessayez");
+  const lente = alertes.relire(); await tour();
+  const suppression = alertes.retirer("A"); repondre(5); assert.equal(await suppression, true);
+  repondre(4, [{ cip: "A" }, { cip: "B" }]); await lente;
+  alertes = rendu(); assert.deepEqual(alertes.actives, { B: true }); assert.equal(alertes.enCours.A, false);
+  const perimee = alertes.relire(); await tour();
+  const ancienPost = alertes.basculer({ cip: "X" });
+  parametres = { ...parametres, cip: "PH2", identite: "deux" }; alertes = rendu(); await tour();
+  assert.deepEqual(alertes.lignes, []); assert.deepEqual(alertes.erreurs, {});
+  repondre(6, [{ cip: "ANCIEN" }]); repondre(7); await perimee; assert.equal(await ancienPost, false);
+  repondre(8, [{ cip: "NOUVEAU" }]); await tour();
+  alertes = rendu(); assert.deepEqual(alertes.actives, { NOUVEAU: true });
+  ok++;
+} catch (e) { ko++; console.error("Cycle du hook :", e.stack); }
+
+console.log(`${ok} OK, ${ko} KO`);
 process.exit(ko ? 1 : 0);

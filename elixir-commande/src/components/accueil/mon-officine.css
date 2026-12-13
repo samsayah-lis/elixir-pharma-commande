@@ -72,3 +72,11 @@
   .mo-onglets { padding: 0 14px; gap: 14px; }
 }
 @media print { .mo { display: none; } }
+
+.mo-vide { margin: 0; padding: 24px 20px; color: var(--ink-soft); font-size: 14px; line-height: 1.6; }
+.mo-attente-titre { margin: 0; padding: 16px 20px 8px; font-size: 15px; color: var(--ink-soft); }
+.mo-attente { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); }
+.mo-attente .mo-identite { flex: 1; }
+.mo-attente .mo-retirer { flex-shrink: 0; }
+.mo-compteurs small, .mo-onglets small { font-size: 11px; font-weight: 400; }
+@media (max-width: 767px) { .mo-attente { flex-wrap: wrap; padding: 14px; } .mo-attente .mo-identite { flex-basis: 100%; } }
