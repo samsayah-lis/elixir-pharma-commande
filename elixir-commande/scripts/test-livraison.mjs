@@ -1,4 +1,4 @@
-import { joursFeries, estOuvre, prochaineLivraison, textesLivraison } from '../src/livraison.js';
+import { joursFeries, estOuvre, prochaineLivraison, textesLivraison, dateLivraisonPanier } from '../src/livraison.js';
 let ok = 0, ko = 0;
 function eq(label, obtenu, attendu) {
   if (JSON.stringify(obtenu) === JSON.stringify(attendu)) ok++;
@@ -79,6 +79,19 @@ for (const tz of ['Europe/Paris', 'America/New_York', 'Asia/Tokyo']) {
   }
   eq('nuit : textes', textesLivraison(prochaineLivraison('nuit', lundi), lundi), { quand: 'Demain', precision: 'avant 11 h', limite: 'minuit', reste: 'Encore 14 h 00 min' });
   eq('mode inconnu : aucun calcul', ['derogation', '', null, undefined, 'NUIT'].map(m => prochaineLivraison(m, lundi)), [null, null, null, null, null]);
+}
+{
+  // Panier : même date que le bandeau, quelle que soit l'heure de la commande (défaut du 14/12/2026 : « mercredi » après 14 h)
+  const panier = (mode, quand) => dateLivraisonPanier(prochaineLivraison(mode, new Date(quand)), new Date(quand));
+  eq('panier, tournée de jour, lundi 10 h', panier('tournee', '2026-12-14T09:00:00Z'), 'demain, mardi 15 décembre, avant 18 h');
+  eq('panier, tournée de jour, lundi 17 h : toujours demain', panier('tournee', '2026-12-14T16:00:00Z'), 'demain, mardi 15 décembre, avant 18 h');
+  eq('panier, tournée de jour, lundi 23 h 30 : toujours demain', panier('tournee', '2026-12-14T22:30:00Z'), 'demain, mardi 15 décembre, avant 18 h');
+  eq('panier, tournée de nuit', panier('nuit', '2026-12-14T16:00:00Z'), 'demain, mardi 15 décembre, avant 11 h');
+  eq('panier, tournée, vendredi : lundi', panier('tournee', '2026-12-18T16:00:00Z'), 'lundi 21 décembre avant 18 h');
+  eq('panier, Chronopost avant 15 h', panier('chronopost', '2026-12-14T09:00:00Z'), 'demain, mardi 15 décembre, avant 13 h');
+  eq('panier, Chronopost après 15 h : surlendemain', panier('chronopost', '2026-12-14T15:00:00Z'), 'mercredi 16 décembre avant 13 h');
+  eq('panier, veille de Noël : pas de livraison le 25', panier('tournee', '2026-12-24T09:00:00Z'), 'lundi 28 décembre avant 18 h');
+  eq('panier, sans règle : aucune date', [panier('derogation', '2026-12-14T09:00:00Z'), dateLivraisonPanier(null)], ['', '']);
 }
 process.stdout.write(`${ok} OK, ${ko} KO\n`);
 process.exit(ko ? 1 : 0);

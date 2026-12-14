@@ -54,6 +54,7 @@ const NavHaut = React.lazy(() => import("./components/NavHaut.jsx"));
 const LiensOutils = React.lazy(() => import("./components/LiensOutils.jsx"));
 const CrossSellBanner = React.lazy(() => import("./components/MLRecommendations.jsx"));   // panier seulement : hors du bundle principal
 const PanneauCatalogues = React.lazy(() => import("./components/NavHaut.jsx").then(m => ({ default: m.PanneauCatalogues })));
+const DateLivraison = React.lazy(() => import("./components/accueil/Livraison.jsx").then(m => ({ default: m.DateLivraison })).catch(() => ({ default: ({ rendu }) => rendu("", "") })));
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
 const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
@@ -205,49 +206,6 @@ function getOrderedTabs(catalog) {
   allKeys.forEach(k => { if (!ordered.includes(k) && !hidden.has(k)) ordered.push(k); });
   return ordered;
 }
-// Jours fériés France (récurrents + Pâques/Ascension/Pentecôte calculés)
-const getFrenchHolidays = (year) => {
-  // Pâques (algorithme de Meeus/Jones/Butcher)
-  const a = year % 19, b = Math.floor(year/100), c = year % 100;
-  const d = Math.floor(b/4), e = b % 4, f = Math.floor((b+8)/25);
-  const g = Math.floor((b-f+1)/3), h = (19*a+b-d-g+15) % 30;
-  const i = Math.floor(c/4), k = c % 4;
-  const l = (32+2*e+2*i-h-k) % 7;
-  const m = Math.floor((a+11*h+22*l)/451);
-  const month = Math.floor((h+l-7*m+114)/31);
-  const day = ((h+l-7*m+114) % 31) + 1;
-  const easter = new Date(year, month-1, day);
-  const d1 = (dt, dd) => { const x = new Date(dt); x.setDate(x.getDate()+dd); return x; };
-  return [
-    `${year}-01-01`, `${year}-05-01`, `${year}-05-08`,
-    `${year}-07-14`, `${year}-08-15`, `${year}-11-01`,
-    `${year}-11-11`, `${year}-12-25`,
-    // Pâques + lundi, Ascension, Pentecôte + lundi
-    d1(easter,1).toISOString().slice(0,10),
-    d1(easter,39).toISOString().slice(0,10),
-    d1(easter,49).toISOString().slice(0,10),
-    d1(easter,50).toISOString().slice(0,10),
-  ];
-};
-
-const nextBusinessDay = () => {
-  const now = new Date();
-  const d = new Date(now);
-  // Toujours au minimum J+1
-  d.setDate(d.getDate() + 1);
-  // Commande après 14h → J+2 minimum
-  if (now.getHours() >= 14) d.setDate(d.getDate() + 1);
-  const holidays = [...getFrenchHolidays(d.getFullYear()), ...getFrenchHolidays(d.getFullYear() + 1)];
-  let safety = 0;
-  while (safety++ < 14) {
-    const day = d.getDay();
-    const iso = d.toISOString().slice(0,10);
-    if (day !== 0 && day !== 6 && !holidays.includes(iso)) break;
-    d.setDate(d.getDate() + 1);
-  }
-  return d.toLocaleDateString("fr-FR", { weekday:"long", day:"numeric", month:"long" });
-};
-
 // ── Constantes U-Labs ────────────────────────────────────────────────────────
 // ── Helpers campagne dynamique ────────────────────────────────────────────────
 // Cache de regex compilées pour éviter de recompiler à chaque render (PERF-05)
@@ -4000,12 +3958,19 @@ function SitePharmacie() {
                   <div style={{ fontSize: 11, color: T.inkMute, marginBottom: 12 }}>
                     * Prix nets remisés – Hors conditions spéciales
                   </div>
-                  <div style={{ ...encart("ok"), marginTop: 0, marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
-                    <Icone nom="camion" taille={18} />
-                    <span>Livraison estimée : <strong>{nextBusinessDay()}</strong>
-                      {livraisonPromos.map(({ nom, delai }, i) => <span key={i} style={{ display: "block", marginTop: 4 }}>{nom} : livraison sous {delai}</span>)}
-                    </span>
-                  </div>
+                  {(() => {
+                    // même règle que le bandeau « Prochaine livraison » de l'accueil ; sans règle pour cette pharmacie, aucune date
+                    const rendu = (date, froid) => (date || livraisonPromos.length > 0) && (
+                      <div style={{ ...encart("ok"), marginTop: 0, marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
+                        <Icone nom="camion" taille={18} />
+                        <span>{date && <>Livraison estimée : <strong>{date}</strong></>}
+                          {date && froid && <span style={{ display: "block", marginTop: 4 }}>Produits froids : avant {froid}</span>}
+                          {livraisonPromos.map(({ nom, delai }, i) => <span key={i} style={{ display: "block", marginTop: date || i ? 4 : 0 }}>{nom} : livraison sous {delai}</span>)}
+                        </span>
+                      </div>
+                    );
+                    return <React.Suspense fallback={rendu("", "")}><DateLivraison identite={identiteAccueil} rendu={rendu} /></React.Suspense>;
+                  })()}
 
                   {/* Récapitulatif de la pharmacie */}
                   <div style={{ background: T.surface2, borderRadius: R.s, padding: "10px 12px", marginBottom: 14, fontSize: 12 }}>

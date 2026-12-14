@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from "react";
 import { Icone } from "../../icons.jsx";
 import PaysageLivraison from "./PaysageLivraison.jsx";
 import { requeteAssistant } from "../assistant/api.js";
-import { prochaineLivraison, textesLivraison } from "../../livraison.js";
+import { prochaineLivraison, textesLivraison, dateLivraisonPanier } from "../../livraison.js";
 import "./livraison.css";
 
 // Une lecture partagée par identité, y compris les réponses nulles et les erreurs.
@@ -24,16 +24,15 @@ function lireMode(identite) {
   return entree;
 }
 
-export default function Livraison({ identite }) {
-  const titreId = useId();
+// Mode de livraison de l'identité : { pret, mode } (une seule lecture, partagée entre le bandeau et le panier)
+function useModeLivraison(identite, quandLu) {
   const [lecture, setLecture] = useState(null);
-  const [maintenant, setMaintenant] = useState(() => new Date());
   useEffect(() => {
     if (!identite) return undefined;
     let actif = true;
     const entree = lireMode(identite);
     entree.promesse.then(mode => {
-      if (actif) { setLecture({ identite, mode }); setMaintenant(new Date()); }
+      if (actif) { setLecture({ identite, mode }); quandLu?.(); }
     });
     return () => {
       actif = false;
@@ -46,8 +45,24 @@ export default function Livraison({ identite }) {
         }
       });
     };
-  }, [identite]);
-  const mode = identite && lecture?.identite === identite ? lecture.mode : null;
+  }, [identite]);   // eslint-disable-line react-hooks/exhaustive-deps -- quandLu : simple rappel
+  const pret = !identite || lecture?.identite === identite;
+  return { pret, mode: identite && pret ? lecture?.mode ?? null : null };
+}
+
+// Panier : rendu(date) reçoit « demain, mardi 15 décembre, avant 18 h », ou "" quand aucune règle ne s'applique
+// (mode inconnu, lecture en cours ou en échec) — la même règle que le bandeau, jamais une autre date.
+export function DateLivraison({ identite, rendu }) {
+  const { mode } = useModeLivraison(identite);
+  const maintenant = new Date();
+  const p = prochaineLivraison(mode, maintenant);
+  return rendu(dateLivraisonPanier(p, maintenant), p?.froid || "");
+}
+
+export default function Livraison({ identite }) {
+  const titreId = useId();
+  const [maintenant, setMaintenant] = useState(() => new Date());
+  const { pret, mode } = useModeLivraison(identite, () => setMaintenant(new Date()));
   useEffect(() => {
     if (!mode) return undefined;
     let minuteur;
@@ -60,7 +75,7 @@ export default function Livraison({ identite }) {
     return () => { clearTimeout(minuteur); document.removeEventListener("visibilitychange", retour); };
   }, [mode]);
   // réponse pas encore arrivée : même cadre, vide (place réservée) ; mode sans règle ou erreur : rien
-  if (identite && lecture?.identite !== identite) return <div className="acc-liv-bandeau" aria-hidden="true" />;
+  if (!pret) return <div className="acc-liv-bandeau" aria-hidden="true" />;
   const p = prochaineLivraison(mode, maintenant);
   if (!p) return null;
   const t = textesLivraison(p, maintenant);

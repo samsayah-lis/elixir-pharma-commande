@@ -78,3 +78,11 @@ export function textesLivraison(p, maintenant = new Date()) {
     : heures ? `${heures} h ${String(minutes % 60).padStart(2, '0')} min` : `${minutes} min`;
   return { quand, precision: p.avant ? `avant ${p.avant}` : '', limite, reste: `Encore ${reste}` };
 }
+
+// Panier : la même livraison que le bandeau, en une ligne (« demain, mardi 15 décembre, avant 18 h »).
+export function dateLivraisonPanier(p, maintenant = new Date()) {
+  if (!p) return '';
+  const date = longue.format(dateJour(p.livraison));
+  const demain = p.livraison === decaler(civil(maintenant).jour, 1);
+  return `${demain ? `demain, ${date},` : date} avant ${p.avant}`;
+}
