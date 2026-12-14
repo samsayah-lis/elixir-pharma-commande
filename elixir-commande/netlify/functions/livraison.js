@@ -2,7 +2,7 @@
 //   GET → { mode: "chronopost" | "tournee" | "nuit" | null }
 // La tournée est portée par la fiche Odoo de la pharmacie (res.partner.x_studio_tourne) : « CHRONOPOST », un numéro de
 // tournée, « NUIT »… Seul le MODE sort d'ici (jamais le numéro de tournée) ; heures limites et jours de livraison sont
-// calculés par le site (src/livraison.js, règles de Zineb du 13/12/2026). Valeur absente ou non prévue (dérogation, 0) :
+// calculés par le site (src/livraison.js, règles de Zineb du 13/12/2026). « DEROGATION » suit la règle Chronopost. Valeur absente, 0 (pharmacie nouvelle, sans commande) ou non prévue :
 // null, le bandeau ne s'affiche pas — aucune promesse sans règle.
 // Identité : celle de l'Assistant (identifier : jeton relu, fiche vérifiée ; admin « pour une pharmacie » : pour_odoo_id).
 // Lecture seule, une seule lecture Odoo.
@@ -15,7 +15,7 @@ const SOCIETE = 2;
 
 export function modeDe(tournee) {
   const s = String(tournee ?? "").trim().toUpperCase();
-  if (s === "CHRONOPOST") return "chronopost";
+  if (s === "CHRONOPOST" || s === "DEROGATION") return "chronopost";   // dérogation : règle Chronopost (Zineb, 14/12/2026)
   if (s === "NUIT") return "nuit";            // tournée de nuit : livrée avant 11 h (Zineb, 13/12/2026)
   if (/^[1-9]\d?$/.test(s)) return "tournee";   // tournées de jour : livrées avant 18 h
   return null;

@@ -10,7 +10,8 @@ const eq = (label, got, exp) => { if (JSON.stringify(got) === JSON.stringify(exp
 
 eq("modeDe : Chronopost, casse et espaces", ["CHRONOPOST", "chronopost", " Chronopost "].map(modeDe), ["chronopost", "chronopost", "chronopost"]);
 eq("modeDe : tournées numérotées et nuit", ["1", "7", "12", "NUIT", "nuit"].map(modeDe), ["tournee", "tournee", "tournee", "nuit", "nuit"]);
-eq("modeDe : valeurs sans règle → null", ["0", "DEROGATION", "", false, null, undefined, "123", "1; DROP"].map(modeDe), [null, null, null, null, null, null, null, null]);
+eq("modeDe : dérogation → règle Chronopost, casse et espaces", ["DEROGATION", "derogation", " Derogation "].map(modeDe), ["chronopost", "chronopost", "chronopost"]);
+eq("modeDe : valeurs sans règle → null", ["0", "DÉROGATION 2", "T7", "", false, null, undefined, "123", "1; DROP"].map(modeDe), [null, null, null, null, null, null, null, null, null]);
 
 const faux = creerFauxOdoo(jeuOdoo());
 const fiche = (id) => faux.tables["res.partner"].find(p => p.id === id);
@@ -25,7 +26,9 @@ eq("pharmacie en Chronopost", await get("jeton-b"), [200, { mode: "chronopost" }
 fiche(100).x_studio_tourne = false;
 eq("fiche sans tournée → null", await get("jeton-a"), [200, { mode: null }]);
 fiche(100).x_studio_tourne = "DEROGATION";
-eq("dérogation → null (aucune promesse sans règle)", await get("jeton-a"), [200, { mode: null }]);
+eq("dérogation → règle Chronopost", await get("jeton-a"), [200, { mode: "chronopost" }]);
+fiche(100).x_studio_tourne = "0";
+eq("tournée 0 (pharmacie nouvelle) → null (aucune promesse sans règle)", await get("jeton-a"), [200, { mode: null }]);
 fiche(100).x_studio_tourne = "NUIT";
 eq("pharmacie en tournée de nuit", await get("jeton-a"), [200, { mode: "nuit" }]);
 fiche(100).x_studio_tourne = "3";
