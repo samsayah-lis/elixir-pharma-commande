@@ -57,11 +57,15 @@ const demarre = () => ReactDOM.createRoot(document.getElementById('root')).rende
 // Si le garde-fou ne s'installe pas, l'aperçu ne démarre pas (sinon une commande partirait vraiment).
 if (import.meta.env.VITE_ESSAI_A_BLANC === "1") {
   import('./dev/essai-a-blanc.js')
-    .then((m) => { m.installe(); demarre(); })
+    .then((m) => {
+      m.installe(); demarre();
+      import('./nouvelle-version.js').then(m => m.demarrer()).catch(() => {});
+    })
     .catch((e) => {
       console.error("[essai à blanc]", e);
       document.getElementById('root').textContent = "Aperçu indisponible : le mode essai à blanc n'a pas pu s'installer. Rechargez la page.";
     });
 } else {
   demarre();
+  import('./nouvelle-version.js').then(m => m.demarrer()).catch(() => {});
 }
