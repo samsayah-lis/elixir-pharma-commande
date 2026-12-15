@@ -217,7 +217,7 @@ export function offreDynamique(statique, { cat, curees, menus }) {
   const pu = prix.pn != null ? applyTiers(prix.pn, prix.price_tiers, regle.min) : null;
   const raisons = [];
   if (!cat) raisons.push("hors catalogue du site");
-  else if (!cat.in_stock) raisons.push("rupture");
+  if (menus.promos.some(m => m.produits.some(p => p.rupture && String(p.cip) === cip)) || (cat && !cat.in_stock)) raisons.push("rupture");
   if (!(prix.pn > 0 && prix.pv > 0)) raisons.push("sans prix");
   else if (prix.pct >= 80 || prix.pn < 0.05 || prix.pn > prix.pv) raisons.push("prix anormal");
   if (m.cache) raisons.push("menu masqué");

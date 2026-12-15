@@ -383,6 +383,9 @@ const FICHIERS_AUTORISES = {
 // Barème général lu dans Odoo (branche bareme-odoo, 08/12/2026) : _prix-odoo.js centralise le calcul,
 // les bornes et les arrondis ; la synchro et la péremption refusent un barème illisible sans écraser les prix.
 // Retour en stock (docs/retour-stock.md) : _retour-stock et pml-retour-cron ; les modifications des fonctions existantes sont figées ci-dessus.
+// Ligne de menu non commandable (docs/stock-limite.md) : _stock-limite.js impose max: 0 avant tout stock ;
+// _accueil-selection.js et _accueil-vedettes.js excluent les CIP marqués des offres, même en précommande.
+// Ces trois fonctions sont déjà admises ci-dessous ; order-save.js et stock-limite.js restent inchangés.
 const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|_prix-odoo|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_?stock-limite|_stock-vendable|_portail-pml|_sonde-pml|pml-sonde-cron|_retour-stock|pml-retour-cron|_recherche|mes-commandes|livraison|favoris|_renouveler|_activite-odoo|ml-calcul-background)\.js$/;
 // clé → écart de nombre d'appels admis, par lot (ajoutés tant que la référence ne contient pas le lot : LOTS)
 const CLES_AUTORISEES = {
@@ -629,6 +632,7 @@ console.log("\nTableaux : en-têtes ↔ cellules (src/App.jsx)");
 // de 513 000 à 515 000 avec l'accord de Zineb (02/12/2026, « Oui, mets en ligne »).
 // Stock commandable (docs/stock-limite.md) : logique du panier à la demande, ancien avertissement rupture retiré et
 // alerte de contingentement déplacée à l’identique dans StockLimite : 514 927 → 514 939 octets, budget inchangé.
+// Ligne de menu non commandable : 511 512 → 512 366 octets (+854), marge 2 634 ; budget inchangé (515 000).
 console.log("\nBudget du bundle (dist/assets, octets)");
 {
   const BUDGET = 515_000;

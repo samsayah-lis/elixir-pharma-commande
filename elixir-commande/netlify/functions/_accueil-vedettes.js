@@ -86,7 +86,7 @@ export function evaluerProduit(cip, ctx) {
   if (!(offre.pn > 0)) raisons.push("sans_prix");
   else if (offre.pn < 0.05 || (offre.pv > 0 && offre.pn > offre.pv)) raisons.push("prix_anormal");
   if (m.cache) raisons.push("menu_masque");
-  if (!m.sansStock && cat && !cat.in_stock) raisons.push("rupture");
+  if (ctx.menus.promos.some(m => m.produits.some(p => p.rupture && String(p.cip) === cip)) || (!m.sansStock && cat && !cat.in_stock)) raisons.push("rupture");
   const promo = m.source === "promo" ? (ctx.promos || []).find(p => `promo_${p?.id}` === m.key) : null;
   return { offre, raisons, finMenu: promo?.endDate || null };
 }

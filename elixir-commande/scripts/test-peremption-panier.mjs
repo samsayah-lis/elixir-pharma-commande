@@ -132,6 +132,10 @@ function application(src, { quantities = {}, specialItems = [], justifInfo = {},
     const f = charge(bloc(src, /^  const qteAccueil = /).replace(/^\s*const qteAccueil = useMemo\(/, "").replace(/, \[cartItems\]\);\s*$/, ""), ctx);
     Object.defineProperty(ctx, "qteAccueil", { get: () => f() });
   }
+  if (/^  const refusRupture = /m.test(src)) {
+    ctx.rupturesMenu = new Set();
+    ctx.refusRupture = charge(expr(bloc(src, /^  const refusRupture = /)), ctx);
+  }
   return { S, ctx };
 }
 const sansNouveaux = (items) => items.map(({ specialId, ...i }) => i);   // eslint-disable-line no-unused-vars
@@ -294,6 +298,10 @@ if (SHORT_AVANT) {
   const a = application(APP);
   Object.assign(a.ctx, { SECTION_META: {}, justifProducts: {}, needsJustif: M.needsJustif, qtyByCip: M.qtyByCip, loadQuota: async () => null, quotaOver: () => ({ over: [] }), pagePeremption: { current: null } });
   for (const nom of ["regleSaisie", "arrondiSaisie", "ajouterDepuisSaisie"]) a.ctx[nom] = charge(expr(bloc(APP, new RegExp(`^  const ${nom} = `))), a.ctx);
+  const bloque = "9900000000012";
+  a.ctx.rupturesMenu.add(bloque);
+  a.ctx.ajouterDepuisSaisie({ cip: bloque, name: "ARTICLE FICTIF", qty: 2, pn: 1 });
+  eq("Saisie : CIP marqué refusé avant ajout", [a.S.quantities, a.S.specialItems], [{}, []]);
   a.ctx.ajouterDepuisSaisie(ajoutPage({ cip: STRAT, name: "Produit au colis", list_price: 3, discounted_price: 2, discount_pct: 33, earliest_expiry: "2026-12-31" }, 2), { ouvrirPanier: true });
   eq("page → produit au colis de 6 : 2 boîtes à part au prix de la page (pas d'arrondi au colis), panier ouvert", [a.S.quantities, a.S.specialItems.map(s => [s.cip, s.qty, s.pn]), a.S.cartOpen],
     [{}, [[STRAT, 2, 1.5]], true]);

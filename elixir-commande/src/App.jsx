@@ -1,4 +1,5 @@
 import { useAlertesRetour } from "./alertes-retour.js";
+import { cipsRupture } from "./stock-limite.js";
 import AlerteRetour from "./components/AlerteRetour.jsx";
 import { estBestSeller, cleLabo, labosDuMenu, commandesLabo, libellesLabo, trierLabos } from "./labo-menu.js";
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
@@ -1532,7 +1533,14 @@ function SitePharmacie() {
   // (règle panier du 21/10/2026) : à part, à son prix, sans la règle de colis du menu (le prix carton ne la concerne pas),
   // au plus le nombre de boîtes à date courte (plafond : revue du 21/10/2026) ; justificatif et contingentement comme toute
   // ligne. Un ajout péremption périme la lecture gardée de la page : le contrôle suivant relit l'offre du moment.
+  const rupturesMenu = cipsRupture(promoSections);
+  const refusRupture = cip => {
+    if (!rupturesMenu.has(String(cip))) return false;
+    flash("⚠ En rupture de stock : ce produit ne peut pas être commandé.");
+    return true;
+  };
   const ajouterDepuisSaisie = (saisie, { ouvrirPanier = false } = {}) => {
+    if (refusRupture(saisie.cip)) return;
     let item = saisie;
     let plafonne = null;
     if (estPeremption(item)) {
@@ -1723,8 +1731,8 @@ function SitePharmacie() {
       (p.cip && p.cip.includes(search))
     );
     if (showFavOnly) filtered = filtered.filter(p => p.cip && favorites.has(p.cip));
-    if (filterStock === "instock" && !cat?.sansStock) filtered = filtered.filter(p => !p.cip || !stockData[p.cip] || stockData[p.cip]?.dispo > 0);
-    if (filterStock === "rupture" && !cat?.sansStock) filtered = filtered.filter(p => p.cip && stockData[p.cip]?.dispo === 0);
+    if (filterStock === "instock" && !cat?.sansStock) filtered = filtered.filter(p => !p.rupture && (!p.cip || !stockData[p.cip] || stockData[p.cip]?.dispo > 0));
+    if (filterStock === "rupture" && !cat?.sansStock) filtered = filtered.filter(p => p.rupture || (p.cip && stockData[p.cip]?.dispo === 0));
     if (filterRemise) filtered = filtered.filter(p => p.pct > 0 || p.remise_eur > 0);
     if (bestSellerActif) filtered = filtered.filter(estBestSeller);
     if (laboChoisi) filtered = filtered.filter(p => cleDe.get(p) === laboChoisi.cle);
@@ -2493,6 +2501,7 @@ function SitePharmacie() {
 
   // Pose la quantité suggérée sur le premier produit correspondant du catalogue.
   const ajouterSuggestion = s => {
+    if (refusRupture(s.cip)) return false;
     let added = false;
     Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
       if (added) return;
@@ -3113,8 +3122,8 @@ function SitePharmacie() {
                     const showGroupHeader = activeTab === "ulabs" && currentGroupe?.key !== prevGroupe?.key;
                     const qty = quantities[key] || 0;
                     const { step, min: stepMin, multiple } = getStepMin(activeTab, p);
-                    const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
-                  const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                    const isRupture = p.rupture || (!cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false));
+                  const stockInterdit = p.rupture || (isRupture && !justifProducts[p.cip] && !qty);
                   const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                     const groupTotal = activeTab === "ulabs" ? groupOrders.filter(r => r.cip === p.cip).reduce((s,r) => s + (parseInt(r.qty)||0), 0) : 0;
                     const groupPharm = activeTab === "ulabs" ? new Set(groupOrders.filter(r => r.cip === p.cip).map(r => r.pharmacy_cip)).size : 0;
@@ -3297,7 +3306,7 @@ function SitePharmacie() {
                                   sous 768 px (lot 9) : 40 px au doigt (classes ex-qte-* / ex-qte-champ), écart de 4 px pour
                                   tenir dans une carte de 172 px (deux colonnes à 375 px). Revue (§ 20) : « − » / « + » dessinés
                                   en CSS (ex-ico, aucun nœud SVG sur les 675 cartes OTC) et nommés avec le produit */}
-                              {qty === 0 ? (stockAttributs.disabled && alertesRetour.pret ? <AlerteRetour variante="carte" produit={p} alertes={alertesRetour} /> :
+                              {qty === 0 ? (!p.rupture && stockAttributs.disabled && alertesRetour.pret ? <AlerteRetour variante="carte" produit={p} alertes={alertesRetour} /> :
                                 <button {...stockAttributs}
                                   className={stockAttributs.disabled ? undefined : "ex-btn-petrole ex-ico ex-ico-plus"}
                                   onClick={handlePlus} aria-label={stockAttributs.disabled ? `Rupture : ${p.name}` : `Ajouter ${p.name} au panier`}
@@ -3363,8 +3372,8 @@ function SitePharmacie() {
                   const realIdx = cat.products.indexOf(p);
                   const key = `${activeTab}-${realIdx}`;
                   const qty = quantities[key] || 0;
-                  const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
-                    const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                  const isRupture = p.rupture || (!cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false));
+                    const stockInterdit = p.rupture || (isRupture && !justifProducts[p.cip] && !qty);
                     const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                   const step = getStep(activeTab, p);
                   // jauge des paliers sous le nom et les quantités, prix du panier (hors campagne, hors rupture : petit badge) ; revue du
@@ -3388,7 +3397,7 @@ function SitePharmacie() {
                           {p.name}
                           <DetailProduit produit={p} />
                           {p.note && <span style={{ ...ui.badge("warn"), marginLeft: 5, whiteSpace: "normal" }}>{p.note}</span>}
-                          {isRupture && <><span style={{ ...ui.badge("danger"), marginLeft: 5 }}><Icone nom="alerte" taille={11} />Rupture</span><AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} /></>}
+                          {isRupture && <><span style={{ ...ui.badge("danger"), marginLeft: 5 }}><Icone nom="alerte" taille={11} />Rupture</span>{!p.rupture && <AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} />}</>}
                         </div>
                         <div className="num" style={{ fontSize: 12, fontWeight: 700, color: T.ink, marginTop: 3 }}>{prixUnitaire(pnLigne, p.pn)} {p.pct ? <span style={ui.badge("promo")}>{fmtPct(p.pct)}</span> : null}{!jauge && <TierBadge tiers={tq} pn={p.pn} compact />}</div>
                       </div>
@@ -3437,8 +3446,8 @@ function SitePharmacie() {
                     const pnLigne = avecPaliers ? applyTiers(p.pn, p.price_tiers, qty).pn : p.pn;
                     const subtotal = p.pn != null ? pnLigne * qty : null;
                     const pasLigne = getStep(activeTab, p);
-                    const isRupture = !cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false);
-                    const stockInterdit = isRupture && !justifProducts[p.cip] && !qty;
+                    const isRupture = p.rupture || (!cat?.sansStock && p.cip && (stockData[p.cip]?.dispo === 0 || stockData[p.cip]?.dispo === false));
+                    const stockInterdit = p.rupture || (isRupture && !justifProducts[p.cip] && !qty);
                     const stockAttributs = { disabled: !!stockInterdit, title: stockInterdit ? "En rupture de stock" : undefined };
                     // quantité en cours de frappe, arrondie au pas comme à la validation (setQty) ; jauge hors rupture (petit badge).
                     // Revue du 22/10 : complète une fois une quantité enregistrée avec un palier à viser, une ligne sinon (à 0, au
@@ -3451,7 +3460,7 @@ function SitePharmacie() {
                     ) : null;
                     const prixNet = <>{prixUnitaire(pnLigne, p.pn)}{!jauge && <TierBadge tiers={reglage.tiers} pn={p.pn} compact bloc />}</>;
 
-                    const ruptureBadge = isRupture ? <><span style={{ ...ui.badge("danger"), marginLeft: 6, verticalAlign: "middle" }}><Icone nom="alerte" taille={11} />Rupture</span><AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} /></> : null;
+                    const ruptureBadge = isRupture ? <><span style={{ ...ui.badge("danger"), marginLeft: 6, verticalAlign: "middle" }}><Icone nom="alerte" taille={11} />Rupture</span>{!p.rupture && <AlerteRetour variante="ligne" produit={p} alertes={alertesRetour} />}</> : null;
                     // contingentement : pastille sous la désignation, état court (la ligne garde sa hauteur) ; puis limite de quantité
                     // (menus promo, précommandes : docs/limites-promo.md)
                     const qL = <><Quota cip={p.cip} pas={pasLigne} forme="moyenne" />{limiteLigne(p.cip)}</>;
@@ -3940,6 +3949,7 @@ function SitePharmacie() {
                   <React.Suspense fallback={null}><CrossSellBanner catalogue={CATALOG_WITH_ADMIN}
                     cartCips={cartItems.map(i => i.cip).filter(Boolean)}
                     onAdd={(cip, qty) => {
+                      if (refusRupture(cip)) return;
                       Object.entries(CATALOG_WITH_ADMIN).forEach(([catKey, c]) => {
                         const idx = (c.products || []).findIndex(p => p.cip === cip);
                         if (idx >= 0) setQuantities(prev => ({ ...prev, [`${catKey}-${idx}`]: (parseInt(prev[`${catKey}-${idx}`]) || 0) + qty }));

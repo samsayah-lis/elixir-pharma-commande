@@ -37,6 +37,7 @@ const sansEmoji = (s) => String(s || "").replace(/[\p{Extended_Pictographic}️�
 // est sautée comme une photo absente (null : boîte générée).
 export function resoudreOffre(o, ctx) {
   if (!o?.cip || (ctx.justifProducts || {})[o.cip]) return null;
+  if ((ctx.promos || []).some(m => m.active && (m.products || []).some(p => p.rupture && String(p.cip) === String(o.cip)))) return null;
   const teinte = ctx.teinte || (() => null);
   const ok = (u) => (u && !ctx.illisibles?.has?.(u) ? u : null);
   const photoAdmin = ok((ctx.photos || {})[o.cip]);
@@ -52,6 +53,7 @@ export function resoudreOffre(o, ctx) {
     const st = (ctx.stockData || {})[o.cip];
     if (!ctx.ignorerStock && st && (st.dispo === 0 || st.dispo === false)) return null;   // précommande (menu sansStock) : stock sans objet
     const p = t.p;
+    if (p.rupture) return null;
     const pn = nombre(p.pn), pv = nombre(p.pv);
     if (!(pn > 0)) return null;
     const remise = nombre(p.remise_eur);

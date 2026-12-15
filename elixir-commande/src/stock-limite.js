@@ -1,3 +1,7 @@
+export function cipsRupture(promos) {
+  return new Set(promos.filter(p => p.active).flatMap(p => (p.products || []).filter(p => p.rupture && p.cip).map(p => String(p.cip))));
+}
+
 // Règles d'arrondi du bouton « Ramener à » (quantités entières).
 export function maxCommandable(max, { step = 1, multiple = 1, min = 0 } = {}) {
   const pgcd = (a, b) => b ? pgcd(b, a % b) : a;

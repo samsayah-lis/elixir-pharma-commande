@@ -347,7 +347,7 @@ vrai("site : nouvel essai 30 s après un échec", app.includes("setTimeout(() =>
 vrai("site : commande envoyée → chiffres cachés, relus une fois le panier vidé ou après un refus",
   app.includes('if (sendStatus === "success") { limitesLues.current = {}; setLimitesEtat(null); }')
   && app.includes('else if (!sendStatus && avant && limitesEnVue) lireLimitesPromo("frais");'));
-vrai("admin : champs et contrôle", adm.includes("maxPharmacie, maxTotal }") && adm.includes("Max total (toutes pharmacies)") && adm.includes("CIP requis"));
+vrai("admin : champs et contrôle", adm.includes("maxPharmacie, maxTotal, rupture: promoProductForm.rupture || null }") && adm.includes("Max total (toutes pharmacies)") && adm.includes("CIP requis"));
 vrai("admin : quantités lues après la publication, par menu", adm.includes("await fileConfig.current.admin_promos;") && adm.includes("lu?.parMenu?.[ps.name] ?? lu?.dejaTotal"));
 const fictives = readFileSync(new URL("../src/dev/reponses-fictives.js", import.meta.url), "utf8");
 vrai("aperçus (essai à blanc) : réponse neutre", fictives.includes('case "promo-limites":'));

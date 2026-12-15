@@ -453,5 +453,18 @@ function factureDuPanier(offre, qty) {
   C.reglerIllisibles();
 }
 
+{
+  const cip = "9900000000011";
+  const p = { cip, name: "ARTICLE FICTIF", pn: 1, pv: 2, rupture: true };
+  const promos = [{ id: "fictif", active: true, sansStock: true, products: [p] }];
+  const ctx = { promos, menus: contexteMenus({ promos }), curees: [], catalogue: { [cip]: { cip, in_stock: true } } };
+  eq("vedette forcée : raison rupture même en précommande", S.evaluerProduit(cip, ctx).raisons, ["rupture"]);
+  eq("menu : produit marqué masqué malgré stock positif", C.produitsVisibles(promos[0], { [cip]: { dispo: 12 } }), []);
+  eq("menu sans marquage : précommande conservée", C.produitsVisibles({ ...promos[0], products: [{ ...p, rupture: false }] }, { [cip]: { dispo: 0 } }).length, 1);
+  promos.unshift({ id: "normal", active: true, sansStock: true, products: [{ ...p, rupture: false }] });
+  ctx.menus = contexteMenus({ promos });
+  eq("vedette : marquage dans un autre menu prioritaire", S.evaluerProduit(cip, ctx).raisons, ["rupture"]);
+  eq("navigateur : vedette ancienne masquée", C.resoudreOffre({ cip }, { promos, catalogueCharge: false }), null);
+}
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

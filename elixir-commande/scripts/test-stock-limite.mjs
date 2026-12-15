@@ -45,6 +45,38 @@ promos = [{ active: true, sansStock: true, products: [{ cip: A }] }];
 eq("précommande active", (await controle([item(A, 80)])).over, []);
 promos[0].active = false;
 eq("précommande inactive", (await controle([item(A, 80)])).over[0].max, 5);
+// Ligne non commandable : le plus restrictif des menus actifs gagne.
+promos = [{ active: true, sansStock: true, products: [{ cip: A, rupture: true }] }];
+calls = 0;
+eq("forcé précommande avec stock positif", (await controle()).over[0].max, 0);
+eq("forcé seul : aucune lecture Odoo", calls, 0);
+let lecturesStockForce = 0;
+await controle([item()], "catalogue", {
+  sb: async path => { if (!path.startsWith("ec_config")) lecturesStockForce++; return [{ value: promos }]; },
+  lire: async () => { lecturesStockForce++; throw new Error("lecture interdite"); },
+  enVol: async () => { lecturesStockForce++; return new Map(); },
+});
+eq("forcé seul : aucune lecture Odoo, catalogue ou relais", lecturesStockForce, 0);
+panne = true; catalogPanne = true;
+eq("forcé sans Odoo ni catalogue", (await controle()).message, "ARTICLE FICTIF : en rupture de stock, à retirer de la commande");
+promos[0].products.push({ cip: C, rupture: true });
+eq("forcé inconnu", (await controle([item(C)])).over[0].max, 0);
+configPanne = true;
+eq("marquage illisible : non contrôlé", (await controle()).controle, false);
+configPanne = false;
+eq("forcé conservé pendant panne Odoo d'un autre CIP", (await controle([item(), item(B)])).over[0].max, 0);
+catalogPanne = false; catalog = [{ cip: A, available: 20 }, { cip: B, available: 1 }];
+eq("forcé prioritaire sur le repli catalogue", (await controle([item(), item(B)])).over[0].max, 0);
+panne = false; catalog = [];
+promos.push({ active: true, sansStock: true, products: [{ cip: A }] });
+eq("forcé dans un autre menu actif", (await controle()).over[0].max, 0);
+promos.reverse();
+eq("ordre des menus sans effet", (await controle()).over[0].max, 0);
+eq("forcé justif exempté", (await controle([item(A, 4, { justif: {} })])).over, []);
+eq("forcé source API exemptée", (await controle([item()], "api")).controle, false);
+eq("forcé group : répartition conservée", (await controle([item(A, 4, { group: "FICTIF" }), item(B, 1, { group: "FICTIF" })])).over[0].max, 1);
+promos = [{ active: false, sansStock: true, products: [{ cip: A, rupture: true }] }];
+eq("marquage inactif ignoré", (await controle()).over, []);
 promos = [];
 for (const source of ["justificatif", "ulabs", "api", "a_verifier"]) eq(`source ${source}`, (await controle([item(A, 80)], source)).controle, false);
 eq("ligne justif", (await controle([item(A, 80, { justif: {} })])).over, []);
@@ -176,7 +208,13 @@ let ip = 0;
 const evt = (body, token = "pharmacie") => ({ httpMethod: "POST", headers: { authorization: token ? `Bearer ${token}` : "", "x-elixir-session": "jeton", "x-nf-client-connection-ip": `192.0.2.${++ip}` }, body: JSON.stringify(body) });
 const call = async (fn, body, token) => { const r = await fn(evt(body, token)); return { status: r.statusCode, ...JSON.parse(r.body) }; };
 const order = (qty, extra = {}) => ({ id: 1800000000001, source: "catalogue", pharmacyEmail: "pharmacie@example.test", items: [item(A, qty)], ...extra });
-let r = await call(save, order(8));
+promos = [{ active: true, sansStock: true, products: [{ cip: A, rupture: true }] }];
+let r = await call(save, order(4));
+eq("forcé order-save : 400 sans écriture ni Odoo", [r.status, r.success, r.stock?.[0]?.max, ecritures, stockReads], [400, false, 0, 0, 0]);
+r = await call(stock, { lignes: [item()] });
+eq("forcé endpoint panier", r.stock, { [A]: { max: 0 } });
+promos = [];
+r = await call(save, order(8));
 eq("400 rien écrit et stock renvoyé", [r.status, r.stock?.[0]?.max, ecritures], [400, 5, 0]);
 r = await call(save, order(8, { enteredByAdmin: true }), "admin");
 eq("saisie Elixir contrôlée", [r.status, ecritures], [400, 0]);
@@ -210,6 +248,11 @@ const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
 eq("module du panier à la demande", app.includes('import("./components/stock/StockLimite.jsx")'), true);
 eq("ancien avertissement retiré", app.includes("ce produit peut ne pas être disponible à la livraison"), false);
 eq("envoi bloqué", app.includes('|| stockBloque || justifCheck.length'), true);
+eq("trois menus : rupture admin prioritaire", (app.match(/const stockInterdit = p.rupture \|\|/g) || []).length, 3);
+eq("cloches de ligne absentes si marquées", (app.match(/!p.rupture && <AlerteRetour/g) || []).length, 2);
+const admin = readFileSync(new URL("../src/AdminPanel.jsx", import.meta.url), "utf8");
+eq("admin : case et repère", admin.includes("Non commandable (rupture)") && admin.includes("⛔ non commandable"), true);
+eq("admin : modification conservée", admin.includes("rupture: !!prod.rupture"), true);
 eq("trois menus : contrôles désactivés", (app.match(/const stockInterdit =/g) || []).length, 3);
 eq("aperçus : réponse neutre navigateur", readFileSync(new URL("../src/dev/reponses-fictives.js", import.meta.url), "utf8").includes('case "stock-limite":'), true);
 
@@ -262,6 +305,12 @@ try {
   await avance(0); eq("panier nouvelle pharmacie relue", appelsUi, 5);
   props = { ...props, promos: [{ active: true, sansStock: true, products: [{ cip: A }] }] }; render();
   eq("panier précommande active exemptée", vu, {});
+  props = { ...props, identite: "fictive-forcee", promos: [...props.promos, { active: true, products: [{ cip: A, rupture: true }] }],
+    appel: async (_url, opts) => {
+      eq("panier forcé précommande : CIP lu", JSON.parse(opts.body).lignes, [{ cip: A, qty: 8 }]);
+      return response({ stock: { [A]: { max: 0 } } });
+    } }; render(); await avance(0);
+  eq("panier forcé : Retirer et envoi bloqué", vu, { a: 0 });
   props = { ...props, promos: [], justifs: { [A]: { dispo: 0 } } }; render();
   eq("panier justificatif exempté", vu, {});
   props = { ...props, justifs: {}, items: [{ ...props.items[0], supplierCode: "FICTIF" }] }; render();

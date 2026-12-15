@@ -84,7 +84,7 @@ export function teintes(hex) {
 // produits montrés d'un menu : prix net > 0 ; en stock (stockData), sauf précommande (sansStock)
 const enRupture = (stockData, cip) => { const st = (stockData || {})[cip]; return !!st && (st.dispo === 0 || st.dispo === false); };
 export function produitsVisibles(menu, stockData) {
-  return (Array.isArray(menu?.products) ? menu.products : []).filter(p => p && nombre(p.pn) > 0 && (menu.sansStock || !enRupture(stockData, String(p.cip || ""))));
+  return (Array.isArray(menu?.products) ? menu.products : []).filter(p => p && !p.rupture && nombre(p.pn) > 0 && (menu.sansStock || !enRupture(stockData, String(p.cip || ""))));
 }
 // Photo affichable : présente et pas notée illisible (illisibles : ensemble des adresses en erreur sur cette page,
 // illisibles.js) ; une photo illisible est traitée exactement comme une photo absente

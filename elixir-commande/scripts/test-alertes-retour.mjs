@@ -955,8 +955,8 @@ test("Hook partagé et relecture accueil", () => {
 });
 test("Cartes, mobile, tableau", () => {
   assert.match(app, /stockAttributs.disabled && alertesRetour.pret \? <AlerteRetour variante="carte"/);
-  assert.match(app, /isRupture && <>[^\n]*Rupture<\/span><AlerteRetour variante="ligne"/);
-  assert.match(app, /const ruptureBadge = isRupture \? <>[^\n]*Rupture<\/span><AlerteRetour variante="ligne"/);
+  assert.match(app, /isRupture && <>[^\n]*Rupture<\/span>\{!p\.rupture && <AlerteRetour variante="ligne"/);
+  assert.match(app, /const ruptureBadge = isRupture \? <>[^\n]*Rupture<\/span>\{!p\.rupture && <AlerteRetour variante="ligne"/);
   assert.equal((app.match(/<AlerteRetour /g) || []).length, 3);
 });
 

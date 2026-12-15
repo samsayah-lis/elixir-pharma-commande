@@ -27,14 +27,16 @@ export async function controleStock({ items, source }, { sb = sbDefaut, lire = o
     if (typeof promos === "string") promos = JSON.parse(promos);
     if (!Array.isArray(promos)) return neutre;
   } catch { return neutre; } // exemptions illisibles : ne pas refuser une précommande
+  const forces = new Set(promos.filter(p => p.active).flatMap(p => (p.products || []).filter(x => x.rupture && x.cip).map(x => String(x.cip))));
   const exempts = new Set(promos.filter(p => p.active && p.sansStock).flatMap(p => (p.products || []).map(x => String(x.cip))));
-  const lignes = (items || []).filter(i => i?.cip && !i.justif && !exempts.has(String(i.cip)));
+  const lignes = (items || []).filter(i => i?.cip && !i.justif && (!exempts.has(String(i.cip)) || forces.has(String(i.cip))));
   const cips = [...new Set(lignes.map(i => String(i.cip)))];
   if (!cips.length) return neutre;
+  const aLire = cips.filter(c => !forces.has(c));
   let stock = new Map();
   try {
-    stock = await borner(async () => {
-      const [s, vol] = await Promise.all([stockVendableLots((m, op, args, kw) => lire(m, op, args, kw, { timeoutMs: budgetMs }), cips), enVol()]);
+    if (aLire.length) stock = await borner(async () => {
+      const [s, vol] = await Promise.all([stockVendableLots((m, op, args, kw) => lire(m, op, args, kw, { timeoutMs: budgetMs }), aLire), enVol()]);
       for (const [cip, q] of s) {
         if (!s.produits?.get(cip)?.length || !Number.isFinite(q)) s.delete(cip);
         else s.set(cip, Math.max(0, Math.floor(q - (vol.get(cip) || 0))));
@@ -42,7 +44,7 @@ export async function controleStock({ items, source }, { sb = sbDefaut, lire = o
       return s;
     }, budgetMs);
   } catch { /* repli catalogue ci-dessous */ }
-  const manquants = cips.filter(c => !stock.has(c));
+  const manquants = aLire.filter(c => !stock.has(c));
   if (manquants.length) {
     try {
       const rows = await sb(`odoo_catalog?cip=in.${encodeURIComponent(`(${manquants.map(c => JSON.stringify(c)).join(",")})`)}&select=cip,available`);
@@ -50,6 +52,8 @@ export async function controleStock({ items, source }, { sb = sbDefaut, lire = o
       for (const r of rows) if (r.available != null && Number.isFinite(Number(r.available))) stock.set(String(r.cip), Math.max(0, Math.floor(Number(r.available))));
     } catch { /* les CIP illisibles restent non contrôlés */ }
   }
+  // Le marquage admin prime sur Odoo, le catalogue et toutes les précommandes actives.
+  for (const cip of cips) if (forces.has(cip)) stock.set(cip, 0);
   const total = new Map();
   for (const i of lignes) total.set(String(i.cip), (total.get(String(i.cip)) || 0) + (Number(i.qty) || 0));
   const depasses = new Set(cips.filter(c => stock.has(c) && total.get(c) > stock.get(c)));

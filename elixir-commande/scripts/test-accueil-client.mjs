@@ -186,5 +186,12 @@ eq("nombres saisis", ["-10%", "38%", "12,96", 4.5, "", null, "abc"].map(R.nombre
   eq("liste de 3 après 10 : borné", R.indexActif(dix.slice(0, 3), "F7", 7), 2);
 }
 
+{
+  const cip = "9900000000011";
+  const ctx = { catalogueCharge: false, promos: [{ active: true, sansStock: true, products: [{ cip, rupture: true }] }] };
+  eq("offre ancienne masquée dès le marquage admin", R.resoudreOffre({ cip }, ctx), null);
+  ctx.promos[0].active = false;
+  eq("offre : marquage inactif ignoré", !!R.resoudreOffre({ cip }, ctx), true);
+}
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

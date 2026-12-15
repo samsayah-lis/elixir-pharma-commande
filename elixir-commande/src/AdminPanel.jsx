@@ -308,7 +308,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   const [promoForm, setPromoForm] = useState({ name:"", description:"", icon:"🏷️", color:"#7c3aed", accentColor:"#a855f7", endDate:"", delaiLivraison:"", withPhotos:false });
   const [editingPromoId, setEditingPromoId] = useState(null);
   const [addingProductToPromo, setAddingProductToPromo] = useState(null); // promoId
-  const PRODUIT_VIDE = { name:"", cip:"", pv:"", pct:"", pn:"", note:"", image_url:"", maxPharmacie:"", maxTotal:"" };
+  const PRODUIT_VIDE = { name:"", cip:"", pv:"", pct:"", pn:"", note:"", image_url:"", maxPharmacie:"", maxTotal:"", rupture:false };
   const [promoProductForm, setPromoProductForm] = useState(PRODUIT_VIDE);
   const [editingPromoProduct, setEditingPromoProduct] = useState(null);   // { promoId, prodId } : modification d'un produit existant
   // Limites de quantité des menus promo (docs/limites-promo.md) : quantités déjà commandées par CIP limité (promo-limites, admin)
@@ -625,9 +625,9 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
     const maxPharmacie = entierLimite(promoProductForm.maxPharmacie), maxTotal = entierLimite(promoProductForm.maxTotal);
     if (String(promoProductForm.maxPharmacie ?? "").trim() && !maxPharmacie) return alert("Max par pharmacie : nombre entier de boîtes (1 ou plus), ou vide pour aucune limite");
     if (String(promoProductForm.maxTotal ?? "").trim() && !maxTotal) return alert("Max total : nombre entier de boîtes (1 ou plus), ou vide pour aucune limite");
-    if ((maxPharmacie || maxTotal) && !/^\d{7,13}$/.test(String(promoProductForm.cip || "").trim())) return alert("Limites de quantité : CIP requis (les commandes sont comptées par CIP)");
+    if ((maxPharmacie || maxTotal || promoProductForm.rupture) && !/^\d{7,13}$/.test(String(promoProductForm.cip || "").trim())) return alert("Limites de quantité ou rupture : CIP requis (les commandes sont contrôlées par CIP)");
     const champs = { name: promoProductForm.name.trim(), cip: String(promoProductForm.cip || "").trim() || null, pv: parseFloat(String(promoProductForm.pv).replace(",", ".")) || null,
-      pct: String(promoProductForm.pct || "").trim() || null, pn, note: String(promoProductForm.note || "").trim() || null, image_url: img || null, maxPharmacie, maxTotal };
+      pct: String(promoProductForm.pct || "").trim() || null, pn, note: String(promoProductForm.note || "").trim() || null, image_url: img || null, maxPharmacie, maxTotal, rupture: promoProductForm.rupture || null };
     if (editingPromoProduct?.promoId === promoId) {
       // modification sur place (même position : les paniers en cours restent valables)
       savePromos(promos.map(p => p.id===promoId ? {...p, products:(p.products||[]).map(pr => pr.id===editingPromoProduct.prodId ? { ...pr, ...champs } : pr)} : p));
@@ -642,7 +642,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   };
   const editerProduitPromo = (promoId, prod) => {
     setPromoProductForm({ name: prod.name || "", cip: prod.cip || "", pv: prod.pv ?? "", pct: prod.pct || "", pn: prod.pn ?? "", note: prod.note || "", image_url: prod.image_url || "",
-      maxPharmacie: prod.maxPharmacie ?? "", maxTotal: prod.maxTotal ?? "" });
+      maxPharmacie: prod.maxPharmacie ?? "", maxTotal: prod.maxTotal ?? "", rupture: !!prod.rupture });
     setEditingPromoProduct({ promoId, prodId: prod.id });
     setAddingProductToPromo(promoId);
   };
@@ -1413,6 +1413,10 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                       </div>
                     </div>
                     {/* limites de quantité (docs/limites-promo.md) : comptées par CIP depuis l'ajout du produit au menu */}
+                    <label style={{...LS,fontSize:12,display:"block",marginTop:10}}>
+                      <input type="checkbox" checked={!!promoProductForm.rupture} onChange={e=>setPromoProductForm(f=>({...f,rupture:e.target.checked}))}/> Non commandable (rupture)
+                      <span style={{display:"block",fontSize:11,fontWeight:400}}>La ligne reste affichée avec le badge Rupture ; aucune commande possible sur le site.</span>
+                    </label>
                     <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 2fr",gap:8,marginBottom:8,alignItems:"end"}}>
                       <div>
                         <label style={{...LS,fontSize:11}}>Max par pharmacie</label>
@@ -1450,6 +1454,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                           <span style={{fontWeight:600,fontSize:12,color:T.petrol}}>{prod.name}</span>
                           {prod.cip&&<span style={{marginLeft:8}}><CipCopy cip={prod.cip}/></span>}
                           {prod.note&&<span style={{fontSize:11,color:T.warn,marginLeft:6,background:T.warnBg,borderRadius:4,padding:"1px 5px"}}>{prod.note}</span>}
+                          {prod.rupture && <span style={{fontSize:11,color:T.danger,fontWeight:700}}>⛔ non commandable</span>}
                           {(prod.maxPharmacie || prod.maxTotal) && (() => {
                             // limites (docs/limites-promo.md) et quantité déjà commandée (menus actifs : lue par promo-limites), comptée
                             // depuis l'ajout du produit à CE menu (parMenu : un même CIP limité dans deux menus)

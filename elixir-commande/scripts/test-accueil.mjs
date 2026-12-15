@@ -261,5 +261,13 @@ const appel = async (jeton, extra, methode) => { const r = await creerGet(deps(e
   eq("compter réel : passe par le réseau (interdit ici)", /réseau interdit/.test(erreur || ""), true);
 }
 
+{
+  const cip = "9900000000011";
+  const cat = { cip, name: "ARTICLE FICTIF", in_stock: true };
+  for (const active of [true, false]) {
+    const menus = S.contexteMenus({ promos: [{ id: "fictif", active, sansStock: true, products: [{ cip, pn: 1, pv: 2, rupture: true }] }] });
+    eq("offre dynamique : rupture admin même en précommande", S.offreDynamique({ cip }, { cat, curees: [], menus }).raisons.includes("rupture"), active);
+  }
+}
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { needsJustif, qtyByCip } from "../../lab-justif-client.js";
 import { estPeremption } from "../../peremption-panier.js";
-import { depassementsStock } from "../../stock-limite.js";
+import { cipsRupture, depassementsStock } from "../../stock-limite.js";
 import { Icone } from "../../icons.jsx";
 import { tone, ui, R } from "../../theme.js";
 
@@ -10,8 +10,9 @@ export function Controle({ items, promos, justifs, regle, appel, identite, statu
   const [etat, setEtat] = useState({});
   const dernier = useRef({ at: 0 }), precedent = useRef(statut), courant = useRef(null);
   const totaux = qtyByCip(items.filter(i => !estPeremption(i)));
+  const forces = cipsRupture(promos);
   const exempts = new Set(promos.filter(p => p.active && p.sansStock).flatMap(p => (p.products || []).map(x => x.cip)));
-  const lignes = items.filter(i => i.cip && !i.supplierCode && !i.supplier_code && !i.justif && !exempts.has(i.cip)
+  const lignes = items.filter(i => i.cip && !i.supplierCode && !i.supplier_code && !i.justif && (!exempts.has(i.cip) || forces.has(String(i.cip)))
     && (estPeremption(i) || !needsJustif(i, justifs, totaux)));
   const signature = JSON.stringify(lignes.map(i => [i.key, i.cip, i.qty]));
   const cle = `${identite}|${signature}`;
