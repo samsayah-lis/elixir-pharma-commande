@@ -222,9 +222,11 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 /* boutons de quantité : « − » sable + encre, « + » pétrole + paper (survol sarcelle) */
 .ex-qte-moins { background: var(--sand); color: var(--ink); transition: background-color .15s var(--ease); }
 .ex-qte-plus { background: var(--petrol); color: var(--paper); transition: background-color .15s var(--ease); }
+/* « + » bloqué (rupture, plafond) : même aspect que dans le panier ; !important : curseur posé en style en ligne */
+.ex-qte-plus:disabled { opacity: .4; cursor: not-allowed !important; }
 @media (hover: hover) {
   .ex-qte-moins:hover { background: var(--sand-survol); }
-  .ex-qte-plus:hover { background: var(--teal); }
+  .ex-qte-plus:hover:not(:disabled) { background: var(--teal); }
 }
 /* cartes produit : blanc, filet --line, ombre douce ; produit au panier = anneau sarcelle de 2 px (filet + 1 px).
    Jamais de transform ni de filter : jusqu'à 675 cartes en Centrale OTC */
