@@ -3,7 +3,7 @@
 // colonne pharmacy_id), jamais par son CIP : la plupart des fiches ont un CIP vide ou « 0 ».
 import { verifierJeton } from "./auth.js";
 import crypto from "node:crypto";
-import { priceOrder, objectiveProgress, parisToday, allocateFree, freeBySlot, slotOrder, packIssues, isElixir, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
+import { totalTierFor, priceOrder, objectiveProgress, parisToday, allocateFree, freeBySlot, slotOrder, packIssues, isElixir, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 
 export { odoo, COMPANY_ID };
@@ -181,7 +181,7 @@ export function summarize(data) {
       totals: s?.totals || null, rows: s?.rows || [] };
   });
   const objective = objectiveProgress(op, lines, agg.group, agg.perPharmacyTotal);
-  return { ...agg, ...ug, groupNetAfterRfa, pharmacies, objective, orphans: orphans.length };
+  return { ...agg, ...ug, total_tier: op.tier_mode !== "individuel" && op.total_tiers?.length ? totalTierFor(op, Object.values(agg.group).reduce((a, q) => a + q, 0)) : null, groupNetAfterRfa, pharmacies, objective, orphans: orphans.length };
 }
 
 // ── Enregistrement de la commande d'une pharmacie ───────────────────────

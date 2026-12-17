@@ -12,7 +12,7 @@ import { kvGet, kvSet } from "./_kv.js";
 import { medipimProduct } from "./_medipim.js";
 
 // Le statut ne change que par l'action « status » (ou la création du bon labo), jamais par « save »
-const OP_FIELDS = ["name", "supplier_name", "supplier_odoo_id", "start_date", "end_date", "tier_mode", "fee_pct",
+const OP_FIELDS = ["total_tiers", "name", "supplier_name", "supplier_odoo_id", "start_date", "end_date", "tier_mode", "fee_pct",
   "centralizer_type", "centralizer_id", "centralizer_name", "objective_type", "objective_value", "delivery_slots",
   "rfa_pct", "coop_mode", "coop_amount", "coop_label", "conditions_text", "notes"];
 const TRANSITIONS = { brouillon: ["ouverte"], ouverte: ["cloturee", "annulee"], cloturee: ["ouverte", "annulee"], commandee: ["terminee", "annulee"], terminee: [], annulee: [] };
@@ -197,7 +197,7 @@ async function post(b, event) {
       let mail = { sent: false, reason: "aucune modification" };
       if (r.total > 0 && r.changed) {
         const stockByLine = Object.fromEntries(fresh.lines.map(l => [l.id, !!v.products[l.cip]?.in_stock]));
-        const m = confirmationEmail({ op: fresh.op, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine, audience: stock ? "elixir" : "saisie" });
+        const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine, audience: stock ? "elixir" : "saisie" });
         if (stock) mail = { ...(await sendMail({ to: ADMIN_MAIL, subject: m.subject, html: m.html })), to: ADMIN_MAIL };
         else {
           mail = ph.email ? { ...(await sendMail({ to: ph.email, subject: m.subject, html: m.html })), to: ph.email } : { sent: false, reason: "pas d'adresse e-mail pour cette pharmacie" };
@@ -262,7 +262,7 @@ async function changeStatus(id, status) {
 }
 
 // ── Création / mise à jour d'une opération, de ses produits et participants ──
-async function saveOperation(b, event) {
+export async function saveOperation(b, event) {
   const opIn = b.operation || {};
   const isNew = !opIn.id;
   const id = opIn.id || crypto.randomUUID();
@@ -274,6 +274,23 @@ async function saveOperation(b, event) {
     throw fail("Cette opération a été modifiée ailleurs (autre onglet ou autre personne) : rechargez-la avant d'enregistrer.", 409, { code: "stale" });
   const status = cur.op?.status || "brouillon";
 
+  const op = { id, ...pick(opIn, OP_FIELDS), updated_at: now };
+  if ("total_tiers" in op) {
+    if (!Array.isArray(op.total_tiers)) throw fail("Paliers sur le total : une liste est requise.");
+    op.total_tiers = op.total_tiers.map(t => ({ min_qty: Number(t?.min_qty), pct: Number(t?.pct) })).sort((a, b) => a.min_qty - b.min_qty);
+    for (const [i, t] of op.total_tiers.entries()) {
+      if (!Number.isInteger(t.min_qty) || t.min_qty <= 0 || !(t.pct > 0 && t.pct < 100)) throw fail("Paliers sur le total : seuil entier positif et remise strictement entre 0 et 100 % requis.");
+      if (i && t.min_qty === op.total_tiers[i - 1].min_qty) throw fail(`Paliers sur le total : seuil ${t.min_qty} en double.`);
+      if (i && t.pct < op.total_tiers[i - 1].pct) throw fail("Paliers sur le total : la remise ne peut pas baisser quand le seuil augmente.");
+    }
+  }
+  const triggers = isNew ? [] : await sb(`gp_triggers?operation_id=eq.${id}&select=slot_id`);
+  // Les documents émis gardent leurs prix : seuls les changements réels sont refusés.
+  const normalize = tiers => (tiers || []).map(t => ({ min_qty: Number(t.min_qty), pct: Number(t.pct) })).sort((a, b) => a.min_qty - b.min_qty);
+  if ("total_tiers" in op && JSON.stringify(normalize(op.total_tiers)) !== JSON.stringify(normalize(cur.op?.total_tiers))
+    && (triggers.length || cur.op?.po_odoo_id || cur.op?.po_created_at))
+    throw fail("Impossible de modifier les paliers de remise sur le total : des devis ou un bon de commande laboratoire existent déjà. Conservez les paliers enregistrés.");
+
   // Opération verrouillée : seules les notes et les conditions restent modifiables
   if (LOCKED.includes(status)) {
     const [saved] = await sb(`gp_operations?id=eq.${id}`, { method: "PATCH", prefer: "return=representation",
@@ -282,14 +299,12 @@ async function saveOperation(b, event) {
   }
 
   // ── Opération ──
-  const op = { id, ...pick(opIn, OP_FIELDS), updated_at: now };
   if (!String(op.name || "").trim()) throw fail("Nom de l'opération requis");
   for (const [k, def] of [["fee_pct", 2], ["rfa_pct", 0], ["coop_amount", 0]]) if (k in op) op[k] = op[k] == null ? def : num(op[k], def);
   if ("objective_value" in op) op.objective_value = op.objective_value == null ? null : num(op.objective_value, null);
   const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !isNaN(Date.parse(d + "T00:00:00Z"));
   for (const k of ["start_date", "end_date"]) if (op[k] != null && !isDate(op[k])) throw fail(`Date invalide : ${op[k]}`);
   if (op.start_date && op.end_date && op.end_date < op.start_date) throw fail("La date de fin est avant la date de début");
-  const triggers = isNew ? [] : await sb(`gp_triggers?operation_id=eq.${id}&select=slot_id`);
   let removedSlots = [];
   if (Array.isArray(op.delivery_slots)) {
     op.delivery_slots = op.delivery_slots.map(s => ({ id: s.id || newSlotId(), date: s.date || null, label: s.label || null }));
@@ -400,6 +415,12 @@ async function saveOperation(b, event) {
       throw fail(`${what[0].toUpperCase() + what.slice(1)} : la base n'est pas encore à jour. Exécutez sql/${file} dans Supabase, puis réenregistrez.`);
     });
   }
+  // Ne pas envoyer la colonne avant migration ; conserver [] pour effacer les anciens paliers.
+  if (!op.total_tiers?.length && !cur.op?.total_tiers?.length) delete op.total_tiers;
+  if ("total_tiers" in op) await sb("gp_operations?select=total_tiers&limit=1").catch(e => {
+    if (!/column|schema cache/i.test(e.message)) throw e;
+    throw fail("Remise sur le total : la base n'est pas encore à jour. Exécutez sql/gp-migration-4-remise-total.sql dans Supabase, puis réenregistrez.");
+  });
   // ── Écritures ──
   let saved;
   if (isNew) {
@@ -482,8 +503,8 @@ async function createPurchaseOrder(id) {
         // montant labo = unités facturées × prix après remise sur facture (palier du groupe, ou de chaque pharmacie)
         let amount = 0;
         if (op.tier_mode === "individuel") {
-          for (const [pid, qs] of Object.entries(s.perPharmacyTotal)) { const b = s.perPharmacy[pid]?.[l.id]?.[slotId] || 0; if (b) amount += b * priceLine(noRfa, l, qs[l.id], qs[l.id]).unitAfterInvoice; }
-        } else amount = billed * priceLine(noRfa, l, total, total).unitAfterInvoice;
+          for (const [pid, qs] of Object.entries(s.perPharmacyTotal)) { const b = s.perPharmacy[pid]?.[l.id]?.[slotId] || 0; if (b) amount += b * priceLine(noRfa, l, qs[l.id], qs[l.id], Object.values(qs).reduce((a, q) => a + q, 0)).unitAfterInvoice; }
+        } else amount = billed * priceLine(noRfa, l, total, total, Object.values(s.group).reduce((a, q) => a + q, 0)).unitAfterInvoice;
         const ol = odooLine(gross, billed + free, amount);
         const date = slotId === IMMEDIATE_SLOT ? (op.end_date || today()) : (slotOf(op, slotId)?.date || op.end_date || today());
         orderLines.push([0, 0, { product_id: l.odoo_product_id, name: lineLabel(l) + (free ? ` (dont ${free} UG)` : ""), product_qty: ol.qty, price_unit: ol.price_unit, discount: ol.discount,

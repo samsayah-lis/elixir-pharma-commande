@@ -1,6 +1,10 @@
+import { objectiveDuplicatesTotal, operationPhase, operationClosed } from "../src/gp-display.js";
+import { view } from "../netlify/functions/_gp-view.js";
 // Tests du moteur de prix des commandes groupées : node scripts/test-gp-pricing.mjs
 // Convention : quantités saisies = unités FACTURÉES ; les UG sont calculées et ajoutées.
-import { priceLine, priceOrder, objectiveProgress, ugFor, invoiceDiscount, splitInteger, allocateFree, freeBySlot, odooLine, round2, packCheck, packIssues, packLabel } from "../src/gp-pricing.js";
+import { totalTierFor, objectiveContribution, objectiveIsAdditive, sumSlots, priceLine, priceOrder, objectiveProgress, ugFor, invoiceDiscount, splitInteger, allocateFree, freeBySlot, odooLine, round2, packCheck, packIssues, packLabel } from "../src/gp-pricing.js";
+import { summarize } from "../netlify/functions/_gp.js";
+import { confirmationEmail } from "../netlify/functions/_gp-mail.js";
 let ok = 0, ko = 0;
 const eq = (label, got, exp) => { const g = typeof got === "number" ? round2(got) : got; const x = typeof exp === "number" ? round2(exp) : exp; if (JSON.stringify(g) === JSON.stringify(x)) ok++; else { ko++; console.log("✗", label, "→", JSON.stringify(g), "attendu", JSON.stringify(x)); } };
 const L1 = { id: "a", price_gross: 10, discount_mode: "paliers", discount_tiers: [{ min_qty: 50, pct: 5 }, { min_qty: 100, pct: 10 }], ug_tiers: [{ min_qty: 12, free_qty: 2 }], weight: 1, vat_rate: 2.1 };
@@ -115,5 +119,124 @@ eq("indicatif : jamais bloquant", packCheck(PI, 5), null);
 eq("sans colisage ou colis de 1 : jamais bloquant", [packCheck({ pack_rule: "multiple" }, 5), packCheck({ pack_size: 1, pack_rule: "multiple" }, 5)], [null, null]);
 eq("chaque livraison vérifiée séparément", packIssues([PM, PN], { m: { s1: 12, s2: 6 }, n: { s1: 5, s2: 0 } }).map(x => `${x.line.id}:${x.slot_id}:${x.suggestion}`), ["m:s2:12", "n:s1:12"]);
 eq("libellés", [packLabel(PM), packLabel(PN), packLabel(PI), packLabel({})], ["Colis de 12 · commande par 12", "Colis de 12 · minimum 12", "Colis de 12", ""]);
+// ── Remise sur le total, toutes références et livraisons confondues
+const TT = [[36, 10], [100, 11], [300, 14], [1200, 20]].map(([min_qty, pct]) => ({ min_qty, pct }));
+const TC = { ...opC, total_tiers: TT, rfa_pct: 0 }, TI = { ...TC, tier_mode: "individuel" };
+const TL = [{ ...L1, discount_mode: "unitaire", discount_pct: 5, weight: 20 }, { ...L2, discount_mode: "aucune" }];
+for (const [units, pct] of [[35, 0], ...TT.map(t => [t.min_qty, t.pct]), [1199, 14], [1200, 20]]) eq(`total ${units}`, totalTierFor(TC, units).pct, pct);
+eq("prochain total à 100 : encore 200", totalTierFor(TC, 100).next, { min_qty: 300, pct: 14, missing: 200 });
+eq("dernier palier sans suivant", totalTierFor(TC, 1200).next, null);
+eq("paliers valides et triés", totalTierFor({ total_tiers: [TT[1], { min_qty: 0, pct: 10 }, { min_qty: 1.5, pct: 10 }, { min_qty: 1, pct: 100 }, TT[0]] }, 0).tiers, TT.slice(0, 2));
+const QA = sumSlots({ a: { immediat: 8, suite: 2 }, b: { suite: 8 } }), QB = { a: 10, b: 8 }, QG = { a: 20, b: 16 };
+const PA = priceOrder(TC, TL, QA, QG), PB = priceOrder(TC, TL, QB, QG);
+eq("deux références sous 36 : palier sur 36", PA.rows.map(r => r.totalPct), [10, 10]);
+eq("même taux pour les deux pharmacies", PB.rows.map(r => r.totalPct), PA.rows.map(r => r.totalPct));
+eq("cascade produit 5 puis total 10", PA.rows[0].invoicePct, 14.5);
+eq("total avant RFA", priceLine({ ...TC, rfa_pct: 10 }, TL[0], 10, 20, 36).unitAfterRfa, 7.695);
+eq("appel collectif par ligne garde tout le groupe", priceOrder(TC, TL, { a: 10 }, QG).rows[0].totalPct, 10);
+eq("collectif inclut ma quantité absente du groupe", priceOrder(TC, TL, { a: 20, b: 16 }, {}).rows[0].totalPct, 10);
+eq("individuel ignore le groupe", priceOrder(TI, TL, QA, QG).rows.map(r => r.totalPct), [0, 0]);
+eq("individuel additionne ses références", priceOrder(TI, TL, QG, { a: 1000 }).rows.map(r => r.totalPct), [10, 10]);
+const obj = { ...TI, objective_type: "montant_net", objective_value: 1000 };
+eq("objectif individuel additif", objectiveIsAdditive(obj), true);
+eq("contributions individuelles", objectiveProgress(obj, TL, QG, { A: QA, B: QB }).value, objectiveContribution(obj, TL, QA) + objectiveContribution(obj, TL, QB));
+eq("objectif collectif remisé", objectiveProgress({ ...obj, tier_mode: "collectif" }, TL, QG).value, PA.totals.net + PB.totals.net);
+const po = TL.reduce((a, l) => a + QG[l.id] * priceLine(TC, l, QG[l.id], QG[l.id], 36).unitAfterInvoice, 0);
+eq("bon labo = somme pharmacies hors frais", po, PA.totals.net + PB.totals.net);
+let delivered = 0;
+for (const qs of [QA, QB]) for (const l of TL) for (const q of [qs[l.id] / 2, qs[l.id] / 2]) delivered += q * priceLine(TI, l, qs[l.id], QG[l.id], Object.values(qs).reduce((a, n) => a + n, 0)).unitAfterInvoice;
+eq("bon individuel toutes livraisons = somme pharmacies", delivered, priceOrder(TI, TL, QA, QG).totals.net + priceOrder(TI, TL, QB, QG).totals.net);
+const od = odooLine(PA.rows[0].gross, PA.rows[0].received, PA.rows[0].totalNet);
+eq("Odoo conserve le montant remisé", od.qty * od.price_unit * (1 - od.discount / 100), PA.rows[0].totalNet);
+eq("paliers vides strictement sans effet", priceOrder({ ...opC, total_tiers: [] }, TL, QA, QG), priceOrder(opC, TL, QA, QG));
+let missingTotal = false;
+try { priceLine(TC, TL[0], 10, 20); } catch (e) { missingTotal = /totalBilled/.test(e.message); }
+eq("total manquant : erreur claire", missingTotal, true);
+
+// Le récapitulatif compte Elixir, mais ignore les brouillons et les lignes retirées.
+const data = { op: { ...TC, delivery_slots: [{ id: "suite" }] }, lines: TL,
+  participants: ["A", "B", "elixir", "draft"].map(pharmacy_id => ({ pharmacy_id })),
+  orders: ["A", "B", "elixir"].map(pharmacy_id => ({ pharmacy_id, status: "confirmee" })),
+  qty: [{ pharmacy_id: "A", line_id: "a", slot_id: "immediat", qty: 10 },
+    { pharmacy_id: "B", line_id: "b", slot_id: "suite", qty: 16 },
+    { pharmacy_id: "elixir", line_id: "a", slot_id: "suite", qty: 10 },
+    { pharmacy_id: "draft", line_id: "a", slot_id: "immediat", qty: 100 },
+    { pharmacy_id: "A", line_id: "retiree", slot_id: "immediat", qty: 100 }] };
+const recap = summarize(data);
+eq("récapitulatif total confirmé avec Elixir", [recap.total_tier.units, recap.total_tier.pct], [36, 10]);
+eq("récapitulatif individuel sans palier collectif", summarize({ ...data, op: TI }).total_tier, null);
+eq("récapitulatif historique sans palier collectif", summarize({ ...data, op: opC }).total_tier, null);
+const mail = (totalTier, operation = { ...TC, status: "ouverte" }) => confirmationEmail({ op: operation, summary: PA, bySlot: {}, stockByLine: {}, totalTier }).html;
+eq("mail prochain palier et accents", mail(totalTierFor(TC, 100)).includes("Encore 200 unités pour que tout le groupe passe à −14 %"), true);
+eq("mail unité au singulier", mail(totalTierFor(TC, 35)).includes("Encore 1 unité pour"), true);
+eq("mail dernier palier", mail(totalTierFor(TC, 1200)).includes("Encore"), false);
+
+eq("mail sans remise sous le premier palier", mail(totalTierFor(TC, 35)).includes("pas encore de remise"), true);
+eq("mail milliers et décimale française", mail({ ...totalTierFor(TC, 1200), pct: 20.5 }).includes("1 200 unités facturées, remise sur le total atteinte : −20,5 %"), true);
+// Affichage : l'objectif ne fait doublon que dans le même périmètre et avec les mêmes poids.
+const duplicateOp = { ...TC, objective_type: "unites", objective_value: "1200", total_tiers: [...TT].reverse() };
+const plainLines = TL.map(l => ({ ...l, weight: "1" }));
+eq("objectif identique au dernier seuil trié", objectiveDuplicatesTotal(duplicateOp, plainLines), true);
+eq("objectif distinct conservé", objectiveDuplicatesTotal({ ...duplicateOp, objective_value: 300 }, plainLines), false);
+eq("objectif individuel conservé", objectiveDuplicatesTotal({ ...duplicateOp, tier_mode: "individuel" }, plainLines), false);
+eq("objectif pondéré conservé", objectiveDuplicatesTotal(duplicateOp, TL), false);
+eq("objectif monétaire conservé", objectiveDuplicatesTotal({ ...duplicateOp, objective_type: "montant_net" }, plainLines), false);
+eq("objectif sans paliers conservé", objectiveDuplicatesTotal({ ...duplicateOp, total_tiers: [] }, plainLines), false);
+for (const status of ["brouillon", "a_venir", "ouverte", "cloturee", "commandee", "terminee", "annulee"])
+  eq(`phase ${status}`, operationClosed({ status }), ["cloturee", "commandee", "terminee", "annulee"].includes(status));
+eq("phase admin après échéance", operationPhase({ status: "ouverte", end_date: "2027-01-01" }, "2027-01-02"), "cloturee");
+eq("phase avant ouverture", operationPhase({ status: "ouverte", start_date: "2027-01-03" }, "2027-01-02"), "a_venir");
+eq("date de fin incluse", operationPhase({ status: "ouverte", end_date: "2027-01-02" }, "2027-01-02"), "ouverte");
+eq("mail précise la remise sur le total à zéro", mail(totalTierFor(TC, 35)).includes("pas encore de remise sur le total"), true);
+eq("mail précise la remise sur le total atteinte", mail(totalTierFor(TC, 100)).includes("remise sur le total atteinte : −11 %"), true);
+for (const operation of [{ ...TC, status: "cloturee" }, { ...TC, status: "ouverte", end_date: "2000-01-01" },
+  { ...TC, status: "ouverte", start_date: "2999-01-01" }, { ...TC, status: "brouillon" }])
+  eq(`mail sans incitation ${operation.status} ${operation.start_date || operation.end_date || ""}`, mail(totalTierFor(TC, 100), operation).includes("Encore"), false);
+
+// Toute requête est interceptée : aucun accès à Supabase, Odoo ni aux e-mails.
+const originalFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => { throw new Error("Réseau interdit dans les tests gp"); };
+  const filtered = await view({ ...data, qty: [...data.qty,
+    { pharmacy_id: "A", line_id: "a", slot_id: "retiree", qty: 1000 },
+    { pharmacy_id: "A", line_id: "a", slot_id: "suite", qty: 2 }] }, { id: "A", name: "Exemple" });
+  eq("vue : grille limitée aux produits et livraisons présents", filtered.my_order.bySlot, { a: { immediat: 10, suite: 2 } });
+  eq("vue : total sans quantités orphelines", filtered.my_summary.totals.units, 12);
+  eq("vue : remise sans quantités orphelines", filtered.my_summary.rows[0].totalPct, 10);
+  const draft = await view({ ...data, orders: [], qty: [{ pharmacy_id: "A", line_id: "a", slot_id: "immediat", qty: 12 }] }, { id: "A" });
+  eq("vue : saisie non confirmée conservée", draft.my_summary.totals.units, 12);
+
+  const { saveOperation } = await import("../netlify/functions/gp-admin.js");
+  let stored, triggers, writes;
+  globalThis.fetch = async (url, opts = {}) => {
+    const path = String(url).split("/rest/v1/")[1];
+    if (!path) throw new Error("Requête inattendue dans le test gp");
+    const table = path.split("?")[0], method = opts.method || "GET";
+    if (method !== "GET") writes.push({ table, method });
+    if (table === "gp_operations") return new Response(JSON.stringify([method === "GET" ? stored : { ...stored, ...JSON.parse(opts.body) }]));
+    if (table === "gp_triggers") return new Response(JSON.stringify(triggers));
+    if (["gp_lines", "gp_participants", "gp_orders", "gp_order_lines"].includes(table)) return new Response("[]");
+    throw new Error(`Table inattendue : ${table}`);
+  };
+  const runSave = async (base, incoming, docs = []) => {
+    stored = { id: "00000000-0000-4000-8000-000000000001", name: "Exemple", status: "ouverte", total_tiers: TT, updated_at: "2027-01-01", ...base };
+    triggers = docs; writes = [];
+    try { await saveOperation({ operation: { id: stored.id, name: stored.name, ...incoming }, lines: [] }, {}); return null; }
+    catch (e) { return e; }
+  };
+  for (const [label, base, docs] of [["devis", {}, [{ slot_id: "immediat" }]], ["bon labo", { po_odoo_id: 123 }, []],
+    ["date bon labo", { po_created_at: "2027-01-01" }, []], ["verrouillée", { status: "commandee", po_odoo_id: 123 }, []]]) {
+    const refusal = await runSave(base, { total_tiers: [] }, docs);
+    eq(`${label} : refus lisible`, refusal?.status === 400 && /Impossible de modifier les paliers/.test(refusal.message), true);
+    eq(`${label} : aucune écriture avant refus`, writes.length, 0);
+    const same = TT.slice().reverse().map(t => ({ min_qty: String(t.min_qty), pct: String(t.pct) }));
+    eq(`${label} : paliers normalisés inchangés acceptés`, await runSave(base, { total_tiers: same }, docs), null);
+    eq(`${label} : enregistrement effectué`, writes.some(w => w.table === "gp_operations" && w.method === "PATCH"), true);
+    eq(`${label} : champ absent accepté`, await runSave(base, { notes: "Note modifiée" }, docs), null);
+  }
+  eq("sans documents : changement autorisé", await runSave({}, { total_tiers: [] }), null);
+  eq("absent et vide équivalents même avec devis", await runSave({ total_tiers: undefined }, { total_tiers: [] }, [{ slot_id: "immediat" }]), null);
+} finally { globalThis.fetch = originalFetch; }
+
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

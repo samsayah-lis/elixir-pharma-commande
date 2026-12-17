@@ -1,17 +1,18 @@
+import { operationPhase } from "../../src/gp-display.js";
 // ── Commandes groupées : ce qu'une participante voit de l'opération ─────
 // Partagé par gp-pharmacy (la pharmacie connectée) et gp-admin (saisie par Elixir pour une
 // participante, dont Elixir elle-même pour son stock). Aucune donnée nominative des autres.
-import { productInfo, countedQty, aggregate, today, pharmacyKey } from "./_gp.js";
+import { productInfo, countedQty, aggregate, today, pharmacyKey, slotIds } from "./_gp.js";
 import { priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
 
 export const isOpenNow = (op) => { const t = today(); return op.status === "ouverte" && (!op.start_date || t >= op.start_date) && (!op.end_date || t <= op.end_date); };
 // Statut vu par la pharmacie : une opération ouverte dont la date est passée est présentée comme clôturée
-export const phase = (op) => { const t = today(); if (op.status !== "ouverte") return op.status; if (op.start_date && t < op.start_date) return "a_venir"; if (op.end_date && t > op.end_date) return "cloturee"; return "ouverte"; };
+export const phase = operationPhase;
 
 
 // Ce que la pharmacie voit de l'opération (aucune donnée nominative des autres pharmacies)
 export const publicOp = (op) => ({ id: op.id, name: op.name, supplier_name: op.supplier_name, status: op.status, phase: phase(op), start_date: op.start_date, end_date: op.end_date,
-  tier_mode: op.tier_mode, fee_pct: op.fee_pct, objective_type: op.objective_type, objective_value: op.objective_value, delivery_slots: op.delivery_slots,
+  tier_mode: op.tier_mode, total_tiers: op.total_tiers || [], fee_pct: op.fee_pct, objective_type: op.objective_type, objective_value: op.objective_value, delivery_slots: op.delivery_slots,
   rfa_pct: op.rfa_pct, coop_mode: op.coop_mode, coop_amount: op.coop_amount, coop_label: op.coop_label, conditions_text: op.conditions_text,
   centralizer_type: op.centralizer_type, centralizer_name: op.centralizer_name });
 
@@ -20,7 +21,8 @@ export async function view(data, ph) {
   const me = data.participants.find(p => p.pharmacy_id === ph.id);
   const order = data.orders.find(o => o.pharmacy_id === ph.id) || null;
   const bySlot = {};
-  for (const r of data.qty) if (r.pharmacy_id === ph.id) (bySlot[r.line_id] ||= {})[r.slot_id] = r.qty;
+  const lineIds = new Set(lines.map(l => l.id)), slots = slotIds(op);
+  for (const r of data.qty) if (r.pharmacy_id === ph.id && lineIds.has(r.line_id) && slots.has(r.slot_id)) (bySlot[r.line_id] ||= {})[r.slot_id] = r.qty;
   const mine = Object.fromEntries(Object.entries(bySlot).map(([k, sl]) => [k, Object.values(sl).reduce((a, q) => a + q, 0)]));
   // Autres pharmacies (quantités confirmées comptées), sans moi
   const { counted } = countedQty(data);
@@ -77,6 +79,7 @@ export async function view(data, ph) {
     others_net: othersNet,
     coop_excluded: coopExcluded,   // quantités d'Elixir : hors base de la coopération « montant global »
     objective_others: objectiveOthers,
+    ordered_count: new Set(counted.filter(r => !isElixir(r.pharmacy_id) && r.qty > 0).map(r => r.pharmacy_id)).size,
     participants_count: data.participants.filter(p => !isElixir(p.pharmacy_id)).length,
     fee_pct: feePct,
     my_order: { status: order?.status || null, confirmed_at: order?.confirmed_at || null, email_sent_at: order?.email_sent_at || null, updated_at: order?.updated_at || null, bySlot, freeBySlot: myFreeSlots },

@@ -50,6 +50,17 @@ function oneDiscount(d, basis) {
   const next = tiers.find(t => t.min_qty > basis && t.pct > (reached ? reached.pct : 0)) || null;
   return { pct: reached ? reached.pct : 0, tier: reached, next: next ? { ...next, missing: next.min_qty - basis } : null };
 }
+// Le total ne compte ni les UG ni les poids de l'objectif.
+export function totalTierFor(op, units) {
+  const tiers = (Array.isArray(op.total_tiers) ? op.total_tiers : [])
+    .map(t => ({ min_qty: Number(t?.min_qty), pct: Number(t?.pct) }))
+    .filter(t => Number.isInteger(t.min_qty) && t.min_qty > 0 && t.pct > 0 && t.pct < 100)
+    .sort((a, b) => a.min_qty - b.min_qty);
+  units = Math.max(0, Math.floor(num(units)));
+  return { units, ...oneDiscount({ mode: "paliers", tiers }, units), tiers };
+}
+const billedTotal = (qs) => Object.values(qs || {}).reduce((s, q) => s + Math.max(0, Math.floor(num(q))), 0);
+
 // Cumul des remises (en %), dans l'ordre
 export function combineDiscounts(parts) {
   let total = 0;
@@ -144,15 +155,18 @@ export function freeBySlot(free, billedBySlot, slotOrder) {
 }
 
 // ── Prix unitaire d'une ligne (par unité facturée) ─────────────────────
-export function priceLine(op, line, pharmacyBilled, groupBilled) {
+export function priceLine(op, line, pharmacyBilled, groupBilled, totalBilled) {
   const basis = op.tier_mode === "individuel" ? num(pharmacyBilled) : num(groupBilled);
   const gross = num(line.price_gross);
   const inv = invoiceDiscount(line, basis);
+  if (op.total_tiers?.length && totalBilled == null) throw new Error("Remise sur le total : totalBilled (total des unités facturées) requis pour calculer le prix.");
+  const totalPct = totalTierFor(op, totalBilled).pct;
+  const invoicePct = totalPct ? combineDiscounts([{ pct: inv.pct }, { pct: totalPct }]) : inv.pct;
   const ug = ugFor(line, basis);
   const rfa = num(op.rfa_pct);
-  const afterInvoice = gross * (1 - inv.pct / 100);
+  const afterInvoice = gross * (1 - invoicePct / 100);
   const afterRfa = afterInvoice * (1 - rfa / 100);
-  return { basis, gross, invoicePct: inv.pct, invoiceTier: inv.tier, nextInvoiceTier: inv.next,
+  return { basis, gross, invoicePct, totalPct, invoiceTier: inv.tier, nextInvoiceTier: inv.next,
     ug, rfaPct: rfa, unitAfterInvoice: afterInvoice, unitAfterRfa: afterRfa };
 }
 
@@ -162,6 +176,9 @@ export function priceLine(op, line, pharmacyBilled, groupBilled) {
 // ctx         : { free: { lineId: UG attribuées } (sinon : individuel exact, collectif
 //                 estimé au prorata arrondi), groupNetAfterRfa, feePct }
 export function priceOrder(op, lines, myBilled, groupBilled, ctx = {}) {
+  // Le groupe complet reste la base même si myBilled ne contient qu'une ligne.
+  const totalBilled = op.tier_mode === "individuel" ? billedTotal(myBilled)
+    : lines.reduce((s, l) => s + Math.max(0, num(groupBilled[l.id]), num(myBilled[l.id])), 0);
   const rows = [];
   let gross = 0, afterInvoice = 0, afterRfa = 0, ugValue = 0;
   const vatBase = {};
@@ -169,7 +186,7 @@ export function priceOrder(op, lines, myBilled, groupBilled, ctx = {}) {
     const q = Math.max(0, Math.floor(num(myBilled[line.id])));
     if (q <= 0) continue;
     const G = Math.max(num(groupBilled[line.id]), q);
-    const p = priceLine(op, line, q, G);
+    const p = priceLine(op, line, q, G, totalBilled);
     const free = ctx.free && ctx.free[line.id] != null ? Math.max(0, Math.floor(num(ctx.free[line.id])))
       : op.tier_mode === "individuel" ? ugFor(line, q).free : Math.floor(ugFor(line, G).free * q / G);
     const row = { line, qty: q, free, received: q + free, ...p,
@@ -234,10 +251,10 @@ export function objectiveProgress(op, lines, groupBilled, perPharmacy = null) {
     for (const l of lines) value += num(groupBilled[l.id]) * num(l.price_gross);
   } else if (op.objective_type === "montant_net") {
     // montant facturé par le labo : unités facturées × prix après remise sur facture
-    const add = (l, q, basis) => { if (q > 0) value += q * priceLine({ ...op, rfa_pct: 0 }, l, basis, basis).unitAfterInvoice; };
+    const add = (l, q, basis, total) => { if (q > 0) value += q * priceLine({ ...op, rfa_pct: 0 }, l, basis, basis, total).unitAfterInvoice; };
     if (op.tier_mode === "individuel" && perPharmacy) {
-      for (const qs of Object.values(perPharmacy)) for (const l of lines) add(l, num(qs[l.id]), num(qs[l.id]));
-    } else for (const l of lines) add(l, num(groupBilled[l.id]), num(groupBilled[l.id]));
+      for (const qs of Object.values(perPharmacy)) for (const l of lines) add(l, num(qs[l.id]), num(qs[l.id]), billedTotal(qs));
+    } else for (const l of lines) add(l, num(groupBilled[l.id]), num(groupBilled[l.id]), billedTotal(groupBilled));
   }
   return objectiveFrom(op, value);
 }
@@ -251,7 +268,7 @@ export function objectiveContribution(op, lines, myBilled) {
     if (q <= 0) continue;
     if (op.objective_type === "unites") v += q * (num(l.weight) || 1);
     else if (op.objective_type === "montant_brut") v += q * num(l.price_gross);
-    else if (op.objective_type === "montant_net") v += q * priceLine({ ...op, rfa_pct: 0 }, l, q, q).unitAfterInvoice;
+    else if (op.objective_type === "montant_net") v += q * priceLine({ ...op, rfa_pct: 0 }, l, q, q, billedTotal(myBilled)).unitAfterInvoice;
   }
   return v;
 }

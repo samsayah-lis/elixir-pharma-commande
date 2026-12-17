@@ -1,9 +1,10 @@
+import { objectiveDuplicatesTotal, operationClosed, operationPhase } from "../gp-display.js";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
-import { priceLine, ugLabel, invoiceDiscount, packIssues, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
+import { priceLine, ugLabel, packIssues, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
 import GroupOrders from "./GroupOrders.jsx";
 import { analyzeFile } from "../gp-files.js";
-import { Objective } from "./GroupOrders.jsx";
+import { JaugeOperation, Objective } from "./GroupOrders.jsx";
 import { T, R, tone, adm } from "../theme.js";
 
 const API = "/.netlify/functions/gp-admin";
@@ -24,7 +25,7 @@ const dfr = (d) => d ? new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDa
 const STATUS = { brouillon: ["Brouillon", "neutral"], ouverte: ["Ouverte", "ok"], cloturee: ["Clôturée", "warn"], commandee: ["Commandée labo", "labo"], terminee: ["Terminée", "neutral"], annulee: ["Annulée", "danger"] };
 const pastilleStatut = (ton) => { const t = tone(ton); return { fontSize: 11, fontWeight: 700, color: t.fg, background: t.bg, border: `1px solid ${t.border}`, borderRadius: 99, padding: "3px 10px" }; };
 const LOCKED = ["commandee", "terminee", "annulee"];
-const EMPTY_OP = { name: "", supplier_name: "", supplier_odoo_id: null, status: "brouillon", start_date: "", end_date: "", tier_mode: "collectif", fee_pct: 2,
+const EMPTY_OP = { name: "", supplier_name: "", supplier_odoo_id: null, status: "brouillon", start_date: "", end_date: "", tier_mode: "collectif", _totalTiers: "", total_tiers: [], fee_pct: 2,
   centralizer_type: "elixir", centralizer_id: null, centralizer_name: null, objective_type: "aucun", objective_value: "", delivery_slots: [],
   rfa_pct: 0, coop_mode: "aucune", coop_amount: 0, coop_label: "", conditions_text: "", notes: "" };
 
@@ -54,7 +55,7 @@ const withText = (l) => ({ ...l, price_gross: l.price_gross === "" || l.price_gr
 const extraToSave = (x) => (x || []).filter(d => d.mode !== "aucune").map(d => ({ mode: d.mode, pct: d.mode === "unitaire" ? (toNum(d.pct) || 0) : 0,
   tiers: d.mode === "paliers" ? parseTiers(d._tiers) : [], combine: d.combine === "additionnelle" ? "additionnelle" : "cascade" }));
 // remise totale pour une quantité donnée (aperçu)
-const previewDiscount = (l, q) => invoiceDiscount({ discount_mode: l.discount_mode, discount_pct: toNum(l.discount_pct) || 0, discount_tiers: parseTiers(l._tiers), extra_discounts: extraToSave(l._extra) }, q).pct;
+const previewDiscount = (l, q, totalTiers) => priceLine({ total_tiers: totalTiers }, { discount_mode: l.discount_mode, discount_pct: toNum(l.discount_pct) || 0, discount_tiers: parseTiers(l._tiers), extra_discounts: extraToSave(l._extra) }, q, q, q).invoicePct;
 // Colisage saisi : entier ≥ 1, ou vide
 const packNum = (v) => { const t = String(v ?? "").trim(); return t === "" ? null : /^\d+$/.test(t) && Number(t) >= 1 && Number(t) <= 100000 ? Number(t) : NaN; };
 const packBad = (l) => { const n = packNum(l.pack_size); return Number.isNaN(n) ? "colisage illisible (nombre entier d'unités, 100 000 au plus)" : l.pack_rule !== "aucune" && !(n >= 2) ? "colisage de 2 unités ou plus requis pour cette règle" : ""; };
@@ -111,7 +112,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
     setBusy("load"); setErr("");
     try {
       const d = await call(`action=get&id=${id}`);
-      const f = { ...EMPTY_OP, ...d.op }, ls = d.lines.map(withText), ps = d.participants;
+      const f = { ...EMPTY_OP, ...d.op, _totalTiers: tiersToText(d.op.total_tiers) }, ls = d.lines.map(withText), ps = d.participants;
       setDetail(d); setForm(f); setLines(ls); setParts(ps); setSnapshot(JSON.stringify({ form: f, lines: ls, parts: ps })); setView("edit");
       call(`action=products_status&id=${id}`).then(j => { if (j.status === "en_cours") setProdJob(x => x?.id === id ? x : { ...j, id }); }).catch(() => {});
     } catch (e) { setErr(e.message); }
@@ -171,10 +172,14 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
     setErr("");
     // Contrôles avant envoi : aucune saisie illisible ne doit devenir 0 en silence
     const problems = [];
+    const totalTiers = parseTiers(form._totalTiers);
+    if (totalTiers.length !== tierParts(form._totalTiers).length || totalTiers.some(t => !Number.isInteger(t.min_qty))) problems.push("paliers sur le total illisibles (seuil entier positif, remise entre 0 et 100 %, format 50:5 ; 100:8)");
+    if (totalTiers.some((t, i) => i && t.min_qty === totalTiers[i - 1].min_qty)) problems.push("paliers sur le total : seuil en double");
+    if (totalTiers.some((t, i) => i && t.pct < totalTiers[i - 1].pct)) problems.push("paliers sur le total : la remise ne peut pas baisser");
     const numField = (v, label, max) => { if (String(v ?? "").trim() === "") return; const n = toNum(v); if (!(n >= 0) || (max && n >= max)) problems.push(`${label} illisible (« ${v} »)`); };
     numField(form.fee_pct, "frais de traitement", 100); numField(form.rfa_pct, "remise de fin d'année", 100);
     numField(form.coop_amount, "montant de coopération"); numField(form.objective_value, "objectif");
-    for (const [v, label] of [[form.coop_amount, "montant de coopération"], [form.objective_value, "objectif"]])
+    for (const [v, label] of [[form.coop_amount, "montant de coopération"], [form.objective_value, "objectif"], ...tierParts(form._totalTiers).map(t => [t.split(/[:=→]/)[0].trim(), "seuil du palier sur le total"])])
       if (/^\d{1,3}(\.\d{3})+$/.test(String(v ?? "").trim())) problems.push(`${label} « ${v} » : écrivez ${String(v).replace(/\./g, "")} (le point n'est pas un séparateur de milliers)`);
     for (const l of lines) {
       const label = l.name || l.cip || "produit";
@@ -192,7 +197,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
     setBusy("save");
     try {
       const r = await call(null, { action: "save", force, confirmed_details: confirmedDetails,
-        operation: { ...form, objective_value: form.objective_value === "" ? null : toNum(form.objective_value), fee_pct: toNum(form.fee_pct), rfa_pct: toNum(form.rfa_pct) || 0, coop_amount: toNum(form.coop_amount) || 0 },
+        operation: { ...form, total_tiers: totalTiers, objective_value: form.objective_value === "" ? null : toNum(form.objective_value), fee_pct: toNum(form.fee_pct), rfa_pct: toNum(form.rfa_pct) || 0, coop_amount: toNum(form.coop_amount) || 0 },
         lines: lines.map(l => ({ ...l, price_gross: String(l.price_gross ?? "").trim() === "" ? 0 : toNum(l.price_gross), discount_pct: toNum(l.discount_pct) || 0,
           weight: toNum(l.weight) || 1, vat_rate: String(l.vat_rate ?? "").trim() === "" ? null : toNum(l.vat_rate),
           discount_tiers: parseTiers(l._tiers), ug_tiers: parseUg(l._ug), extra_discounts: extraToSave(l._extra), pack_size: packNum(l.pack_size), pack_rule: l.pack_rule || "aucune" })),
@@ -290,7 +295,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
         </div>
       </div>
       {err && <Err text={err} />}
-      {prodJob?.id === form.id && <div style={{ ...card, background: T.mint, borderColor: T.mint2, fontSize: 13 }}>
+      {prodJob && prodJob.id === form.id && <div style={{ ...card, background: T.mint, borderColor: T.mint2, fontSize: 13 }}>
         ⏳ Création des fiches produits dans Odoo : <b>{prodJob.done || 0} / {prodJob.total || "…"}</b> (environ 10 secondes par fiche). Vous pouvez continuer à travailler ; l'opération ne pourra être ouverte aux commandes qu'une fois toutes les fiches créées.
       </div>}
       {notice && <div style={{ ...card, background: T.okBg, borderColor: tone("ok").border, fontSize: 13 }}>{notice.map((t, i) => <div key={i}>{t}</div>)}<button type="button" style={{ ...btn(), marginTop: 8, padding: "5px 10px" }} onClick={() => setNotice(null)}>OK</button></div>}
@@ -306,6 +311,12 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
             <SupplierPicker call={call} form={form} setForm={setForm} />
             <div><label style={LS}>Début</label><input type="date" style={IS} aria-label="Date de début" value={form.start_date || ""} onChange={f("start_date")} /></div>
             <div><label style={LS}>Fin (clôture) *</label><input type="date" style={IS} aria-label="Date de fin (clôture)" value={form.end_date || ""} onChange={f("end_date")} /></div>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label style={LS} htmlFor="gp-total-tiers">Remise sur le total, toutes références confondues</label>
+            <input id="gp-total-tiers" style={IS} value={form._totalTiers} onChange={f("_totalTiers")} placeholder="50:5 ; 100:8 ; 200:10" aria-describedby="gp-total-help" />
+            <div id="gp-total-help" style={{ fontSize: 12, color: T.inkSoft, marginTop: 5 }}>S'ajoute aux remises par produit. Laisser vide si les paliers se comptent par produit.</div>
+            <div style={{ fontSize: 12, marginTop: 5 }}>{parseTiers(form._totalTiers).map(t => `Dès ${t.min_qty.toLocaleString("fr-FR")} unités : −${fr(t.pct)} %`).join(" · ")}</div>
           </div>
           <div style={{ ...grid("1fr 1fr 1fr 1fr"), marginTop: 12 }}>
             <div><label style={LS}>Paliers calculés sur</label>
@@ -345,7 +356,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
 
       <fieldset disabled={locked} style={{ border: "none", padding: 0, margin: 0, minWidth: 0 }}>
         <Slots form={form} setForm={setForm} triggers={detail?.triggers || []} />
-        <LinesEditor lines={lines} setLines={setLines} call={call} products={detail?.products || {}} locked={locked} />
+        <LinesEditor totalTiers={parseTiers(form._totalTiers)} lines={lines} setLines={setLines} call={call} products={detail?.products || {}} locked={locked} />
         <Participants parts={parts} setParts={setParts} access={access} call={call} opFee={form.fee_pct} locked={locked}
           opId={form.id} savedIds={new Set((detail?.participants || []).map(p => p.pharmacy_id))}
           onElixirAdded={(row) => { setSnapshot(sn => { try { const o = JSON.parse(sn); if (!o.parts.some(p => p.pharmacy_id === ELIXIR_ID)) o.parts = [...o.parts, row]; return JSON.stringify(o); } catch { return sn; } }); refreshDetail(form.id); setEntryFor({ id: ELIXIR_ID, n: Date.now() }); }}
@@ -424,7 +435,7 @@ function Slots({ form, setForm, triggers }) {
 }
 
 // ── Produits de l'opération ──
-function LinesEditor({ lines, setLines, call, products, locked }) {
+function LinesEditor({ totalTiers, lines, setLines, call, products, locked }) {
   const [cip, setCip] = useState("");
   const [info, setInfo] = useState(products);
   const [msg, setMsg] = useState("");
@@ -499,7 +510,7 @@ function LinesEditor({ lines, setLines, call, products, locked }) {
                     <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
                       {(l._extra || []).length < 2 && <button type="button" style={{ ...btn(), padding: "3px 8px", fontSize: 11 }} onClick={() => set(i, "_extra", [...(l._extra || []), { mode: "unitaire", pct: "", combine: "cascade", _tiers: "" }])}>＋ Remise {(l._extra || []).length + 2}</button>}
                       {lines.length > 1 && <button type="button" style={{ ...btn(), padding: "3px 8px", fontSize: 11 }} onClick={() => window.confirm("Appliquer les remises de ce produit à tous les produits de l'opération ?") && setLines(ls => ls.map(x => ({ ...x, discount_mode: l.discount_mode, discount_pct: l.discount_pct, _tiers: l._tiers, _extra: (l._extra || []).map(e => ({ ...e })) })))}>Appliquer à tous</button>}
-                      {(l.discount_mode !== "aucune" || (l._extra || []).length > 0) && <span style={{ fontSize: 11, color: T.petrol, fontWeight: 700 }}>Total : −{fr(round2(previewDiscount(l, 1e9)))} %{(l.discount_mode === "paliers" || (l._extra || []).some(d => d.mode === "paliers")) ? " (paliers max.)" : ""}</span>}
+                      {(totalTiers.length > 0 || l.discount_mode !== "aucune" || (l._extra || []).length > 0) && <span style={{ fontSize: 11, color: T.petrol, fontWeight: 700 }}>Total : −{fr(round2(previewDiscount(l, 1e9, totalTiers)))} %{(totalTiers.length > 0 || l.discount_mode === "paliers" || (l._extra || []).some(d => d.mode === "paliers")) ? " (paliers max.)" : ""}</span>}
                     </div>
                   </td>
                   <td style={{ padding: 4, width: 140 }}><input style={{ ...CI, borderColor: badUg ? T.danger : T.lineField }} value={l._ug} onChange={e => set(i, "_ug", e.target.value)} placeholder="12+2" />
@@ -786,8 +797,8 @@ function Dashboard({ detail }) {
       // montant labo = unités facturées × prix après remise sur facture (palier du groupe, ou de chaque pharmacie)
       const noRfa = { ...op, rfa_pct: 0 };
       const amount = op.tier_mode === "individuel"
-        ? Object.values(s.perPharmacyTotal).reduce((a, qs) => a + (qs[l.id] || 0) * priceLine(noRfa, l, qs[l.id] || 0, qs[l.id] || 0).unitAfterInvoice, 0)
-        : q * priceLine(noRfa, l, q, q).unitAfterInvoice;
+        ? Object.values(s.perPharmacyTotal).reduce((a, qs) => a + (qs[l.id] || 0) * priceLine(noRfa, l, qs[l.id] || 0, qs[l.id] || 0, Object.values(qs).reduce((a, q) => a + q, 0)).unitAfterInvoice, 0)
+        : q * priceLine(noRfa, l, q, q, Object.values(s.group).reduce((a, q) => a + q, 0)).unitAfterInvoice;
       return { CIP: l.cip, Produit: l.name, Colisage: l.pack_size || "", Facturees_groupe: q, UG_groupe: f, Recues_groupe: q + f,
         ...Object.fromEntries(slots.flatMap(sl => [[sl.label, s.groupBySlot[l.id]?.[sl.id] || 0], ...(Object.keys(s.groupFree || {}).length ? [[`${sl.label} UG`, s.groupFreeBySlot?.[l.id]?.[sl.id] || 0]] : [])])),
         Prix_brut_HT: gross, Remise_facture_labo_pct: q > 0 && gross > 0 ? round2((1 - amount / (q * gross)) * 100) : 0, Montant_labo_HT: round2(amount) };
@@ -811,14 +822,15 @@ function Dashboard({ detail }) {
         {packAlerts.map(({ p, iss }) => <div key={p.id}>• {p.name} : {iss.map(x => `${x.line.name} — ${slotName(x.slot_id)} : ${x.qty} u. (${x.text})`).join(" ; ")}</div>)}
       </div>}
       {s.orphans > 0 && <div style={{ fontSize: 12, color: T.warn, marginBottom: 10 }}>⚠️ {s.orphans} quantité(s) enregistrée(s) ne comptent plus (produit, date ou pharmacie retirés).</div>}
-      {s.objective && <div style={{ marginBottom: 14 }}><Objective o={s.objective} /></div>}
+      {s.total_tier && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} tier={s.total_tier} view={{ ordered_count: s.pharmacies.filter(p => !isElixir(p.id) && p.totals?.units > 0).length }} closed={operationClosed(op)} />}
+      {s.objective && !objectiveDuplicatesTotal(op, detail.lines) && <div style={{ marginBottom: 14 }}><Objective o={s.objective} /></div>}
       <div style={{ overflowX: "auto", marginBottom: 16 }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead><tr><th style={th}>Produit</th>{usedSlots.map(sl => <th key={sl.id} style={{ ...th, textAlign: "right" }}>{sl.label}</th>)}<th style={{ ...th, textAlign: "right" }}>Facturées</th><th style={{ ...th, textAlign: "right" }}>UG</th><th style={th}>Palier atteint</th><th style={th}>Prochain palier</th></tr></thead>
           <tbody>
             {detail.lines.map(l => {
               const q = s.group[l.id] || 0;
-              const p = priceLine(op, l, q, q);
+              const p = op.tier_mode === "individuel" ? null : priceLine(op, l, q, q, Object.values(s.group).reduce((a, q) => a + q, 0));
               return (
                 <tr key={l.id}>
                   <td style={td}>{l.name}</td>
@@ -826,7 +838,7 @@ function Dashboard({ detail }) {
                   <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{q}</td>
                   <td style={{ ...td, textAlign: "right", color: T.ok, fontWeight: 700 }}>{s.groupFree?.[l.id] ? `+${s.groupFree[l.id]}` : ""}</td>
                   <td style={td}>{op.tier_mode === "individuel" ? "par pharmacie" : [p.invoicePct ? `−${fr(round2(p.invoicePct))} %` : "", p.ug.free ? `${p.ug.free} UG` : ""].filter(Boolean).join(" · ") || "—"}</td>
-                  <td style={{ ...td, color: T.teal }}>{op.tier_mode === "individuel" ? "" : p.nextInvoiceTier ? `encore ${p.nextInvoiceTier.missing} → remise totale −${fr(round2(p.nextInvoiceTier.totalPct ?? p.nextInvoiceTier.pct))} %` : p.ug.next ? `encore ${p.ug.next.missing} → +${p.ug.next.gain} UG` : ""}</td>
+                  <td style={{ ...td, color: T.teal }}>{op.tier_mode === "individuel" ? "" : p.nextInvoiceTier ? `encore ${p.nextInvoiceTier.missing} → ${op.total_tiers?.length ? "remises produit" : "remise totale"} −${fr(round2(p.nextInvoiceTier.totalPct ?? p.nextInvoiceTier.pct))} %` : p.ug.next ? `encore ${p.ug.next.missing} → +${p.ug.next.gain} UG` : ""}</td>
                 </tr>
               );
             })}

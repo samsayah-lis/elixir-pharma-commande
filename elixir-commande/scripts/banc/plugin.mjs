@@ -1,3 +1,4 @@
+import { repondreGp, reglerGp } from "./gp-banc.mjs";
 import { repondreCrm } from "./crm-banc.mjs";
 // ── Banc d'essai local : plugin Vite, actif seulement en développement (« npm run dev ») ──
 // Répond lui-même à /.netlify/functions/* : rien n'est jamais relayé vers la production.
@@ -840,6 +841,12 @@ export default function bancEssai() {
         res.setHeader("Access-Control-Allow-Origin", "*");
         return res.end(readFileSync(fichier));
       });
+      server.middlewares.use("/banc-gp", (req, res) => {
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        try { res.end(JSON.stringify(reglerGp(new URLSearchParams(String(req.url || "").split("?")[1] || "")))); }
+        catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: e.message })); }
+      });
       // contingentement : scénario à chaud (quota-banc.mjs) ; sans paramètre, scénario actuel
       if (modeQuota() !== "normal") log(`contingentement : scénario ${modeQuota()} (BANC_QUOTA)`);
       server.middlewares.use("/banc-quota", (req, res) => {
@@ -904,6 +911,8 @@ export default function bancEssai() {
           const { fn } = decoupe(url);
           const brut = await litCorps(req);
           let corps; try { corps = brut ? JSON.parse(brut) : null; } catch { corps = brut; }
+          const gp = await repondreGp({ fn, methode, corps });
+          if (gp) return envoie(gp.statut, gp.corps, gp.source);
           const crm = await repondreCrm({ fn, methode, corps: brut, entetes: req.headers });
           if (crm) return envoie(crm.statut, JSON.parse(crm.texte || "null"), crm.source);
           const fichier = journalise({ methode, url, fn, corps, entetes: req.headers });

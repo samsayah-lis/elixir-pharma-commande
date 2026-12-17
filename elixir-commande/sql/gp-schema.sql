@@ -13,6 +13,7 @@ create table if not exists gp_operations (
   start_date       date,
   end_date         date,
   tier_mode        text not null default 'collectif',   -- collectif (paliers sur le total du groupe) | individuel
+  total_tiers      jsonb not null default '[]'::jsonb,  -- [{min_qty, pct}] : toutes références confondues
   fee_pct          numeric not null default 2,          -- frais de traitement Elixir (%)
   centralizer_type text not null default 'elixir',      -- elixir | pharmacie
   centralizer_id   text,                                -- fiche Odoo de la pharmacie centralisatrice

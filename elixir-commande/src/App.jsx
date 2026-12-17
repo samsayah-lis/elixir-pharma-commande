@@ -12,7 +12,6 @@ import WheelchairOrder from "./components/WheelchairOrder";
 import LabJustifOrder from "./components/LabJustifOrder";
 import { allocate } from "./wheelchair-logic.js";
 import { loadGroups, codeOfCip } from "./product-groups.js";
-import GroupOrders from "./components/GroupOrders";
 import CompteARebours from "./components/CompteARebours";
 import JustifCartBlock from "./components/JustifCartBlock";
 import { loadJustifProducts, justifIssues, submitJustif, needsJustif, freshPharmacyToken, qtyByCip, rxFrais } from "./lab-justif-client.js";
@@ -56,6 +55,10 @@ const LiensOutils = React.lazy(() => import("./components/LiensOutils.jsx"));
 const CrossSellBanner = React.lazy(() => import("./components/MLRecommendations.jsx"));   // panier seulement : hors du bundle principal
 const PanneauCatalogues = React.lazy(() => import("./components/NavHaut.jsx").then(m => ({ default: m.PanneauCatalogues })));
 const DateLivraison = React.lazy(() => import("./components/accueil/Livraison.jsx").then(m => ({ default: m.DateLivraison })).catch(() => ({ default: ({ rendu }) => rendu("", "") })));
+const GroupOrders = React.lazy(() => import("./components/GroupOrders.jsx").catch(() => ({ default: GroupOrdersIndisponible })));
+const GroupOrdersIndisponible = () => <EtatVide cadre icone="actualiser" titre="Commandes groupées indisponibles"
+  texte="Le chargement a échoué. Rechargez la page pour réessayer."
+  actions={<ActionEtat principal onClick={() => window.location.reload()}>Recharger la page</ActionEtat>} />;
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
 const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
@@ -2860,8 +2863,8 @@ function SitePharmacie() {
               ? <EtatVide cadre icone="cadenas" titre="Commandes groupées : reconnectez-vous"
                   texte="Votre session doit être confirmée avec le code reçu par e-mail. Si votre pharmacie participe à une commande groupée, vous la retrouverez ici après la reconnexion."
                   actions={<ActionEtat principal icone="cadenas" onClick={demanderReconnexion}>Se reconnecter</ActionEtat>} />
-              : <GroupOrders pharmacyCip={pharmacyCip} pharmacyEmail={pharmacyEmail} onDirtyChange={setGpDirty} fetchAuth={appelAuthentifie}
-                  icone={iconeMenu(activeTab, CATALOG_WITH_ADMIN[activeTab], 24)} couleur={CATALOG_WITH_ADMIN[activeTab].accent} />
+              : <React.Suspense fallback={<Chargement texte="Chargement des commandes groupées…" />}><GroupOrders pharmacyCip={pharmacyCip} pharmacyEmail={pharmacyEmail} onDirtyChange={setGpDirty} fetchAuth={appelAuthentifie}
+                  icone={iconeMenu(activeTab, CATALOG_WITH_ADMIN[activeTab], 24)} couleur={CATALOG_WITH_ADMIN[activeTab].accent} /></React.Suspense>
           )}
 
           {CATALOG_WITH_ADMIN[activeTab]?.specialView === "wheelchair" && (

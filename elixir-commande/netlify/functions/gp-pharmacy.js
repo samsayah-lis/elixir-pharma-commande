@@ -4,7 +4,7 @@
 // vérifié du jeton (cip et email du corps ignorés) ; admin (saisie pour une pharmacie) : compte de l'email du corps.
 // Sans jeton valide → 401 { error: "reconnexion" } (le menu « Commandes groupées » ne s'affiche pas).
 import { getCors } from "./cors.js";
-import { json, sb, sbAll, eq, identifyPharmacy, jetonVerifie, loadOperation, saveOrder, fail, slotIds } from "./_gp.js";
+import { json, sb, sbAll, eq, identifyPharmacy, jetonVerifie, loadOperation, saveOrder, fail, slotIds, countedQty, summarize } from "./_gp.js";
 import { view, publicOp, isOpenNow } from "./_gp-view.js";
 import { sendMail, confirmationEmail, cancellationEmail, ADMIN_MAIL } from "./_gp-mail.js";
 import { rateLimit } from "./rate-limit.js";
@@ -43,7 +43,15 @@ export const handler = async (event) => {
         const units = {}, nProducts = {};
         for (const l of lines) nProducts[l.operation_id] = (nProducts[l.operation_id] || 0) + 1;
         for (const r of qty) if (lineOp[r.line_id] === r.operation_id && slotsOf[r.operation_id]?.has(r.slot_id)) units[r.operation_id] = (units[r.operation_id] || 0) + r.qty;
-        return json(cors, 200, { operations: ops.map(op => ({ ...publicOp(op), products_count: nProducts[op.id] || 0,
+        const groupUnits = {};
+        await Promise.all(ops.filter(op => isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length).map(async op => {
+          try {
+            const data = await loadOperation(op.id);
+            if (!data) throw new Error("Opération introuvable");
+            groupUnits[op.id] = countedQty(data).counted.reduce((a, r) => a + r.qty, 0);
+          } catch (e) { console.error("gp-pharmacy group_units", op.id, e.message); }
+        }));
+        return json(cors, 200, { operations: ops.map(op => ({ ...publicOp(op), ...(op.id in groupUnits ? { group_units: groupUnits[op.id] } : {}), products_count: nProducts[op.id] || 0,
           my_order: byOp[op.id] ? { ...byOp[op.id], units: units[op.id] || 0 } : null })) });
       }
       case "get": {
@@ -67,7 +75,7 @@ export const handler = async (event) => {
           const owed = !prevOrder?.email_sent_at || (prevOrder.confirmed_at && lastSent < Date.parse(prevOrder.confirmed_at));
           if (r.changed || owed || (b.resend && Date.now() - lastSent > RESEND_DELAY)) {
             const stockByLine = Object.fromEntries(fresh.lines.map(l => [l.id, !!v.products[l.cip]?.in_stock]));
-            const m = confirmationEmail({ op: fresh.op, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine });
+            const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine });
             mail = await sendMail({ to: ph.email, subject: m.subject, html: m.html });
             if (mail.sent) await sb(`gp_orders?operation_id=eq.${data.op.id}&pharmacy_id=${eq(ph.id)}`, { method: "PATCH", body: { email_sent_at: new Date().toISOString() } });
             if (r.changed || owed) await sendMail({ to: ADMIN_MAIL, subject: `[Commande groupée] ${ph.name} — ${fresh.op.name}`,

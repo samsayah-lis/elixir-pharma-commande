@@ -1,10 +1,23 @@
+import { objectiveDuplicatesTotal, operationClosed, operationPhase } from "../gp-display.js";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { priceOrder, priceLine, objectiveProgress, objectiveContribution, objectiveIsAdditive, objectiveFrom, sumSlots, parisToday, ugFor, allocateFree, freeBySlot, slotOrder, invoiceDiscount, packCheck, packIssues, packLabel, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
+import { totalTierFor, priceOrder, priceLine, objectiveProgress, objectiveContribution, objectiveIsAdditive, objectiveFrom, sumSlots, parisToday, ugFor, allocateFree, freeBySlot, slotOrder, invoiceDiscount, packCheck, packIssues, packLabel, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
 import { T, R, ui, tone, fmtEur } from "../theme.js";
 import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide, { ActionEtat, Chargement } from "./ui/EtatVide.jsx";
 import CipCell from "./ui/CipCell.jsx";   // CIP copié d'un clic (docs/cip-copie.md)
+
+const LazyJauge = React.lazy(() => import("./JaugeGroupe.jsx"));
+class JaugeBoundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+export function JaugeOperation(props) {
+  const j = props.tier || totalTierFor(props.op, Object.values(props.op.tier_mode === "individuel" ? props.calc?.mine || {} : props.calc?.group || {}).reduce((s, q) => s + q, 0));
+  const fallback = <small>{props.op.tier_mode === "individuel" ? "Votre remise" : "Remise du groupe"} : −{j.pct.toLocaleString("fr-FR")} %</small>;
+  return <JaugeBoundary key={props.op.id} fallback={fallback}><React.Suspense fallback={<div style={{ minHeight: 260 }}>{fallback}</div>}><LazyJauge {...props} tier={j} /></React.Suspense></JaugeBoundary>;
+}
 
 // Affichage seulement (lot 8) : format français commun de src/theme.js (« 1 234,50 € », espace insécable avant € et %) ;
 // les montants enregistrés (gp-pharmacy, gp-admin) sont calculés par gp-pricing et ne passent pas par ces fonctions.
@@ -276,14 +289,15 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
               {confirmed && <div style={{ fontSize: 12, fontWeight: 600, color: T.ok, marginTop: 4, display: "flex", alignItems: "center", gap: 4, justifyContent: "flex-end" }}><Icone nom="coche" taille={13} epaisseur={2.6} />Commande confirmée le {dts(view.my_order.confirmed_at)}</div>}
             </div>
           </div>
+          {!!op.total_tiers?.length && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} calc={calc} lines={lines} view={view} closed={operationClosed(op)} />}
           <div className="num" style={{ fontSize: 13, color: T.inkSoft, display: "flex", flexWrap: "wrap", gap: "4px 18px" }}>
-            <span>Paliers calculés sur {op.tier_mode === "individuel" ? "votre quantité" : <b>le total du groupe ({view.participants_count} pharmacies)</b>}</span>
+            {!op.total_tiers?.length && <span>Paliers calculés sur {op.tier_mode === "individuel" ? "votre quantité" : <b>le total du groupe ({view.participants_count} pharmacies)</b>}</span>}
             {Number(op.rfa_pct) > 0 && <span>Remise de fin d'année : <b>{pct(op.rfa_pct)}</b> (déduite du prix)</span>}
             {op.coop_mode !== "aucune" && Number(op.coop_amount) > 0 && <span>Coopération commerciale : <b>{eur(op.coop_amount)}</b> {op.coop_mode === "total" ? "à répartir au prorata" : "par pharmacie"}{op.coop_label ? ` (${op.coop_label})` : ""}</span>}
             <span>Frais de traitement : <b>{pct(view.fee_pct)}</b></span>
           </div>
           {op.conditions_text && <div style={{ fontSize: 12, color: T.inkSoft, background: T.surface2, borderRadius: R.s, padding: "8px 12px", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>{op.conditions_text}</div>}
-          {calc.objective && <Objective o={calc.objective} />}
+          {calc.objective && !objectiveDuplicatesTotal(op, lines) && <Objective o={calc.objective} />}
           {lines.some(l => (l.ug_tiers || []).length) && <div style={{ fontSize: 12, color: T.inkSoft }}>Saisissez les <b>unités facturées</b> : les unités gratuites sont ajoutées automatiquement (pour « 12 + 2 UG », saisissez 12 : vous recevrez 14).
             {op.tier_mode !== "individuel" && <> Vous gardez toujours au moins vos propres gratuités ; celles que le groupe gagne en plus sont partagées au prorata et votre part peut évoluer jusqu'à la clôture.</>}</div>}
           {lines.some(l => packCheck(l, 1)) && <div style={{ fontSize: 12, color: T.inkSoft, display: "flex", alignItems: "flex-start", gap: 6 }}><Icone nom="carton" taille={14} style={{ marginTop: 1, color: T.teal }} /><span>Certains produits se commandent par colis : la règle indiquée sous le produit s'applique à <b>chaque date de livraison</b>, sur les unités facturées que vous saisissez.</span></div>}
@@ -305,7 +319,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
             <tbody>
               {lines.map(l => {
                 const myQ = calc.mine[l.id] || 0;
-                const p = priceLine(op, l, myQ, calc.group[l.id] || 0);
+                const p = priceLine(op, l, myQ, calc.group[l.id] || 0, Object.values(op.tier_mode === "individuel" ? calc.mine : calc.group).reduce((a, q) => a + q, 0));
                 const row = calc.summary.rows.find(r => r.line.id === l.id);
                 const stock = inStock(l);
                 const tiers = (l.discount_mode === "paliers" ? l.discount_tiers : []) || [];
@@ -323,6 +337,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
                     </td>
                     <td style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap", color: T.inkSoft }}>{eur(l.price_gross)}</td>
                     <td style={{ padding: "10px 8px", maxWidth: 240 }}>
+                      {!!op.total_tiers?.length && p.totalPct > 0 && <span style={chip(true)}>{op.tier_mode === "individuel" ? "Remise sur le total" : "Remise du groupe"} −{pct(p.totalPct)}</span>}
                       {l.discount_mode === "unitaire" && Number(l.discount_pct) > 0 && <span style={chip(true)}>−{pct(l.discount_pct)}</span>}
                       {tiers.map((t, i) => <span key={i} style={chip(p.invoiceTier && Number(t.min_qty) === p.invoiceTier.min_qty)}>dès {t.min_qty} : −{pct(t.pct)}</span>)}
                       {(l.extra_discounts || []).map((d, k) => {
@@ -332,11 +347,11 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
                           ? (d.tiers || []).map((t, j) => <span key={`x${k}-${j}`} style={chip(part.tier && Number(t.min_qty) === part.tier.min_qty)}>{word} dès {t.min_qty} : −{pct(t.pct)}</span>)
                           : Number(d.pct) > 0 ? <span key={`x${k}`} style={chip(true)}>{word} −{pct(d.pct)}</span> : null;
                       })}
-                      {(l.extra_discounts || []).length > 0 && inv.pct > 0 && <div style={{ fontSize: 11, color: T.ink, fontWeight: 700 }}>Remise totale : −{pct(inv.pct)}</div>}
+                      {(l.extra_discounts || []).length > 0 && p.invoicePct > 0 && <div style={{ fontSize: 11, color: T.ink, fontWeight: 700 }}>Remise totale : −{pct(p.invoicePct)}</div>}
                       {(l.ug_tiers || []).map((t, i) => <span key={"u" + i} style={chip(p.ug.tier && Number(t.min_qty) === p.ug.tier.min_qty)}>{t.min_qty} + {t.free_qty} UG</span>)}
-                      {p.nextInvoiceTier && <div style={{ fontSize: 11, color: T.teal, fontWeight: 600, marginTop: 2 }}>Encore {p.nextInvoiceTier.missing} u.{op.tier_mode !== "individuel" ? " (groupe)" : ""} → remise totale −{pct(p.nextInvoiceTier.totalPct ?? p.nextInvoiceTier.pct)}</div>}
+                      {p.nextInvoiceTier && <div style={{ fontSize: 11, color: T.teal, fontWeight: 600, marginTop: 2 }}>Encore {p.nextInvoiceTier.missing} u.{op.tier_mode !== "individuel" ? " (groupe)" : ""} → {op.total_tiers?.length ? "remises produit" : "remise totale"} −{pct(p.nextInvoiceTier.totalPct ?? p.nextInvoiceTier.pct)}</div>}
                       {p.ug.next && <div style={{ fontSize: 11, color: T.ok, fontWeight: 600, marginTop: 2 }}>Encore {p.ug.next.missing} u.{op.tier_mode !== "individuel" ? " (groupe)" : ""} → +{p.ug.next.gain} UG{op.tier_mode !== "individuel" ? " pour le groupe" : ""}</div>}
-                      {op.tier_mode !== "individuel" && <div style={{ fontSize: 11, color: T.inkMute }}>Groupe : {calc.group[l.id] || 0} u.</div>}
+                      {op.tier_mode !== "individuel" && (!op.total_tiers?.length || tiers.length || l.ug_tiers?.length || (l.extra_discounts || []).some(d => d.mode === "paliers")) && <div style={{ fontSize: 11, color: T.inkMute }}>Groupe : {calc.group[l.id] || 0} u.</div>}
                     </td>
                     {slots.map(s => {
                       const v = grid[l.id]?.[s.id] || "";
@@ -449,6 +464,7 @@ function OpsList({ ops, onOpen }) {
         <thead><tr><th style={th}>Opération</th><th style={th}>Période</th><th style={th}>Statut</th><th style={th}>Ma commande</th><th style={th} /></tr></thead>
         <tbody>
           {list.map(o => {
+            const gt = o.group_units == null ? null : totalTierFor(o, o.group_units);
             const mine = o.my_order?.status === "confirmee";
             const open = o.phase === "ouverte";
             const slots = (o.delivery_slots || []).filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
@@ -458,6 +474,8 @@ function OpsList({ ops, onOpen }) {
                 style={{ borderTop: `1px solid ${T.lineSoft}`, cursor: "pointer" }}>
                 <td style={cell}>
                   <div style={{ fontWeight: 600, color: T.ink }}>{o.name}</div>
+                  {gt && <div style={{ fontSize: 12, color: T.inkSoft }}>Groupe : {gt.units.toLocaleString("fr-FR")} unités{gt.pct > 0 ? ` · −${pct(gt.pct)}` : ""}{gt.next ? ` · plus que ${gt.next.missing.toLocaleString("fr-FR")} pour −${pct(gt.next.pct)}` : ""}
+                    <div style={{ height: 3, background: T.sand, marginTop: 4 }}><div style={{ height: 3, background: T.teal, width: `${gt.next ? 100 * gt.units / gt.next.min_qty : 100}%` }} /></div></div>}
                   <div className="num" style={{ fontSize: 12, color: T.inkSoft }}>{[o.supplier_name, o.products_count ? `${o.products_count} produit${o.products_count > 1 ? "s" : ""}` : "",
                     slots.length > 1 ? `${slots.length} livraisons à partir du ${sdate(slots[0].date)}` : slots.length === 1 ? `livraison le ${sdate(slots[0].date)}` : ""].filter(Boolean).join(" · ")}</div>
                 </td>

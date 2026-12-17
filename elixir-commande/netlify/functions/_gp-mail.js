@@ -1,3 +1,4 @@
+import { isOpenNow } from "./_gp-view.js";
 // ── Commandes groupées : e-mails (Resend, expéditeur pharmacien@elixirpharma.fr) ──
 import { IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
 
@@ -25,10 +26,13 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<":
 const eur = (n) => (Math.round((n || 0) * 100) / 100).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 const dfr = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "";
 
+const frNumber = n => Number(n).toLocaleString("fr-FR");
+const frRate = n => `−${frNumber(n)} %`;
+
 // E-mail de confirmation de (pré)commande envoyé à la pharmacie
 // audience : "pharmacie" (commande passée par la pharmacie), "saisie" (saisie pour elle par Elixir),
 // "elixir" (commande d'Elixir pour son stock, envoyée à Elixir)
-export function confirmationEmail({ op, summary, bySlot, freeBySlot = {}, stockByLine, audience = "pharmacie" }) {
+export function confirmationEmail({ op, summary, bySlot, freeBySlot = {}, stockByLine, totalTier = null, audience = "pharmacie" }) {
   const hasSlots = (op.delivery_slots || []).length > 0;
   const slots = [{ id: IMMEDIATE_SLOT, label: hasSlots ? "Livraison immédiate (en stock)" : "Quantité" },
     ...(op.delivery_slots || []).map(s => ({ id: s.id, label: `${s.label ? s.label + " — " : ""}${dfr(s.date)}` }))];
@@ -51,6 +55,7 @@ export function confirmationEmail({ op, summary, bySlot, freeBySlot = {}, stockB
   ${audience === "elixir"
     ? `<p>Commande d'<b>Elixir Pharma pour son stock</b> enregistrée dans l'opération <b>${esc(op.name)}</b>${op.supplier_name ? ` (${esc(op.supplier_name)})` : ""}. Ces quantités seront commandées au laboratoire avec celles des pharmacies ; aucun devis client n'est créé.</p>`
     : `<p>Nous confirmons la réception de votre <b>${kind}</b> pour l'opération <b>${esc(op.name)}</b>${op.supplier_name ? ` (${esc(op.supplier_name)})` : ""}.${audience === "saisie" ? " Elle a été saisie pour vous par l'équipe Elixir Pharma." : ""}</p>`}
+  ${collectif && op.total_tiers?.length && totalTier ? `<p>Total du groupe : ${frNumber(totalTier.units)} unité${totalTier.units > 1 ? "s" : ""} facturée${totalTier.units > 1 ? "s" : ""}, ${totalTier.pct ? `remise sur le total atteinte : ${frRate(totalTier.pct)}` : "pas encore de remise sur le total"}.${isOpenNow(op) && totalTier.next ? ` Encore ${frNumber(totalTier.next.missing)} unité${totalTier.next.missing > 1 ? "s" : ""} pour que tout le groupe passe à ${frRate(totalTier.next.pct)}.` : ""}</p>` : ""}
   <table style="border-collapse:collapse;width:100%;margin:12px 0">
     <thead><tr><th style="${th}">Produit</th>${usedSlots.map(s => `<th style="${th};text-align:right">${esc(s.label)}</th>`).join("")}
       <th style="${th};text-align:right">Prix brut HT</th><th style="${th};text-align:right">Prix net HT</th><th style="${th};text-align:right">Total net HT</th></tr></thead>
