@@ -238,5 +238,28 @@ try {
   eq("absent et vide équivalents même avec devis", await runSave({ total_tiers: undefined }, { total_tiers: [] }, [{ slot_id: "immediat" }]), null);
 } finally { globalThis.fetch = originalFetch; }
 
+// Jauge JSX chargée en mémoire : aucune sortie générée dans le dépôt.
+const { build } = await import("esbuild");
+const { createRequire } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+const require = createRequire(import.meta.url);
+const bundled = await build({ entryPoints: [new URL("../src/components/JaugeGroupe.jsx", import.meta.url).pathname],
+  bundle: true, write: false, platform: "node", format: "esm", jsx: "automatic",
+  plugins: [{ name: "react-local", setup(b) { b.onResolve({ filter: /^react(\/.*)?$/ }, a => ({ path: pathToFileURL(require.resolve(a.path)).href, external: true })); } }] });
+const { gainsPalier, default: JaugeGroupe } = await import("data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].text).toString("base64"));
+const { createElement } = await import("react"), { renderToStaticMarkup } = await import("react-dom/server");
+const displayOp = { tier_mode: "collectif", fee_pct: 2, total_tiers: [{ min_qty: 36, pct: 10 }, { min_qty: 72, pct: 15 }] };
+const displayLines = [{ id: "a", price_gross: 10 }, { id: "b", price_gross: 20 }];
+const displayMine = { a: 10, b: 5 }, displayGroup = { a: 20, b: 16 };
+const displayCalc = { mine: displayMine, group: displayGroup, summary: priceOrder(displayOp, displayLines, displayMine, displayGroup) };
+const gain = gainsPalier(displayOp, displayLines, displayCalc, { fee_pct: 2 });
+eq("jauge : seul le gain acquis subsiste", Object.keys(gain), ["together"]);
+eq("jauge : gain acquis frais compris inchangé", gain.together, 20.4);
+eq("jauge : aucun gain collectif en individuel", gainsPalier({ ...displayOp, tier_mode: "individuel" }, displayLines, displayCalc, {}).together, 0);
+const gaugeHtml = renderToStaticMarkup(createElement(JaugeGroupe, { op: displayOp, lines: displayLines, calc: displayCalc, view: { fee_pct: 2 } }));
+eq("jauge : gain acquis visible", gaugeHtml.includes("Déjà économisé grâce au groupe"), true);
+eq("jauge : gain futur retiré", gaugeHtml.includes("De moins sur votre commande"), false);
+eq("jauge : palette claire explicite", gaugeHtml.includes('class="gp-jauge ex-clair"') && !gaugeHtml.includes("ex-on-dark"), true);
+
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

@@ -1,3 +1,10 @@
+// Les accès directs respectent les mêmes droits et masquages que le panneau Outils.
+export function repartirOutils(groupes, catalogue) {
+  const cles = (groupes.find(g => g.title === "OUTILS")?.keys || []).filter(k => catalogue[k]);
+  const directs = ["saisie", "groupees"].filter(k => cles.includes(k));
+  return { directs, outils: cles.filter(k => !directs.includes(k)) };
+}
+
 // catalogues épinglés, dans l'ordre de la liste : la rubrique « Mes raccourcis » (la liste, elle, ne change pas d'ordre)
 export function raccourcis(cles, epingles) {
   const selection = new Set(epingles);

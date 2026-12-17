@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Icone } from "../icons.jsx";
 import "./nav-haut.css";
-import { creerEtat, nouveaux, raccourcis } from "../nav-catalogues-etat.js";
+import { creerEtat, nouveaux, raccourcis, repartirOutils } from "../nav-catalogues-etat.js";
 import { liensOutils } from "../liens-outils.js";
 
 // L'accès au stockage lui-même peut être refusé par le navigateur.
@@ -17,6 +17,7 @@ const useCatalogues = () => useSyncExternalStore(etatCatalogues.abonner, etatCat
 
 export default function NavHaut({ groupes, catalogue, actif, aller, icone, stock, dc }) {
   const liens = liensOutils(dc);
+  const { directs, outils } = repartirOutils(groupes, catalogue);
   const { replie, epingles, vus } = useCatalogues();
   const cles = clesCatalogues(groupes, catalogue);
   const inedits = nouveaux(cles, vus);
@@ -95,9 +96,10 @@ export default function NavHaut({ groupes, catalogue, actif, aller, icone, stock
     if (aller(key) !== false) {
       boutons.current[ouvert]?.focus();
       setOuvert(null);
+      fermerCartes();
     }
   };
-  const groupe = groupes.find(g => g.title === ouvert);
+  const avecOutils = outils.length > 0 || liens.length > 0;
   return (
     <nav ref={racine} className="ex-nav-haut" aria-label="Menus">
       <div className="ex-nav-barre">
@@ -109,14 +111,16 @@ export default function NavHaut({ groupes, catalogue, actif, aller, icone, stock
           <Icone nom="menu" taille={18} />Catalogues &amp; promos{replie && <span className="ex-cat-compte ex-cat-or">{cles.length}</span>}
         </button>
         {replie && catalogue.laboratoires && <button type="button" className="ex-nav-entree" aria-current={actif === "laboratoires" ? "page" : undefined} onClick={() => choisir("laboratoires")}>Laboratoires</button>}
-        {groupes.filter(g => g.title === "OUTILS").map(g => (
-          <button type="button" key={g.title} ref={el => { boutons.current[g.title] = el; }}
-            className="ex-nav-entree" data-actif={g.keys.includes(actif) || undefined}
-            aria-expanded={ouvert === g.title} aria-controls={`${id}-${g.title}`}
-            onClick={() => { fermerCartes(); setOuvert(ouvert === g.title ? null : g.title); }}>
+        {directs.map(cle => <button type="button" key={cle} className="ex-nav-entree"
+          aria-current={actif === cle ? "page" : undefined} onClick={() => choisir(cle)}>{catalogue[cle].label}</button>)}
+        {avecOutils && (
+          <button type="button" ref={el => { boutons.current.OUTILS = el; }}
+            className="ex-nav-entree" data-actif={outils.includes(actif) || undefined}
+            aria-expanded={ouvert === "OUTILS"} aria-controls={`${id}-OUTILS`}
+            onClick={() => { fermerCartes(); setOuvert(ouvert === "OUTILS" ? null : "OUTILS"); }}>
             Outils<span className="ex-nav-chevron" aria-hidden="true" />
           </button>
-        ))}
+        )}
         <div className="ex-nav-contexte">
           <span className="ex-nav-vue" title={catalogue[actif]?.label}>{catalogue[actif]?.label || "Catalogue"}</span>
           {stock.maj && <span className="ex-nav-stocks num">stocks {new Date(stock.maj).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>}
@@ -144,8 +148,8 @@ export default function NavHaut({ groupes, catalogue, actif, aller, icone, stock
           </span>
         </button>)}
       </div>}
-      {groupe && <div ref={panneau} id={`${id}-${ouvert}`} className="ex-nav-panneau" role="region" aria-label="Outils">
-        {groupe.keys.filter(k => catalogue[k]).map(k => <button type="button" key={k} className="ex-nav-tuile" title={catalogue[k].label}
+      {ouvert === "OUTILS" && avecOutils && <div ref={panneau} id={`${id}-${ouvert}`} className="ex-nav-panneau" role="region" aria-label="Outils">
+        {outils.map(k => <button type="button" key={k} className="ex-nav-tuile" title={catalogue[k].label}
           aria-current={actif === k ? "page" : undefined} onClick={() => choisir(k)}>
           <span className="ex-nav-icone" aria-hidden="true">{icone(k, catalogue[k])}</span><span className="ex-nav-libelle">{catalogue[k].label}</span>
         </button>)}

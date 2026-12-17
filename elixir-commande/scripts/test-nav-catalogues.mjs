@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { creerEtat, nouveaux, raccourcis } from "../src/nav-catalogues-etat.js";
+import { creerEtat, nouveaux, raccourcis, repartirOutils } from "../src/nav-catalogues-etat.js";
 
 function stockage(initial = {}) {
   const valeurs = new Map(Object.entries(initial)), acces = new Set();
@@ -10,6 +10,17 @@ function stockage(initial = {}) {
 }
 
 try {
+  const catalogue = { saisie: {}, groupees: {}, peremption: {} };
+  const groupes = [{ title: "OUTILS", keys: ["groupees", "absent", "peremption", "saisie"] }];
+  const avantGroupes = JSON.stringify(groupes);
+  assert.deepEqual(repartirOutils(groupes, catalogue), { directs: ["saisie", "groupees"], outils: ["peremption"] });
+  // Accès GP refusé (absent du catalogue) et masquage admin (absent du groupe).
+  assert.deepEqual(repartirOutils(groupes, { saisie: {}, peremption: {} }), { directs: ["saisie"], outils: ["peremption"] });
+  assert.deepEqual(repartirOutils([{ title: "OUTILS", keys: ["groupees"] }], catalogue), { directs: ["groupees"], outils: [] });
+  assert.deepEqual(repartirOutils([], catalogue), { directs: [], outils: [] });
+  assert.deepEqual(repartirOutils(groupes, {}), { directs: [], outils: [] });
+  assert.deepEqual(repartirOutils([{ title: "CATALOGUES", keys: ["saisie", "groupees"] }], catalogue), { directs: [], outils: [] });
+  assert.equal(JSON.stringify(groupes), avantGroupes);
   const cles = ["a", "b", "c"];
   assert.deepEqual(raccourcis(cles, ["c", "absent", "a"]), ["a", "c"]);
   assert.deepEqual(raccourcis(cles, []), []);
