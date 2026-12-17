@@ -1,12 +1,12 @@
 // ── Commandes groupées : administration ─────────────────────────────────
 // GET  ?action=list | get&id= | access | pharmacies&q= | suppliers&q= | trigger_status&id=&slot_id=
-// POST { action: save | delete | status | access_add | access_remove | lookup | order_save | po_create | trigger }
+// POST { action: save | delete | status | access_add | access_remove | lookup | participant_list | participant_view | participant_save | order_save | po_create | trigger }
 import crypto from "node:crypto";
 import { verifyAdmin } from "./auth.js";
 import { getCors } from "./cors.js";
 import { json, sb, sbAll, inList, eq, odoo, productInfo, loadOperation, summarize, saveOrder, refreshOrderStatus, today, fail, COMPANY_ID } from "./_gp.js";
 import { priceLine, odooLine, packIssues, PACK_RULES, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
-import { view as participantView } from "./_gp-view.js";
+import { view as participantView, participantList } from "./_gp-view.js";
 import { sendMail, confirmationEmail, cancellationEmail, ADMIN_MAIL } from "./_gp-mail.js";
 import { kvGet, kvSet } from "./_kv.js";
 import { medipimProduct } from "./_medipim.js";
@@ -173,6 +173,12 @@ async function post(b, event) {
       const missing = [...new Set((b.cips || []).map(x => String(x || "").replace(/\D/g, "")).filter(c => c && !products[c]?.odoo_product_id))].slice(0, 60);
       await Promise.all(missing.map(async c => { const m = await medipimProduct(c).catch(() => null); if (m) products[c] = { ...(products[c] || {}), medipim: m }; }));
       return { products };
+    }
+    case "participant_list": {
+      const id = String(b.pharmacy_id ?? "");
+      if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)) || isElixir(id))
+        throw fail("Identifiant de fiche pharmacie invalide : un entier positif hors Elixir est requis.");
+      return participantList(id);
     }
     case "participant_view":
     case "participant_save": {

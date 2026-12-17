@@ -408,7 +408,7 @@ function SitePharmacie() {
     if (actingFor) {
       let res = await envoi(localStorage.getItem("admin_token"));
       const rt = localStorage.getItem("admin_refresh_token");
-      if (res.status === 401 && rt) {   // même renouvellement qu'adminFetch (AdminPanel.jsx)
+      if ((res.status === 401 || (res.status === 403 && url === "/.netlify/functions/gp-admin")) && rt) {   // verifyAdmin renvoie aussi 403 pour un jeton expiré
         const jeton = await renouvelerUneFois("admin", () => renouvelleAdmin(rt));
         if (jeton) res = await envoi(jeton);
       }
@@ -425,19 +425,31 @@ function SitePharmacie() {
   // « Commandes groupées » de l'accueil montrée seulement s'il y en a (docs/accueil.md § 7.8)
   const [gpOuvertes, setGpOuvertes] = useState(null);
   const [gpDirty, setGpDirty] = useState(false);   // saisie de commande groupée non confirmée
+  const appelGpAdmin = useCallback(async body => {
+    const r = await appelAuthentifie("/.netlify/functions/gp-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error([401, 403].includes(r.status) ? MESSAGE_ENVOI_BLOQUE.admin : j.error || `Erreur ${r.status}`), { status: r.status });
+    return j;
+  }, [appelAuthentifie]);
   useEffect(() => {
+    if (actingFor) {
+      let cancelled = false;
+      setGpAllowed(true); setGpOuvertes(null);
+      appelGpAdmin({ action: "participant_list", pharmacy_id: actingFor.odoo_id })
+        .then(j => { if (!cancelled) setGpOuvertes(j.operations.filter(o => o.phase === "ouverte").length); })
+        .catch(() => {});
+      return () => { cancelled = true; };
+    }
     if (!pharmacyEmail) { setGpAllowed(false); setGpOuvertes(null); return; }   // identité = compte (e-mail) → fiche Odoo, le CIP peut manquer
     let cancelled = false;
-    // jeton pharmacie (saisie Elixir : jeton admin + adresse de la pharmacie servie). Sans jeton valide (401) : menu
-    // « Commandes groupées » gardé, qui invite à se reconnecter (gpAllowed = "reconnexion") — avant, il disparaissait
-    // sans rien dire à une pharmacie inscrite à une opération en cours ; saisie Elixir : pas de menu, comme avant
+    // Session pharmacie expirée : garder le menu pour proposer la reconnexion.
     appelAuthentifie("/.netlify/functions/gp-pharmacy", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "access", cip: pharmacyCip, email: pharmacyEmail }) })
       .then(r => r.status === 401 && !actingFor ? { allowed: "reconnexion" } : r.ok ? r.json() : { allowed: false })
       .then(j => { if (!cancelled) { setGpAllowed(j.allowed === "reconnexion" ? "reconnexion" : !!j.allowed); setGpOuvertes(Number.isFinite(j.open_count) ? j.open_count : null); } })
       .catch(() => { if (!cancelled) { setGpAllowed(false); setGpOuvertes(null); } });
     return () => { cancelled = true; };
-  }, [pharmacyCip, pharmacyEmail, appelAuthentifie]);
+  }, [pharmacyCip, pharmacyEmail, appelAuthentifie, actingFor, appelGpAdmin]);
   const [validatedCampOrders, setValidatedCampOrders] = useState({}); // {tabKey: cip[]} commandes déjà validées
   const [groupSaving, setGroupSaving] = useState({});
   const [ulabsConfirming, setUlabsConfirming] = useState(false);
@@ -871,8 +883,8 @@ function SitePharmacie() {
     }
     // Commandes groupées : onglet visible uniquement des pharmacies autorisées ; session sans jeton valide : onglet qui
     // invite à se reconnecter (l'accès ne se vérifie qu'avec un jeton)
-    if (gpAllowed) {
-      merged.groupees = { label: "Commandes groupées", subtitle: gpAllowed === "reconnexion" ? "Reconnectez-vous pour y accéder" : "Achats groupés et précommandes aux conditions négociées",
+    if (actingFor || gpAllowed) {
+      merged.groupees = { label: "Commandes groupées", subtitle: !actingFor && gpAllowed === "reconnexion" ? "Reconnectez-vous pour y accéder" : "Achats groupés et précommandes aux conditions négociées",
         color: "#0f2d3d", accent: "#2d9cbc", icon: "🤝", columns: [], specialView: "groupPurchases", products: [] };
     }
     // Page d'accueil (?menu=accueil) : vue spéciale sans produits (rien n'y est rangé par addItemToCart) ; absente si
@@ -885,7 +897,7 @@ function SitePharmacie() {
       merged.laboratoires = { label: "Laboratoires", columns: [], products: [], specialView: "laboratoires" };
     }
     return merged;
-  }, [dbProducts, promoSections, campaigns, pharmacyEmail, configLoaded, gpAllowed]);
+  }, [dbProducts, promoSections, campaigns, pharmacyEmail, configLoaded, gpAllowed, actingFor]);
 
   const reorderSuggestions = useMemo(() => {
     const produits = new Map();
@@ -1021,6 +1033,7 @@ function SitePharmacie() {
   useEffect(() => { if (jetonVersion) renvoyerGroupe(); }, [jetonVersion]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [isClient, setIsClient] = useState(() => actingFor ? true : null);
   const startActing = (ph) => {
+    if (gpDirty && !window.confirm("Les quantités de commande groupée ne sont pas confirmées. Changer de pharmacie quand même ?")) return;
     // chaque pharmacie servie a son propre panier ; celui de votre session reste de côté, intact
     if (actingFor && actingFor.odoo_id !== ph.odoo_id && (cartItems || []).length
       && !window.confirm(`Le panier préparé pour ${actingFor.name} (${cartItems.length} ligne(s)) reste de côté dans cet onglet. Passer à ${ph.name} ?`)) return;
@@ -1033,6 +1046,7 @@ function SitePharmacie() {
     setShowPharmacyPicker(false); setShowAdmin(false); if (window.location.hash === "#admin") history.replaceState(null, "", adresseHorsAdmin(window.location));
   };
   const stopActing = () => {
+    if (gpDirty && !window.confirm("Les quantités de commande groupée ne sont pas confirmées. Terminer quand même ?")) return false;
     if ((cartItems || []).length && !window.confirm(`Le panier préparé pour ${actingFor?.name} (${cartItems.length} ligne(s)) sera abandonné. Revenir à votre session ?`)) return false;
     try { const [kq, ks, kj] = cartKeys(actingFor); sessionStorage.removeItem(kq); sessionStorage.removeItem(ks); sessionStorage.removeItem(kj); sessionStorage.removeItem("acting_for"); } catch {}
     const [q, sp, lj] = readCart(null);   // panier de votre session, tel que vous l'aviez laissé
@@ -2553,7 +2567,7 @@ function SitePharmacie() {
   const groupes = [
     { title: "", keys: ["accueil", "laboratoires"].filter(k => CATALOG_WITH_ADMIN[k]) },
     { title: "CATALOGUES", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => !["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees", "accueil", "laboratoires"].includes(k)) },
-    { title: "OUTILS", keys: getOrderedTabs(CATALOG_WITH_ADMIN).filter(k => ["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees"].includes(k)) },
+    { title: "OUTILS", keys: [...new Set([...getOrderedTabs(CATALOG_WITH_ADMIN), ...(actingFor ? ["groupees"] : [])])].filter(k => ["saisie", "peremption", "fauteuil", "transfert", "justificatif", "ulabs", "groupees"].includes(k)) },
   ];
 
   return (
@@ -2829,7 +2843,7 @@ function SitePharmacie() {
                 ouvrirMesCommandes={pharmacyCip && pharmacyCip !== "0" ? () => { setShowMyOrders(true); fetchMyOrders(); } : null}
                 dateFin={dateFin}
                 officine={{ alertes: alertesRetour, renouveler: reorderSuggestions, favoris: favorites, basculerFavori: toggleFav, appel: appelAuthentifie, cip: pharmacyCip, nom: pharmacyName }}
-                gp={{ autorise: gpAllowed === true && !actingFor, ouvertes: gpOuvertes, attente: gpAllowed === null && !actingFor }}
+                gp={{ autorise: !!actingFor || gpAllowed === true, ouvertes: gpOuvertes, attente: gpAllowed === null && !actingFor }}
                 alertes={notif?.carte && !actingFor ? <CarteNotifications appel={appelAuthentifie} identite={identiteNotif} etat={notif} mobile={isMobile} onOuvrir={ouvrirNotifications} onEtat={setNotif} /> : null}
               />
             </React.Suspense>
@@ -2857,13 +2871,11 @@ function SitePharmacie() {
           )}
 
           {CATALOG_WITH_ADMIN[activeTab]?.specialView === "groupPurchases" && (
-            actingFor
-              ? <div style={{ ...ui.card, fontSize: 14, color: T.inkSoft }}>En saisie pour une pharmacie, les commandes groupées se passent depuis l'admin : opération → « 🛒 Saisir une commande ».</div>
-              : gpAllowed === "reconnexion"
+            !actingFor && gpAllowed === "reconnexion"
               ? <EtatVide cadre icone="cadenas" titre="Commandes groupées : reconnectez-vous"
                   texte="Votre session doit être confirmée avec le code reçu par e-mail. Si votre pharmacie participe à une commande groupée, vous la retrouverez ici après la reconnexion."
                   actions={<ActionEtat principal icone="cadenas" onClick={demanderReconnexion}>Se reconnecter</ActionEtat>} />
-              : <React.Suspense fallback={<Chargement texte="Chargement des commandes groupées…" />}><GroupOrders pharmacyCip={pharmacyCip} pharmacyEmail={pharmacyEmail} onDirtyChange={setGpDirty} fetchAuth={appelAuthentifie}
+              : <React.Suspense fallback={<Chargement texte="Chargement des commandes groupées…" />}><GroupOrders key={actingFor ? `a${actingFor.odoo_id}` : `p${pharmacyEmail}`} pour={actingFor ? { odooId: actingFor.odoo_id, nom: actingFor.name, call: appelGpAdmin } : null} pharmacyCip={pharmacyCip} pharmacyEmail={pharmacyEmail} onDirtyChange={setGpDirty} fetchAuth={appelAuthentifie}
                   icone={iconeMenu(activeTab, CATALOG_WITH_ADMIN[activeTab], 24)} couleur={CATALOG_WITH_ADMIN[activeTab].accent} /></React.Suspense>
           )}
 

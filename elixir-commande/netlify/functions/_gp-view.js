@@ -2,7 +2,7 @@ import { operationPhase } from "../../src/gp-display.js";
 // ── Commandes groupées : ce qu'une participante voit de l'opération ─────
 // Partagé par gp-pharmacy (la pharmacie connectée) et gp-admin (saisie par Elixir pour une
 // participante, dont Elixir elle-même pour son stock). Aucune donnée nominative des autres.
-import { productInfo, countedQty, aggregate, today, pharmacyKey, slotIds } from "./_gp.js";
+import { productInfo, countedQty, aggregate, today, pharmacyKey, slotIds, sbAll, eq, loadOperation } from "./_gp.js";
 import { priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
 
 export const isOpenNow = (op) => { const t = today(); return op.status === "ouverte" && (!op.start_date || t >= op.start_date) && (!op.end_date || t <= op.end_date); };
@@ -86,4 +86,39 @@ export async function view(data, ph) {
     my_summary: summary,
     pharmacy: { name: ph.name, email: ph.email },
   };
+}
+
+const VISIBLE = ["ouverte", "cloturee", "commandee", "terminee"];
+export async function myOperations(pharmacyId, statuses) {
+  const parts = await sbAll(`gp_participants?pharmacy_id=${eq(pharmacyId)}&select=operation_id`);
+  const ids = parts.map(p => p.operation_id).filter(x => /^[0-9a-f-]{36}$/i.test(x));
+  if (!ids.length) return [];
+  return sbAll(`gp_operations?id=in.(${ids.join(",")})&status=in.(${statuses.join(",")})&order=end_date.asc.nullslast`);
+}
+
+export async function participantList(pharmacyId) {
+  const ops = await myOperations(pharmacyId, VISIBLE);
+  const inOps = `operation_id=in.(${ops.map(o => o.id).join(",")})`;
+  const [orders, qty, lines] = ops.length ? await Promise.all([
+    sbAll(`gp_orders?pharmacy_id=${eq(pharmacyId)}&${inOps}&select=operation_id,status,confirmed_at`),
+    sbAll(`gp_order_lines?pharmacy_id=${eq(pharmacyId)}&${inOps}&qty=gt.0&select=operation_id,line_id,slot_id,qty&order=operation_id.asc,line_id.asc,slot_id.asc`),
+    sbAll(`gp_lines?${inOps}&select=id,operation_id&order=id.asc`),
+  ]) : [[], [], []];
+  const byOp = Object.fromEntries(orders.map(o => [o.operation_id, o]));
+  // Liste : unités commandées (produits et dates encore présents) et nombre de produits par opération
+  const lineOp = Object.fromEntries(lines.map(l => [l.id, l.operation_id]));
+  const slotsOf = Object.fromEntries(ops.map(op => [op.id, slotIds(op)]));
+  const units = {}, nProducts = {};
+  for (const l of lines) nProducts[l.operation_id] = (nProducts[l.operation_id] || 0) + 1;
+  for (const r of qty) if (lineOp[r.line_id] === r.operation_id && slotsOf[r.operation_id]?.has(r.slot_id)) units[r.operation_id] = (units[r.operation_id] || 0) + r.qty;
+  const groupUnits = {};
+  await Promise.all(ops.filter(op => isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length).map(async op => {
+    try {
+      const data = await loadOperation(op.id);
+      if (!data) throw new Error("Opération introuvable");
+      groupUnits[op.id] = countedQty(data).counted.reduce((a, r) => a + r.qty, 0);
+    } catch (e) { console.error("gp-pharmacy group_units", op.id, e.message); }
+  }));
+  return { operations: ops.map(op => ({ ...publicOp(op), ...(op.id in groupUnits ? { group_units: groupUnits[op.id] } : {}), products_count: nProducts[op.id] || 0,
+    my_order: byOp[op.id] ? { ...byOp[op.id], units: units[op.id] || 0 } : null })) };
 }

@@ -4,8 +4,8 @@
 // vérifié du jeton (cip et email du corps ignorés) ; admin (saisie pour une pharmacie) : compte de l'email du corps.
 // Sans jeton valide → 401 { error: "reconnexion" } (le menu « Commandes groupées » ne s'affiche pas).
 import { getCors } from "./cors.js";
-import { json, sb, sbAll, eq, identifyPharmacy, jetonVerifie, loadOperation, saveOrder, fail, slotIds, countedQty, summarize } from "./_gp.js";
-import { view, publicOp, isOpenNow } from "./_gp-view.js";
+import { json, sb, sbAll, eq, identifyPharmacy, jetonVerifie, loadOperation, saveOrder, fail, summarize } from "./_gp.js";
+import { view, isOpenNow, myOperations, participantList } from "./_gp-view.js";
 import { sendMail, confirmationEmail, cancellationEmail, ADMIN_MAIL } from "./_gp-mail.js";
 import { rateLimit } from "./rate-limit.js";
 
@@ -29,30 +29,7 @@ export const handler = async (event) => {
         return json(cors, 200, { allowed: true, open_count: open.length });
       }
       case "list": {
-        const ops = await myOperations(ph.id, VISIBLE);
-        const inOps = `operation_id=in.(${ops.map(o => o.id).join(",")})`;
-        const [orders, qty, lines] = ops.length ? await Promise.all([
-          sbAll(`gp_orders?pharmacy_id=${eq(ph.id)}&${inOps}&select=operation_id,status,confirmed_at`),
-          sbAll(`gp_order_lines?pharmacy_id=${eq(ph.id)}&${inOps}&qty=gt.0&select=operation_id,line_id,slot_id,qty&order=operation_id.asc,line_id.asc,slot_id.asc`),
-          sbAll(`gp_lines?${inOps}&select=id,operation_id&order=id.asc`),
-        ]) : [[], [], []];
-        const byOp = Object.fromEntries(orders.map(o => [o.operation_id, o]));
-        // Liste : unités commandées (produits et dates encore présents) et nombre de produits par opération
-        const lineOp = Object.fromEntries(lines.map(l => [l.id, l.operation_id]));
-        const slotsOf = Object.fromEntries(ops.map(op => [op.id, slotIds(op)]));
-        const units = {}, nProducts = {};
-        for (const l of lines) nProducts[l.operation_id] = (nProducts[l.operation_id] || 0) + 1;
-        for (const r of qty) if (lineOp[r.line_id] === r.operation_id && slotsOf[r.operation_id]?.has(r.slot_id)) units[r.operation_id] = (units[r.operation_id] || 0) + r.qty;
-        const groupUnits = {};
-        await Promise.all(ops.filter(op => isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length).map(async op => {
-          try {
-            const data = await loadOperation(op.id);
-            if (!data) throw new Error("Opération introuvable");
-            groupUnits[op.id] = countedQty(data).counted.reduce((a, r) => a + r.qty, 0);
-          } catch (e) { console.error("gp-pharmacy group_units", op.id, e.message); }
-        }));
-        return json(cors, 200, { operations: ops.map(op => ({ ...publicOp(op), ...(op.id in groupUnits ? { group_units: groupUnits[op.id] } : {}), products_count: nProducts[op.id] || 0,
-          my_order: byOp[op.id] ? { ...byOp[op.id], units: units[op.id] || 0 } : null })) });
+        return json(cors, 200, await participantList(ph.id));
       }
       case "get": {
         const data = await loadForPharmacy(b.id, ph.id);
@@ -99,12 +76,6 @@ export const handler = async (event) => {
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-async function myOperations(pharmacyId, statuses) {
-  const parts = await sbAll(`gp_participants?pharmacy_id=${eq(pharmacyId)}&select=operation_id`);
-  const ids = parts.map(p => p.operation_id).filter(x => /^[0-9a-f-]{36}$/i.test(x));
-  if (!ids.length) return [];
-  return sbAll(`gp_operations?id=in.(${ids.join(",")})&status=in.(${statuses.join(",")})&order=end_date.asc.nullslast`);
-}
 
 async function loadForPharmacy(id, pharmacyId) {
   if (!id) throw fail("Opération manquante");

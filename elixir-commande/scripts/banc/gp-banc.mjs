@@ -16,14 +16,15 @@ const lines = [["Fluide SPF50+ 50 ml", 10], ["Fluide teinté SPF50+ 50 ml", 11],
   .map(([name, price_gross], i) => ({ id: `gp-banc-${i + 1}`, cip: `340000002027${i}`, name: `Solaire d'exemple — ${name}`, price_gross, discount_mode: "aucune",
     discount_pct: 0, discount_tiers: [], extra_discounts: [], ug_tiers: [], weight: 1, vat_rate: 20, pack_rule: "aucune" }));
 const participants = ["exemple-1", "exemple-2", "exemple-3", "exemple-4", ME, "exemple-6"].map((pharmacy_id, i) => ({ pharmacy_id, pharmacy_name: `Pharmacie d'exemple ${i + 1}` }));
-let others = 132, bySlot = {}, order = null;
+let others = 132;
+const commandes = new Map();
 
 export function reglerGp(params = new URLSearchParams()) {
   if (params.has("unites")) { const q = Number(params.get("unites")); if (!Number.isInteger(q) || q < 0 || q > 100000) throw new Error("unites : entier de 0 à 100000 requis"); others = q; }
   if (params.has("phase")) { const p = params.get("phase"); if (!["ouverte", "cloturee"].includes(p)) throw new Error("phase : ouverte ou cloturee"); op.status = p; }
   return { exemple: true, unites: others, phase: op.status };
 }
-function data() {
+function data(bySlot, order) {
   const qty = [], orders = [];
   // Quatre commandes réparties entre références et livraisons, sans dépendance au stock réel.
   for (let i = 0; i < 4; i++) {
@@ -37,11 +38,20 @@ function data() {
   return { op, lines, participants, orders, qty };
 }
 export async function repondreGp({ fn, methode, corps = {} }) {
-  if (fn !== "gp-pharmacy") return null;
+  if (!["gp-pharmacy", "gp-admin"].includes(fn)) return null;
   const reply = (statut, corps) => ({ statut, corps, source: "commandes groupées EXEMPLE — mémoire" });
+  let b = typeof corps === "string" ? JSON.parse(corps || "{}") : corps || {};
+  const admin = fn === "gp-admin";
+  if (admin && !["participant_list", "participant_view", "participant_save"].includes(b.action)) return null;
   if (methode !== "POST") return reply(405, { error: "POST requis" });
   const [{ publicOp }, { summarize }] = await Promise.all([import("../../netlify/functions/_gp-view.js"), import("../../netlify/functions/_gp.js")]);
-  const b = typeof corps === "string" ? JSON.parse(corps || "{}") : corps || {};
+  if (admin && (!/^[1-9]\d*$/.test(String(b.pharmacy_id)) || !Number.isSafeInteger(Number(b.pharmacy_id)))) return reply(400, { error: "Identifiant de fiche pharmacie invalide" });
+  const identite = admin ? String(b.pharmacy_id) : ME;
+  if (admin) {
+    b = { ...b, action: { participant_list: "list", participant_view: "get", participant_save: "save" }[b.action] };
+    if (!["9100", "9101", "9999"].includes(identite)) return b.action === "list" ? reply(200, { operations: [] }) : reply(400, { error: "Cette participante ne fait pas partie de l'opération" });
+  }
+  let { bySlot = {}, order = null } = commandes.get(identite) || {};
   if (b.action === "access") return reply(200, { allowed: true, open_count: op.status === "ouverte" ? 1 : 0 });
   if (b.action === "list") return reply(200, { operations: [{ ...publicOp(op), products_count: lines.length,
     ...(op.status === "ouverte" ? { group_units: others + (order?.status === "confirmee" ? Object.values(sumSlots(bySlot)).reduce((a, q) => a + q, 0) : 0) } : {}),
@@ -49,7 +59,7 @@ export async function repondreGp({ fn, methode, corps = {} }) {
   if (b.id !== ID) return reply(404, { error: "Opération d'exemple introuvable" });
   let saved = {};
   if (b.action === "save") {
-    if (op.status !== "ouverte") return reply(400, { error: "L'opération n'est plus ouverte aux commandes" });
+    if (!(admin ? ["ouverte", "cloturee"] : ["ouverte"]).includes(op.status)) return reply(400, { error: "L'opération n'est plus ouverte aux commandes" });
     if ("loaded_updated_at" in b && (b.loaded_updated_at || null) !== (order?.updated_at || null)) return reply(409, { error: "Commande modifiée : rechargez la page.", code: "stale" });
     const next = {}, slots = new Set(["immediat", ...op.delivery_slots.map(s => s.id)]);
     for (const e of b.entries || []) {
@@ -62,8 +72,9 @@ export async function repondreGp({ fn, methode, corps = {} }) {
     saved = { ok: true, total, changed, cancelled: order?.status === "confirmee" && !total, mail: { sent: false, reason: "Banc d'essai : aucun e-mail envoyé" } };
     order = { status: total ? "confirmee" : "brouillon", updated_at: now, confirmed_at: total ? (changed ? now : order?.confirmed_at || now) : null };
     bySlot = next;
+    commandes.set(identite, { bySlot, order });
   } else if (b.action !== "get") return reply(400, { error: "Action inconnue" });
-  const d = data(), summary = summarize(d), mine = sumSlots(bySlot);
+  const d = data(bySlot, order), summary = summarize(d), mine = sumSlots(bySlot);
   const groupOthers = {};
   for (const r of d.qty) if (r.pharmacy_id !== ME) groupOthers[r.line_id] = (groupOthers[r.line_id] || 0) + r.qty;
   const group = Object.fromEntries(lines.map(l => [l.id, (groupOthers[l.id] || 0) + (mine[l.id] || 0)]));
@@ -71,5 +82,5 @@ export async function repondreGp({ fn, methode, corps = {} }) {
     participants_count: 6, ordered_count: summary.pharmacies.filter(p => p.totals?.units > 0).length,
     group_others: groupOthers, ug_others: {}, my_key: "banc", others_net: null, coop_excluded: {}, objective_others: others,
     fee_pct: 2, my_order: { ...order, bySlot, freeBySlot: {} }, my_summary: priceOrder(op, lines, mine, group),
-    pharmacy: { name: "PHARMACIE DU BANC D'ESSAI", email: "pharmacie@banc.local" }, total_tier: totalTierFor(op, others + Object.values(mine).reduce((a, q) => a + q, 0)) });
+    pharmacy: { name: admin ? `Pharmacie d’exemple ${identite}` : "PHARMACIE DU BANC D'ESSAI", email: admin ? null : "pharmacie@banc.local" }, total_tier: totalTierFor(op, others + Object.values(mine).reduce((a, q) => a + q, 0)) });
 }

@@ -58,7 +58,13 @@ const hasQty = (grid) => Object.values(grid || {}).some(s => Object.values(s || 
 // icone, couleur : icône et couleur du menu (App), pour l'en-tête de vue (pharmacie seulement)
 // fetchAuth : appel avec le jeton de la pharmacie, renouvelé s'il a expiré (appelAuthentifie d'App ; correctif de sécurité
 // du 19/10/2026 : gp-pharmacy et gp-upload exigent un jeton, l'adresse e-mail envoyée ne désigne plus la pharmacie)
-export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange, admin = null, icone, couleur, fetchAuth = fetch }) {
+// pour = { odooId, nom, call } : liste et saisie par fiche, sans compte pharmacie.
+export const participantRequest = (body, opId, pharmacyId) => ({ ...body,
+  action: body.action === "list" ? "participant_list" : body.action === "save" ? "participant_save" : "participant_view",
+  id: opId || body.id, pharmacy_id: pharmacyId });
+
+export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange, admin = null, pour = null, icone, couleur, fetchAuth = fetch }) {
+  const saisie = !!(admin || pour);
   const [ops, setOps] = useState(null);
   const [selId, setSelId] = useState(null);
   const [view, setView] = useState(null);
@@ -88,12 +94,13 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
     if (!r.ok) throw new Error(j.message || j.error || `Erreur ${r.status}`);
     return j;
   }, [fetchAuth, pharmacyCip, pharmacyEmail]);
-  const adminCall = admin?.call, adminOp = admin?.opId, adminPart = admin?.participantId;
+  const adminCall = admin?.call || pour?.call, adminOp = admin?.opId, adminPart = admin?.participantId ?? pour?.odooId;
   const api = useCallback((body) => adminCall
-    ? adminCall({ ...body, action: body.action === "save" ? "participant_save" : "participant_view", id: adminOp, pharmacy_id: adminPart })
+    ? adminCall(participantRequest(body, adminOp, adminPart))
     : call("gp-pharmacy", body), [call, adminCall, adminOp, adminPart]);
 
   const listReq = useRef(0);
+  useEffect(() => () => { listReq.current++; reqRef.current++; }, []);
   const loadList = useCallback((quiet) => {
     if (adminOp) { setOps([{ id: adminOp }]); setSelId(adminOp); return; }   // saisie admin : une seule opération
     const req = ++listReq.current;
@@ -131,7 +138,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
   const op = view?.operation;
   const lines = view?.lines || [];
   // saisie admin : modifiable jusqu'au bon de commande labo (le serveur le vérifie aussi)
-  const editable = admin ? ["brouillon", "ouverte", "cloturee"].includes(op?.status) : op?.phase === "ouverte";
+  const editable = pour ? ["ouverte", "cloturee"].includes(op?.phase) && ["ouverte", "cloturee"].includes(op?.status) : admin ? ["brouillon", "ouverte", "cloturee"].includes(op?.status) : op?.phase === "ouverte";
   const inStock = (l) => !!view?.products?.[l.cip]?.in_stock;
   const slots = useMemo(() => {
     if (!op) return [];
@@ -186,14 +193,14 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
       setView(r); setGrid(JSON.parse(JSON.stringify(r.my_order?.bySlot || {}))); setDirty(false); setImp(null);
       setSource({ source: "formulaire", file_name: null });
       setOps(list => (list || []).map(o => o.id === op.id ? { ...o, my_order: { status: r.my_order.status, confirmed_at: r.my_order.confirmed_at, units: r.total || 0 } } : o));
-      const mailNote = admin ? (r.mail?.sent ? ` E-mail de confirmation envoyé à ${r.mail.to}.` : r.mail?.reason && r.mail.reason !== "aucune modification" ? ` (E-mail non envoyé : ${r.mail.reason}.)` : "") : r.mail?.sent ? ` Un e-mail a été envoyé à ${r.pharmacy.email}.` : r.mail?.reason && r.mail.reason !== "commande vide" ? ` (E-mail non envoyé : ${r.mail.reason}.)` : "";
-      if (r.cancelled) setMsg({ type: "info", text: `Votre commande est annulée : vous avez retiré toutes vos quantités.${mailNote}` });
-      else if (!r.total) setMsg({ type: "info", text: "Votre commande est vide : rien n'a été enregistré." });
+      const mailNote = saisie ? (r.mail?.sent ? ` E-mail de confirmation envoyé à ${r.mail.to}.` : r.mail?.reason && r.mail.reason !== "aucune modification" ? ` (E-mail non envoyé : ${r.mail.reason}.)` : "") : r.mail?.sent ? ` Un e-mail a été envoyé à ${r.pharmacy.email}.` : r.mail?.reason && r.mail.reason !== "commande vide" ? ` (E-mail non envoyé : ${r.mail.reason}.)` : "";
+      if (r.cancelled) setMsg({ type: "info", text: `${saisie ? "La commande est annulée : toutes les quantités ont été retirées." : "Votre commande est annulée : vous avez retiré toutes vos quantités."}${mailNote}` });
+      else if (!r.total) setMsg({ type: "info", text: saisie ? "La commande est vide : rien n’a été enregistré." : "Votre commande est vide : rien n'a été enregistré." });
       else if (!r.changed) setMsg({ type: "ok", text: `Aucune modification.${mailNote}` });
       else setMsg({ type: "ok", text: `Commande enregistrée.${mailNote}` });
       if (r.changed || r.cancelled) admin?.onSaved?.();
-    } catch (e) { setMsg({ type: "err", text: e.message }); if (/rechargez/.test(e.message)) setStale(true); }
-    setBusy("");
+    } catch (e) { if (req !== reqRef.current) return; setMsg({ type: "err", text: e.message }); if (e.status === 409 || /rechargez/.test(e.message)) setStale(true); }
+    if (req === reqRef.current) setBusy("");
   };
 
   const importLgo = async (file) => {
@@ -237,7 +244,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
     icone={icone || <Icone nom="groupe" taille={24} />}
     couleur={couleur}
     titre="Commandes groupées"
-    sousTitre="Achetez ensemble pour obtenir de meilleures conditions. Les produits hors stock sont des précommandes, livrées aux dates prévues."
+    sousTitre={pour ? `Saisie pour ${pour.nom}` : "Achetez ensemble pour obtenir de meilleures conditions. Les produits hors stock sont des précommandes, livrées aux dates prévues."}
     style={{ marginBottom: 0 }}
   />;
   // chargement, aucune opération, liste en échec (« Réessayer » : même chargement qu'à l'ouverture) — composants communs (lot 8)
@@ -254,7 +261,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
         ? <EtatVide cadre erreur icone="alerte" titre="Les opérations n’ont pas pu être chargées" texte={msg.text}
             actions={<ActionEtat principal icone="actualiser" onClick={() => { setMsg(null); setOps(null); loadList(false); }}>Réessayer</ActionEtat>} />
         : <EtatVide cadre icone="groupe" titre="Aucune opération en cours"
-            texte="Aucune opération de commande groupée ne vous est proposée pour le moment." />}
+            texte={pour ? "Cette pharmacie n'est inscrite à aucune commande groupée. Ajoutez-la depuis l'admin, dans les participantes de l'opération." : "Aucune opération de commande groupée ne vous est proposée pour le moment."} />}
       {msg && msg.type !== "err" && <Msg m={msg} />}
     </div>
   );
@@ -262,7 +269,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
   const t = calc?.summary?.totals;
   const confirmed = view?.my_order?.status === "confirmee";
   // aspect grisé de « Confirmer » : même règle que l'ancienne opacité (la condition disabled, elle, est inchangée)
-  const confirmerGrise = busy || packProblems.length || (!dirty && !confirmed && !hasQty(grid));
+  const confirmerGrise = busy || packProblems.length || (!dirty && !confirmed && !hasQty(grid)) || (saisie && !dirty);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {entete}
@@ -420,10 +427,10 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
             {editable && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 <input ref={fileRef} type="file" accept=".pdf,.csv,.txt,.xls,.xlsx,.ods,image/png,image/jpeg,image/webp" style={{ display: "none" }} onChange={e => importLgo(e.target.files?.[0])} />
-                {!admin && <button className={busy ? undefined : btnClasse(false)} style={{ ...btn(false), ...(busy ? btnInactif : {}) }} disabled={!!busy} onClick={() => { chargerFichiers().catch(() => {}); fileRef.current?.click(); }}>
+                {!saisie && <button className={busy ? undefined : btnClasse(false)} style={{ ...btn(false), ...(busy ? btnInactif : {}) }} disabled={!!busy} onClick={() => { chargerFichiers().catch(() => {}); fileRef.current?.click(); }}>
                   <Icone nom={busy === "import" ? "horloge" : "importer"} taille={16} />{busy === "import" ? "Analyse…" : "Importer mon bon de commande (LGO)"}</button>}
-                <button className={confirmerGrise ? undefined : btnClasse(true)} style={{ ...btn(true), ...(confirmerGrise ? btnInactif : {}), ...(busy === "save" ? { cursor: "wait" } : {}) }} disabled={!!busy || packProblems.length > 0 || (!dirty && !confirmed && !hasQty(grid)) || (!!admin && !dirty)} onClick={confirm}>
-                  {busy === "save" ? "Envoi…" : admin ? (confirmed ? "Enregistrer les modifications" : "Enregistrer la commande") : confirmed ? (dirty ? "Enregistrer les modifications" : "Renvoyer la confirmation") : "Confirmer ma commande"}
+                <button className={confirmerGrise ? undefined : btnClasse(true)} style={{ ...btn(true), ...(confirmerGrise ? btnInactif : {}), ...(busy === "save" ? { cursor: "wait" } : {}) }} disabled={!!busy || packProblems.length > 0 || (!dirty && !confirmed && !hasQty(grid)) || (saisie && !dirty)} onClick={confirm}>
+                  {busy === "save" ? "Envoi…" : saisie ? (confirmed ? "Enregistrer les modifications" : "Enregistrer la commande") : confirmed ? (dirty ? "Enregistrer les modifications" : "Renvoyer la confirmation") : "Confirmer ma commande"}
                 </button>
               </div>
             )}
@@ -431,7 +438,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
         </div>
       </>)}
       {msg && <Msg m={msg} />}
-      {stale && <button className={btnClasse(true)} style={{ ...btn(true), alignSelf: "flex-start" }} onClick={() => loadView(selId)}><Icone nom="actualiser" taille={16} />Recharger ma commande</button>}
+      {stale && <button className={btnClasse(true)} style={{ ...btn(true), alignSelf: "flex-start" }} onClick={() => loadView(selId)}><Icone nom="actualiser" taille={16} />{saisie ? "Recharger la commande" : "Recharger ma commande"}</button>}
     </div>
   );
 }
