@@ -52,7 +52,7 @@ export const handler = async (event) => {
           const owed = !prevOrder?.email_sent_at || (prevOrder.confirmed_at && lastSent < Date.parse(prevOrder.confirmed_at));
           if (r.changed || owed || (b.resend && Date.now() - lastSent > RESEND_DELAY)) {
             const stockByLine = Object.fromEntries(fresh.lines.map(l => [l.id, !!v.products[l.cip]?.in_stock]));
-            const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine });
+            const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, giftShare: v.my_gift, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine });
             mail = await sendMail({ to: ph.email, subject: m.subject, html: m.html });
             if (mail.sent) await sb(`gp_orders?operation_id=eq.${data.op.id}&pharmacy_id=${eq(ph.id)}`, { method: "PATCH", body: { email_sent_at: new Date().toISOString() } });
             if (r.changed || owed) await sendMail({ to: ADMIN_MAIL, subject: `[Commande groupée] ${ph.name} — ${fresh.op.name}`,

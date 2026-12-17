@@ -13,6 +13,7 @@ create table if not exists gp_operations (
   start_date       date,
   end_date         date,
   tier_mode        text not null default 'collectif',   -- collectif (paliers sur le total du groupe) | individuel
+  gifts            jsonb not null default '{}'::jsonb, -- cadeaux par paliers sur le total
   total_tiers      jsonb not null default '[]'::jsonb,  -- [{min_qty, pct}] : toutes références confondues
   fee_pct          numeric not null default 2,          -- frais de traitement Elixir (%)
   centralizer_type text not null default 'elixir',      -- elixir | pharmacie
@@ -49,6 +50,7 @@ create table if not exists gp_lines (
   extra_discounts jsonb not null default '[]'::jsonb,   -- remises 2 et 3 : [{mode, pct, tiers, combine: cascade|additionnelle}]
   pack_size       integer check (pack_size is null or pack_size between 1 and 100000),   -- colisage (unités par colis)
   pack_rule       text not null default 'aucune' check (pack_rule in ('aucune', 'minimum', 'multiple')),   -- par livraison, sur les unités facturées
+  counts_total    boolean not null default true,       -- éligibilité aux cadeaux uniquement
   weight          numeric not null default 1,           -- 2 = compte double dans l'objectif en unités
   vat_rate        numeric,
   notes           text

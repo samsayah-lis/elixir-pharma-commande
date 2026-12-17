@@ -65,6 +65,14 @@ export const handler = async (event) => {
             orderLines.push([0, 0, { product_id: r.line.odoo_product_id, name: lineLabel(r.line) + (free ? ` (dont ${free} UG)` : ""), product_uom_qty: l.qty, price_unit: l.price_unit, discount: l.discount }]);
             expected.push({ price: l.price_unit, discount: l.discount });
           }
+          if (p.gift?.qty > 0 && p.gift_slot === slotId) {
+            const { gift, qty } = p.gift;
+            if (!gift.odoo_product_id) throw new Error(`cadeau ${gift.cip} sans fiche Odoo`);
+            const l = odooLine(gift.value, qty, 0);
+            orderLines.push([0, 0, { product_id: gift.odoo_product_id, name: `${lineLabel(gift)} (offert)`,
+              product_uom_qty: l.qty, price_unit: l.price_unit, discount: l.discount }]);
+            expected.push({ price: l.price_unit, discount: l.discount });
+          }
           if (!orderLines.length) { report.skipped++; await sb(`gp_triggers?operation_id=eq.${id}&slot_id=${eq(slotId)}&pharmacy_id=${eq(p.id)}&odoo_sale_order_id=is.null`, { method: "DELETE" }); continue; }
           const soId = await odoo("sale.order", "create", [{ partner_id: partnerId, company_id: COMPANY_ID,
             client_order_ref: `Commande groupée ${op.name}`.slice(0, 180) + ` [${marker}]`,

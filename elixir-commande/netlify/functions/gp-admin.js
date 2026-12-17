@@ -2,17 +2,18 @@
 // GET  ?action=list | get&id= | access | pharmacies&q= | suppliers&q= | trigger_status&id=&slot_id=
 // POST { action: save | delete | status | access_add | access_remove | lookup | participant_list | participant_view | participant_save | order_save | po_create | trigger }
 import crypto from "node:crypto";
+import { cleanGifts, usedGiftProducts } from "./_gp-gifts.js";
 import { verifyAdmin } from "./auth.js";
 import { getCors } from "./cors.js";
 import { json, sb, sbAll, inList, eq, odoo, productInfo, loadOperation, summarize, saveOrder, refreshOrderStatus, today, fail, COMPANY_ID } from "./_gp.js";
-import { priceLine, odooLine, packIssues, PACK_RULES, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
+import { firstBilledSlot, priceLine, odooLine, packIssues, PACK_RULES, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
 import { view as participantView, participantList } from "./_gp-view.js";
 import { sendMail, confirmationEmail, cancellationEmail, ADMIN_MAIL } from "./_gp-mail.js";
 import { kvGet, kvSet } from "./_kv.js";
 import { medipimProduct } from "./_medipim.js";
 
 // Le statut ne change que par l'action « status » (ou la création du bon labo), jamais par « save »
-const OP_FIELDS = ["total_tiers", "name", "supplier_name", "supplier_odoo_id", "start_date", "end_date", "tier_mode", "fee_pct",
+const OP_FIELDS = ["gifts", "total_tiers", "name", "supplier_name", "supplier_odoo_id", "start_date", "end_date", "tier_mode", "fee_pct",
   "centralizer_type", "centralizer_id", "centralizer_name", "objective_type", "objective_value", "delivery_slots",
   "rfa_pct", "coop_mode", "coop_amount", "coop_label", "conditions_text", "notes"];
 const TRANSITIONS = { brouillon: ["ouverte"], ouverte: ["cloturee", "annulee"], cloturee: ["ouverte", "annulee"], commandee: ["terminee", "annulee"], terminee: [], annulee: [] };
@@ -36,6 +37,7 @@ const lineRow = (l, opId, position) => ({
     mode: ["aucune", "unitaire", "paliers"].includes(d?.mode) ? d.mode : "aucune", pct: num(d?.pct),
     tiers: (Array.isArray(d?.tiers) ? d.tiers : []).map(t => ({ min_qty: num(t.min_qty), pct: num(t.pct) })).filter(t => t.min_qty > 0 && t.pct > 0),
     combine: d?.combine === "additionnelle" ? "additionnelle" : "cascade" })),
+  counts_total: l.counts_total !== false,
   weight: num(l.weight, 1) || 1, vat_rate: l.vat_rate == null || l.vat_rate === "" ? null : num(l.vat_rate, null), notes: l.notes || null,
   // colisage : unités par colis (entier ≥ 1) et règle appliquée à chaque livraison
   pack_size: Math.floor(num(l.pack_size, 0)) >= 1 ? Math.floor(num(l.pack_size, 0)) : null,
@@ -203,7 +205,7 @@ async function post(b, event) {
       let mail = { sent: false, reason: "aucune modification" };
       if (r.total > 0 && r.changed) {
         const stockByLine = Object.fromEntries(fresh.lines.map(l => [l.id, !!v.products[l.cip]?.in_stock]));
-        const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine, audience: stock ? "elixir" : "saisie" });
+        const m = confirmationEmail({ op: fresh.op, totalTier: summarize(fresh).total_tier, summary: v.my_summary, giftShare: v.my_gift, bySlot: v.my_order.bySlot, freeBySlot: v.my_order.freeBySlot, stockByLine, audience: stock ? "elixir" : "saisie" });
         if (stock) mail = { ...(await sendMail({ to: ADMIN_MAIL, subject: m.subject, html: m.html })), to: ADMIN_MAIL };
         else {
           mail = ph.email ? { ...(await sendMail({ to: ph.email, subject: m.subject, html: m.html })), to: ph.email } : { sent: false, reason: "pas d'adresse e-mail pour cette pharmacie" };
@@ -247,6 +249,10 @@ async function changeStatus(id, status) {
   if (!(TRANSITIONS[op.status] || []).includes(status)) throw fail(`Passage de « ${op.status} » à « ${status} » impossible`);
   if (status === "ouverte") {
     const problems = [];
+    for (const gift of usedGiftProducts(op)) {
+      if (!gift.odoo_product_id) problems.push(`cadeau sans fiche Odoo : ${gift.name} (${gift.cip})`);
+      if (gift.vat_rate == null) problems.push(`TVA manquante pour le cadeau : ${gift.name}`);
+    }
     if (!lines.length) problems.push("aucun produit");
     if (!participants.length) problems.push("aucune pharmacie participante");
     if (!op.end_date) problems.push("date de fin (clôture) manquante");
@@ -290,12 +296,31 @@ export async function saveOperation(b, event) {
       if (i && t.pct < op.total_tiers[i - 1].pct) throw fail("Paliers sur le total : la remise ne peut pas baisser quand le seuil augmente.");
     }
   }
+  if ("gifts" in op) op.gifts = cleanGifts(op.gifts);
+  for (const l of b.lines || []) if (l.counts_total !== undefined && typeof l.counts_total !== "boolean")
+    throw fail("Cadeaux : counts_total doit être un booléen.");
   const triggers = isNew ? [] : await sb(`gp_triggers?operation_id=eq.${id}&select=slot_id`);
   // Les documents émis gardent leurs prix : seuls les changements réels sont refusés.
   const normalize = tiers => (tiers || []).map(t => ({ min_qty: Number(t.min_qty), pct: Number(t.pct) })).sort((a, b) => a.min_qty - b.min_qty);
   if ("total_tiers" in op && JSON.stringify(normalize(op.total_tiers)) !== JSON.stringify(normalize(cur.op?.total_tiers))
     && (triggers.length || cur.op?.po_odoo_id || cur.op?.po_created_at))
     throw fail("Impossible de modifier les paliers de remise sur le total : des devis ou un bon de commande laboratoire existent déjà. Conservez les paliers enregistrés.");
+
+  if (triggers.length || cur.op?.po_odoo_id || cur.op?.po_created_at) {
+    const changedGifts = "gifts" in op && JSON.stringify(op.gifts) !== JSON.stringify(cleanGifts(cur.op?.gifts || {}));
+    const changedEligibility = (b.lines || []).some(l => l.counts_total !== undefined
+      && (l.counts_total !== false) !== (cur.lines.find(x => x.id === l.id)?.counts_total !== false));
+    if (cur.op?.gifts?.tiers?.length) {
+      const known = new Set(Array.isArray(b.loaded_line_ids) ? b.loaded_line_ids : cur.lines.map(l => l.id));
+      const keptLines = new Set((b.lines || []).filter(l => String(l.cip || "").replace(/\s/g, "") || String(l.name || "").trim()).map(l => l.id));
+      const removedLines = new Set(cur.lines.filter(l => known.has(l.id) && !keptLines.has(l.id)).map(l => l.id));
+      const keptParts = Array.isArray(b.participants) ? new Set(b.participants.map(p => String(p.id))) : null;
+      const removedQuantity = cur.qty.some(r => r.qty > 0 && (removedLines.has(r.line_id) || (keptParts && !keptParts.has(r.pharmacy_id))));
+      if (removedQuantity || ("tier_mode" in op && op.tier_mode !== cur.op.tier_mode))
+        throw fail("Répartition des cadeaux figée : un bon laboratoire ou des devis existent déjà. Impossible de retirer une participante ou un produit ayant des quantités, ou de changer le mode des paliers.");
+    }
+    if (changedGifts || changedEligibility) throw fail("Impossible de modifier les cadeaux ou leur éligibilité : des devis ou un bon de commande laboratoire existent déjà.");
+  }
 
   // Opération verrouillée : seules les notes et les conditions restent modifiables
   if (LOCKED.includes(status)) {
@@ -323,6 +348,22 @@ export async function saveOperation(b, event) {
     if (trig.length) throw fail(`Livraison déjà déclenchée, impossible de la supprimer : ${trig.map(s => s.label || s.date).join(", ")}`);
   }
 
+  if (op.gifts?.products?.length) {
+    const prior = cur.op?.gifts?.products || [];
+    op.gifts.products = op.gifts.products.map(p => {
+      const old = prior.find(x => x.id === p.id);
+      return old && old.cip !== p.cip ? { ...p, odoo_product_id: null, vat_rate: null } : p;
+    });
+    const unresolved = op.gifts.products.filter(p => !p.odoo_product_id || p.vat_rate == null);
+    const info = unresolved.length ? await productInfo(unresolved.map(p => p.cip)) : {};
+    op.gifts.products = op.gifts.products.map(p => ({ ...p,
+      odoo_product_id: p.odoo_product_id || info[p.cip]?.odoo_product_id || null,
+      vat_rate: p.vat_rate ?? info[p.cip]?.vat_rate ?? null }));
+    if (status !== "brouillon") for (const p of usedGiftProducts(op)) {
+      if (!p.odoo_product_id || p.vat_rate == null) throw fail(`Cadeau ${p.name} (${p.cip}) : fiche Odoo et TVA requises pour une opération ouverte.`);
+    }
+  }
+
   // ── Produits ──
   const byIdCur = new Map(cur.lines.map(l => [l.id, l]));
   let lines = (b.lines || []).map(l => ({ ...l, cip: String(l.cip || "").replace(/\s/g, ""), name: String(l.name || "").trim() })).filter(l => l.cip || l.name);
@@ -345,7 +386,7 @@ export async function saveOperation(b, event) {
     const name = l.name || x.odoo_name || medipim[l.cip]?.name || "";
     if (!name) noName.push(l.cip);
     const price = num(l.price_gross, 0);
-    return lineRow({ ...l, name, price_gross: price,
+    return lineRow({ ...l, counts_total: l.counts_total ?? byIdCur.get(l.id)?.counts_total ?? true, name, price_gross: price,
       id: l.id && /^[0-9a-f-]{36}$/i.test(l.id) ? l.id : crypto.randomUUID(),
       // fiche reliée entre-temps par la création en arrière-plan : on la garde
       odoo_product_id: l.odoo_product_id || x.odoo_product_id || (byIdCur.get(l.id)?.cip === l.cip ? byIdCur.get(l.id).odoo_product_id : null) || null,
@@ -410,11 +451,11 @@ export async function saveOperation(b, event) {
   // les utilise, à l'écran OU déjà en base — l'opération reste enregistrable tant que la migration
   // n'est pas passée, et retirer la dernière valeur l'efface bien en base. Clés identiques pour tout l'envoi.
   const used = (f) => lines.some(f) || cur.lines.some(f);
-  const drop = [...(used(l => (l.extra_discounts || []).length) ? [] : ["extra_discounts"]),
+  const drop = [...(used(l => l.counts_total === false) ? [] : ["counts_total"]), ...(used(l => (l.extra_discounts || []).length) ? [] : ["extra_discounts"]),
     ...(used(l => l.pack_size != null || (l.pack_rule && l.pack_rule !== "aucune")) ? [] : ["pack_size", "pack_rule"])];
   const rows = drop.length ? lines.map(l => Object.fromEntries(Object.entries(l).filter(([k]) => !drop.includes(k)))) : lines;
   // Migration pas encore passée : refus AVANT toute écriture (sinon opération à moitié enregistrée)
-  for (const [col, file, what] of [["extra_discounts", "gp-migration-2-trois-remises.sql", "remises 2 et 3"], ["pack_size", "gp-migration-3-colisage.sql", "colisage"]]) {
+  for (const [col, file, what] of [["counts_total", "gp-migration-5-cadeaux.sql", "cadeaux"], ["extra_discounts", "gp-migration-2-trois-remises.sql", "remises 2 et 3"], ["pack_size", "gp-migration-3-colisage.sql", "colisage"]]) {
     if (drop.includes(col) || !lines.length) continue;
     await sb(`gp_lines?select=${col}&limit=1`).catch(e => {
       if (!/column|schema cache/i.test(e.message)) throw e;   // autre panne : message d'origine
@@ -426,6 +467,11 @@ export async function saveOperation(b, event) {
   if ("total_tiers" in op) await sb("gp_operations?select=total_tiers&limit=1").catch(e => {
     if (!/column|schema cache/i.test(e.message)) throw e;
     throw fail("Remise sur le total : la base n'est pas encore à jour. Exécutez sql/gp-migration-4-remise-total.sql dans Supabase, puis réenregistrez.");
+  });
+  if (!Object.keys(op.gifts || {}).length && !Object.keys(cur.op?.gifts || {}).length) delete op.gifts;
+  if ("gifts" in op) await sb("gp_operations?select=gifts&limit=1").catch(e => {
+    if (!/column|schema cache/i.test(e.message)) throw e;
+    throw fail("Cadeaux : la base n'est pas encore à jour. Exécutez sql/gp-migration-5-cadeaux.sql dans Supabase, puis réenregistrez.");
   });
   // ── Écritures ──
   let saved;
@@ -481,6 +527,7 @@ async function createPurchaseOrder(id) {
   if (!op.supplier_odoo_id) throw fail("Choisissez d'abord le fournisseur Odoo de l'opération");
   const sumCheck = summarize(data);
   const missing = lines.filter(l => (sumCheck.group[l.id] || 0) > 0 && !l.odoo_product_id).map(l => `${l.name} (${l.cip})`);
+  missing.push(...sumCheck.gifts.products.filter(p => !p.gift.odoo_product_id).map(p => `${p.gift.name} (${p.gift.cip})`));
   if (missing.length) throw fail(`Produits commandés sans fiche Odoo : ${missing.join(", ")}. Créez les fiches dans Odoo et reliez-les avant de créer le bon.`);
   // Réservation ; une réservation de plus de 2 min sans bon enregistré vient d'un essai coupé : on la reprend
   // (horodatage entre guillemets : « . » et « : » sont réservés dans un filtre or=(…) de PostgREST)
@@ -491,7 +538,7 @@ async function createPurchaseOrder(id) {
   const marker = `CG-${id.slice(0, 8)}`;
   try {
     const s = summarize(data);
-    const pids = lines.map(l => l.odoo_product_id).filter(Boolean);
+    const pids = [...new Set([...lines.map(l => l.odoo_product_id), ...s.gifts.products.map(p => p.gift.odoo_product_id)].filter(Boolean))];
     const uoms = pids.length ? await odoo("product.product", "read", [pids], { fields: ["uom_id"] }) : [];
     const uomOf = Object.fromEntries(uoms.map(p => [p.id, p.uom_id?.[0]]));
     const orderLines = [], skipped = [];
@@ -516,6 +563,14 @@ async function createPurchaseOrder(id) {
         orderLines.push([0, 0, { product_id: l.odoo_product_id, name: lineLabel(l) + (free ? ` (dont ${free} UG)` : ""), product_qty: ol.qty, price_unit: ol.price_unit, discount: ol.discount,
           date_planned: `${date} 08:00:00`, ...(uomOf[l.odoo_product_id] ? { product_uom: uomOf[l.odoo_product_id] } : {}) }]);
       }
+    }
+    const first = firstBilledSlot(op, s.groupBySlot);
+    const giftDate = first === IMMEDIATE_SLOT ? (op.end_date || today()) : (slotOf(op, first)?.date || op.end_date || today());
+    for (const { gift, qty } of s.gifts.products) {
+      const ol = odooLine(gift.value, qty, 0);
+      orderLines.push([0, 0, { product_id: gift.odoo_product_id, name: `${lineLabel(gift)} (offert)`,
+        product_qty: ol.qty, price_unit: ol.price_unit, discount: ol.discount, date_planned: `${giftDate} 08:00:00`,
+        ...(uomOf[gift.odoo_product_id] ? { product_uom: uomOf[gift.odoo_product_id] } : {}) }]);
     }
     if (!orderLines.length) throw fail("Aucune quantité confirmée à commander");
     const ctx = { context: { allowed_company_ids: [COMPANY_ID] } };

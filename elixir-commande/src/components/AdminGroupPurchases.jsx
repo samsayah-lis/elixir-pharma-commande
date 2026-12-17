@@ -1,12 +1,13 @@
-import { objectiveDuplicatesTotal, operationClosed, operationPhase } from "../gp-display.js";
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { giftOffer, objectiveDuplicatesTotal, operationClosed, operationPhase } from "../gp-display.js";
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
 import { priceLine, ugLabel, packIssues, isElixir, ELIXIR_ID, ELIXIR_NAME, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
 import GroupOrders from "./GroupOrders.jsx";
 import { analyzeFile } from "../gp-files.js";
-import { JaugeOperation, Objective } from "./GroupOrders.jsx";
+import { CadeauxOperation, JaugeOperation, Objective } from "./GroupOrders.jsx";
 import { T, R, tone, adm } from "../theme.js";
 
+const GiftsEditor = lazy(() => import("./AdminGifts.jsx"));
 const API = "/.netlify/functions/gp-admin";
 // atomes communs de l'admin (lot 10, src/theme.js)
 const LS = adm.label, IS = adm.input;
@@ -75,6 +76,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
   const [snapshot, setSnapshot] = useState("");   // état chargé, pour détecter les modifications non enregistrées
   const [access, setAccess] = useState([]);
   const [busy, setBusy] = useState("");
+  const [giftUploading, setGiftUploading] = useState(false);
   const [notice, setNotice] = useState(null);     // fiches produits créées / à compléter
   const [prodJob, setProdJob] = useState(null);   // création des fiches Odoo en arrière-plan { id, status, done, total }
 
@@ -88,7 +90,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
   const state = JSON.stringify({ form, lines, parts });
   const [entryDirty, setEntryDirty] = useState(false);   // quantités saisies dans « Saisir une commande », pas encore enregistrées
   const [entryFor, setEntryFor] = useState(null);        // { id, n } : participante à ouvrir dans « Saisir une commande »
-  const dirty = view === "edit" && ((snapshot !== "" && state !== snapshot) || entryDirty);
+  const dirty = giftUploading || view === "edit" && ((snapshot !== "" && state !== snapshot) || entryDirty);
   const discard = () => !dirty || window.confirm("Des modifications ne sont pas enregistrées. Les abandonner ?");
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -169,6 +171,7 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
   }, [jobId, call, mergeProducts]);
 
   const save = async (force = false, confirmedDetails = null) => {
+    if (giftUploading) { setErr("Patientez pendant l’envoi de la photo du cadeau."); return; }
     setErr("");
     // Contrôles avant envoi : aucune saisie illisible ne doit devenir 0 en silence
     const problems = [];
@@ -276,6 +279,8 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
   const f = (k) => (e) => setForm(x => ({ ...x, [k]: e.target.value }));
   const [stLabel, stTon] = STATUS[form.status] || [form.status, "neutral"];
   const hasTriggers = (detail?.triggers || []).length > 0;
+  const giftsFrozen = locked || !!form.po_odoo_id || !!form.po_created_at || hasTriggers;
+  const giftsAllocated = giftsFrozen && !!detail?.op.gifts?.tiers?.length;
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, gap: 12, flexWrap: "wrap" }}>
@@ -318,9 +323,10 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
             <div id="gp-total-help" style={{ fontSize: 12, color: T.inkSoft, marginTop: 5 }}>S'ajoute aux remises par produit. Laisser vide si les paliers se comptent par produit.</div>
             <div style={{ fontSize: 12, marginTop: 5 }}>{parseTiers(form._totalTiers).map(t => `Dès ${t.min_qty.toLocaleString("fr-FR")} unités : −${fr(t.pct)} %`).join(" · ")}</div>
           </div>
+          <Suspense fallback={<p>Chargement des cadeaux…</p>}><GiftsEditor key={form.id || "new"} op={form} lines={lines} setForm={setForm} call={call} adminFetch={adminFetch} disabled={giftsFrozen} onUploading={setGiftUploading} /></Suspense>
           <div style={{ ...grid("1fr 1fr 1fr 1fr"), marginTop: 12 }}>
             <div><label style={LS}>Paliers calculés sur</label>
-              <select style={IS} aria-label="Paliers calculés sur" value={form.tier_mode} onChange={f("tier_mode")}><option value="collectif">le total du groupe</option><option value="individuel">chaque pharmacie</option></select></div>
+              <select style={IS} aria-label="Paliers calculés sur" disabled={giftsAllocated} value={form.tier_mode} onChange={f("tier_mode")}><option value="collectif">le total du groupe</option><option value="individuel">chaque pharmacie</option></select></div>
             <div><label style={LS}>Frais de traitement (%)</label><input inputMode="decimal" style={IS} aria-label="Frais de traitement en pourcentage" value={form.fee_pct} onChange={f("fee_pct")} /></div>
             <div><label style={LS}>Centralisation des achats</label>
               <select style={IS} aria-label="Centralisation des achats" value={form.centralizer_type} onChange={f("centralizer_type")}><option value="elixir">Elixir Pharma</option><option value="pharmacie">Une pharmacie</option></select></div>
@@ -356,8 +362,8 @@ export default function AdminGroupPurchases({ adminFetch, flash, onDirtyChange }
 
       <fieldset disabled={locked} style={{ border: "none", padding: 0, margin: 0, minWidth: 0 }}>
         <Slots form={form} setForm={setForm} triggers={detail?.triggers || []} />
-        <LinesEditor totalTiers={parseTiers(form._totalTiers)} lines={lines} setLines={setLines} call={call} products={detail?.products || {}} locked={locked} />
-        <Participants parts={parts} setParts={setParts} access={access} call={call} opFee={form.fee_pct} locked={locked}
+        <LinesEditor giftsFrozen={giftsFrozen} protectedLines={giftsAllocated ? new Set((detail?.qty || []).filter(r => r.qty > 0).map(r => r.line_id)) : new Set()} totalTiers={parseTiers(form._totalTiers)} lines={lines} setLines={setLines} call={call} products={detail?.products || {}} locked={locked} />
+        <Participants protectedParts={giftsAllocated ? new Set((detail?.qty || []).filter(r => r.qty > 0).map(r => r.pharmacy_id)) : new Set()} parts={parts} setParts={setParts} access={access} call={call} opFee={form.fee_pct} locked={locked}
           opId={form.id} savedIds={new Set((detail?.participants || []).map(p => p.pharmacy_id))}
           onElixirAdded={(row) => { setSnapshot(sn => { try { const o = JSON.parse(sn); if (!o.parts.some(p => p.pharmacy_id === ELIXIR_ID)) o.parts = [...o.parts, row]; return JSON.stringify(o); } catch { return sn; } }); refreshDetail(form.id); setEntryFor({ id: ELIXIR_ID, n: Date.now() }); }}
           onEnterOrder={(id) => setEntryFor({ id, n: Date.now() })} />
@@ -435,7 +441,7 @@ function Slots({ form, setForm, triggers }) {
 }
 
 // ── Produits de l'opération ──
-function LinesEditor({ totalTiers, lines, setLines, call, products, locked }) {
+function LinesEditor({ giftsFrozen, protectedLines = new Set(), totalTiers, lines, setLines, call, products, locked }) {
   const [cip, setCip] = useState("");
   const [info, setInfo] = useState(products);
   const [msg, setMsg] = useState("");
@@ -468,7 +474,7 @@ function LinesEditor({ totalTiers, lines, setLines, call, products, locked }) {
       <div style={{ fontSize: 12, color: T.inkMute, marginBottom: 10 }}>Paliers de remise : <code>10:5 ; 50:7,5</code> = −5 % dès 10 unités, −7,5 % dès 50. UG : <code>12+2, 24+5</code> = 2 offertes par tranche de 12 facturées, 5 par tranche de 24 (la pharmacie saisit 12, le site ajoute les 2 gratuites). « ×obj. » = poids dans l'objectif en unités (2 = compte double). Colisage : « Minimum 1 colis » ou « Colis entiers » s'imposent aux pharmacies à chaque livraison, sur les unités facturées saisies.</div>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1180 }}>
-          <thead><tr><th style={th}>CIP</th><th style={th}>Désignation</th><th style={th}>Prix brut HT</th><th style={th}>Remise sur facture</th><th style={th}>UG</th><th style={th}>Colisage</th><th style={th}>×obj.</th><th style={th}>TVA %</th><th style={th}>Odoo</th><th /></tr></thead>
+          <thead><tr><th style={th}>CIP</th><th style={th}>Désignation</th><th style={th}>Prix brut HT</th><th style={th}>Remise sur facture</th><th style={th}>UG</th><th style={th}>Colisage</th><th style={th}>Cadeaux</th><th style={th}>×obj.</th><th style={th}>TVA %</th><th style={th}>Odoo</th><th /></tr></thead>
           <tbody>
             {lines.map((l, i) => {
               const p = info[l.cip] || {};
@@ -523,6 +529,7 @@ function LinesEditor({ totalTiers, lines, setLines, call, products, locked }) {
                     {packBad(l) ? <div style={{ fontSize: 11, color: T.danger }}>{packBad(l)}</div>
                       : packNum(l.pack_size) >= 2 && l.pack_rule !== "aucune" && <div style={{ fontSize: 11, color: T.inkMute }}>{l.pack_rule === "multiple" ? `par ${packNum(l.pack_size)} à chaque livraison` : `au moins ${packNum(l.pack_size)} par livraison`}</div>}
                   </td>
+                  <td style={{ padding: 4 }}><label><input type="checkbox" checked={l.counts_total !== false} disabled={giftsFrozen} onChange={e => set(i, "counts_total", e.target.checked)} /> Compte pour les cadeaux</label></td>
                   <td style={{ padding: 4, width: 56 }}><input inputMode="decimal" style={CI} value={l.weight} onChange={e => set(i, "weight", e.target.value)} aria-label="Poids dans l'objectif" /></td>
                   <td style={{ padding: 4, width: 64 }}><input inputMode="decimal" style={CI} value={l.vat_rate ?? ""} onChange={e => set(i, "vat_rate", e.target.value)} placeholder="auto" aria-label="TVA" /></td>
                   <td style={{ padding: "8px 4px", fontSize: 11, width: 120 }}>
@@ -532,7 +539,7 @@ function LinesEditor({ totalTiers, lines, setLines, call, products, locked }) {
                     {p.in_stock != null && <div style={{ color: p.in_stock ? T.ok : T.warn }}>{p.in_stock ? `stock ${p.available}` : "précommande"}</div>}
                     {p.elixir_price != null && <div style={{ color: T.inkMute }}>Elixir {eur(p.elixir_price)}</div>}
                   </td>
-                  <td style={{ padding: 4 }}><button type="button" style={{ ...btn("danger"), padding: "6px 10px" }} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} aria-label="Retirer le produit">✕</button></td>
+                  <td style={{ padding: 4 }}><button type="button" style={{ ...btn("danger"), padding: "6px 10px" }} onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} aria-label="Retirer le produit" disabled={protectedLines.has(l.id)}>✕</button></td>
                 </tr>
               );
             })}
@@ -665,7 +672,7 @@ function OfferImport({ adminFetch, form, setForm, lines, setLines }) {
 }
 
 // ── Pharmacies participantes ──
-function Participants({ parts, setParts, access, call, opFee, locked, opId, savedIds, onElixirAdded, onEnterOrder }) {
+function Participants({ protectedParts = new Set(), parts, setParts, access, call, opFee, locked, opId, savedIds, onElixirAdded, onEnterOrder }) {
   const [elixirBusy, setElixirBusy] = useState(false);
   const [elixirErr, setElixirErr] = useState("");
   const addElixir = async () => {
@@ -698,7 +705,7 @@ function Participants({ parts, setParts, access, call, opFee, locked, opId, save
           <div style={{ flex: 1, minWidth: 200 }}><b>🏢 {ELIXIR_NAME}</b> <span style={{ color: T.inkMute }}>· ses quantités comptent pour les paliers, l'objectif et les UG · sans frais ni coopération · dans le bon labo, sans devis client</span>
             {!savedIds?.has(ELIXIR_ID) && <div style={{ color: T.warn, fontSize: 12, marginTop: 2 }}>Enregistrez l'opération pour saisir la commande d'Elixir.</div>}</div>
           {savedIds?.has(ELIXIR_ID) && <button type="button" style={{ ...btn("pri"), padding: "5px 10px", fontSize: 12 }} onClick={() => onEnterOrder?.(ELIXIR_ID)}>🛒 Saisir sa commande</button>}
-          <button type="button" style={{ ...btn("danger"), padding: "5px 10px" }} onClick={() => setParts(ps => ps.filter(x => !isElixir(x.pharmacy_id)))} aria-label="Retirer Elixir">✕</button>
+          <button type="button" style={{ ...btn("danger"), padding: "5px 10px" }} onClick={() => setParts(ps => ps.filter(x => !isElixir(x.pharmacy_id)))} aria-label="Retirer Elixir" disabled={protectedParts.has(ELIXIR_ID)}>✕</button>
         </div>
       ))}
       {parts.filter(p => !isElixir(p.pharmacy_id)).map((p, i) => (
@@ -708,7 +715,7 @@ function Participants({ parts, setParts, access, call, opFee, locked, opId, save
           <span style={{ fontSize: 11, color: T.inkMute }}>frais</span>
           <input inputMode="decimal" style={{ ...CI, width: 70 }} value={p.fee_pct ?? ""} placeholder={String(opFee)} onChange={e => setParts(ps => ps.map(x => x.pharmacy_id === p.pharmacy_id ? { ...x, fee_pct: e.target.value === "" ? null : e.target.value } : x))} aria-label={`Frais de ${p.pharmacy_name}`} />
           <span style={{ fontSize: 11, color: T.inkMute }}>%</span>
-          <button type="button" style={{ ...btn("danger"), padding: "5px 10px" }} onClick={() => setParts(ps => ps.filter(x => x.pharmacy_id !== p.pharmacy_id))} aria-label={`Retirer ${p.pharmacy_name}`}>✕</button>
+          <button type="button" style={{ ...btn("danger"), padding: "5px 10px" }} onClick={() => setParts(ps => ps.filter(x => x.pharmacy_id !== p.pharmacy_id))} aria-label={`Retirer ${p.pharmacy_name}`} disabled={protectedParts.has(p.pharmacy_id)}>✕</button>
         </div>
       ))}
       {!locked && candidates.length > 0 && (
@@ -774,7 +781,7 @@ function OrderEntry({ detail, call, refresh, onDirtyChange, focus }) {
 }
 
 // ── Suivi de l'opération ──
-function Dashboard({ detail }) {
+export function Dashboard({ detail }) {
   const s = detail.summary;
   const op = detail.op;
   const slots = [{ id: IMMEDIATE_SLOT, label: (op.delivery_slots || []).length ? "Immédiat" : "Quantité" }, ...(op.delivery_slots || []).map(x => ({ id: x.id, label: x.label ? `${x.label} (${dfr(x.date)})` : dfr(x.date) }))];
@@ -791,7 +798,7 @@ function Dashboard({ detail }) {
       const f = p.freeBySlot?.[l.id]?.[sl.id] || 0;
       if (q) rows.push({ Pharmacie: p.name, Fiche_Odoo: p.id, CIP_pharmacie: p.cip || "", Livraison: sl.label, CIP: l.cip, Produit: l.name, Facturees: q, UG: f, Recues: q + f, Prix_brut_HT: Number(l.price_gross) });
     }
-    const perPh = confirmed.map(p => ({ Pharmacie: p.name, Fiche_Odoo: p.id, Unites_facturees: p.totals.units, UG: p.totals.freeUnits, Unites_recues: p.totals.receivedUnits, Brut_HT: round2(p.totals.gross), Net_HT: round2(p.totals.net), RFA: round2(p.totals.rfaValue), Cooperation: round2(p.totals.coop), Frais: round2(p.totals.fee), Total_HT: round2(p.totals.totalHT), Confirmee_le: p.order?.confirmed_at?.slice(0, 10) }));
+    const perPh = confirmed.map(p => ({ ...(op.gifts?.tiers?.length ? { Cadeau: p.gift?.gift?.name || "", Cadeaux_offerts: p.gift?.qty || 0, Cadeaux_HT: 0 } : {}), Pharmacie: p.name, Fiche_Odoo: p.id, Unites_facturees: p.totals.units, UG: p.totals.freeUnits, Unites_recues: p.totals.receivedUnits, Brut_HT: round2(p.totals.gross), Net_HT: round2(p.totals.net), RFA: round2(p.totals.rfaValue), Cooperation: round2(p.totals.coop), Frais: round2(p.totals.fee), Total_HT: round2(p.totals.totalHT), Confirmee_le: p.order?.confirmed_at?.slice(0, 10) }));
     const perLine = detail.lines.map(l => {
       const q = s.group[l.id] || 0, f = s.groupFree?.[l.id] || 0, gross = Number(l.price_gross) || 0;
       // montant labo = unités facturées × prix après remise sur facture (palier du groupe, ou de chaque pharmacie)
@@ -807,6 +814,12 @@ function Dashboard({ detail }) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(perLine), "Par produit");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(perPh), "Par pharmacie");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Détail");
+    if (op.gifts?.tiers?.length) {
+      const cadeaux = confirmed.filter(p => p.gift?.qty > 0).map(p => ({ Pharmacie: p.name, CIP: p.gift.gift.cip, Cadeau: p.gift.gift.name, Quantite: p.gift.qty, Montant_HT: 0, Livraison: slotName(p.gift_slot) }));
+      const totaux = (s.gifts?.products || []).map(p => ({ Cadeau: p.gift.name, CIP: p.gift.cip, Quantite: p.qty, Montant_HT: 0 }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cadeaux), "Cadeaux par pharmacie");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(totaux), "Total cadeaux");
+    }
     XLSX.writeFile(wb, `Commande groupee - ${op.name}.xlsx`);
   };
   const th = { textAlign: "left", padding: "6px 8px", fontSize: 11, color: T.inkMute, fontWeight: 700, whiteSpace: "nowrap" };
@@ -823,6 +836,8 @@ function Dashboard({ detail }) {
       </div>}
       {s.orphans > 0 && <div style={{ fontSize: 12, color: T.warn, marginBottom: 10 }}>⚠️ {s.orphans} quantité(s) enregistrée(s) ne comptent plus (produit, date ou pharmacie retirés).</div>}
       {s.total_tier && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} tier={s.total_tier} view={{ ordered_count: s.pharmacies.filter(p => !isElixir(p.id) && p.totals?.units > 0).length }} closed={operationClosed(op)} />}
+      {s.gifts?.group?.tiers?.length > 0 && <CadeauxOperation op={op} state={s.gifts.group} closed={operationClosed(op)} frozen={!!op.po_odoo_id || !!op.po_created_at || !!detail.triggers?.length} />}
+      {!!op.gifts?.tiers?.length && <p style={{ color: T.inkSoft }}>Total cadeaux : {s.gifts?.total_qty || 0} — {(s.gifts?.products || []).map(p => giftOffer(p.gift, p.qty)).join(" · ") || "aucun cadeau gagné"}</p>}
       {s.objective && !objectiveDuplicatesTotal(op, detail.lines) && <div style={{ marginBottom: 14 }}><Objective o={s.objective} /></div>}
       <div style={{ overflowX: "auto", marginBottom: 16 }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
@@ -847,7 +862,7 @@ function Dashboard({ detail }) {
       </div>
       <div style={{ overflowX: "auto" }}>
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
-          <thead><tr><th style={th}>Pharmacie</th><th style={th}>Statut</th><th style={{ ...th, textAlign: "right" }}>Unités</th><th style={{ ...th, textAlign: "right" }}>Brut HT</th><th style={{ ...th, textAlign: "right" }}>RFA</th><th style={{ ...th, textAlign: "right" }}>Coop.</th><th style={{ ...th, textAlign: "right" }}>Net HT</th><th style={{ ...th, textAlign: "right" }}>Frais</th><th style={{ ...th, textAlign: "right" }}>Total HT</th><th style={th}>Source</th></tr></thead>
+          <thead><tr><th style={th}>Pharmacie</th><th style={th}>Statut</th><th style={{ ...th, textAlign: "right" }}>Unités</th><th style={{ ...th, textAlign: "right" }}>Brut HT</th><th style={{ ...th, textAlign: "right" }}>RFA</th><th style={{ ...th, textAlign: "right" }}>Coop.</th><th style={{ ...th, textAlign: "right" }}>Net HT</th><th style={{ ...th, textAlign: "right" }}>Frais</th><th style={{ ...th, textAlign: "right" }}>Total HT</th>{!!op.gifts?.tiers?.length && <th style={th}>Cadeau</th>}<th style={th}>Source</th></tr></thead>
           <tbody>
             {s.pharmacies.map(p => (
               <tr key={p.id}>
@@ -859,6 +874,7 @@ function Dashboard({ detail }) {
                   <td style={{ ...td, textAlign: "right" }}>{eur(p.totals.net)}</td><td style={{ ...td, textAlign: "right" }}>{eur(p.totals.fee)}</td>
                   <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{eur(p.totals.totalHT)}</td>
                 </>) : <td style={td} colSpan={7} />}
+                {!!op.gifts?.tiers?.length && <td style={td}>{p.gift?.qty > 0 ? `${giftOffer(p.gift.gift, p.gift.qty)} (0 €)` : "—"}</td>}
                 <td style={td}>{!p.totals ? "" : p.order.source === "fichier" ? `📄 ${p.order.file_name || "fichier"}` : "formulaire"}</td>
               </tr>
             ))}

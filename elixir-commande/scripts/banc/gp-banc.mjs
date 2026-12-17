@@ -1,7 +1,7 @@
 // Exemple fictif, en mémoire. publicOp et summarize réels ; view/saveOrder n'offrent
 // pas d'injection de Supabase/Odoo : le repli utilise le même moteur de prix.
 // Aucun fetch, aucun e-mail. Les quantités disparaissent au redémarrage du banc.
-import { priceOrder, sumSlots, totalTierFor, parisToday, packIssues } from "../../src/gp-pricing.js";
+import { allocateGifts, priceOrder, sumSlots, totalTierFor, parisToday, packIssues } from "../../src/gp-pricing.js";
 
 const ID = "00000000-0000-4000-8000-000000002027", ME = "999999";
 const jour = delta => { const d = new Date(`${parisToday()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + delta); return d.toISOString().slice(0, 10); };
@@ -18,11 +18,36 @@ const lines = [["Fluide SPF50+ 50 ml", 10], ["Fluide teinté SPF50+ 50 ml", 11],
 const participants = ["exemple-1", "exemple-2", "exemple-3", "exemple-4", ME, "exemple-6"].map((pharmacy_id, i) => ({ pharmacy_id, pharmacy_name: `Pharmacie d'exemple ${i + 1}` }));
 let others = 132;
 const commandes = new Map();
+const photo = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 180"><rect x="20" y="20" width="260" height="140" rx="12" fill="#8cc4ec"/><path d="M150 20v140M20 70h260" stroke="#0f2d3d" stroke-width="12"/><text x="150" y="125" text-anchor="middle" font-size="16" fill="#14232a">Coffret fictif</text></svg>');
+const giftsExample = () => ({ min_refs: 5, repeat: false, products: [
+  { id: "stick", cip: "0000000000001", name: "Stick fictif", label: "stick", label_plural: "sticks", value: 2, pvp_ttc: 4, vat_rate: 20, image_url: "" },
+  { id: "coffret", cip: "0000000000002", name: "Coffret fictif", label: "coffret", label_plural: "coffrets", value: 12, pvp_ttc: 20, vat_rate: 20, image_url: photo }
+], tiers: [[50, "stick", 6], [100, "coffret", 6], [200, "coffret", 12], [300, "coffret", 24], [400, "coffret", 48]].map(([min_qty, gift_id, qty]) => ({ min_qty, gift_id, qty })) });
+let giftScenario = "sans";
 
 export function reglerGp(params = new URLSearchParams()) {
+  if (params.has("cadeaux")) {
+    const scenario = params.get("cadeaux");
+    const cases = { sans: [132, 0], ouverture: [0, 0], cours: [220, 44], references: [0, 100], petite: [399, 1], maximum: [350, 50], repeat: [400, 50], individuel: [220, 264], clos: [220, 44], "sans-image": [220, 44] };
+    if (!(scenario in cases)) throw new Error(`cadeaux : ${Object.keys(cases).join(", ")}`);
+    giftScenario = scenario;
+    op.gifts = scenario === "sans" ? {} : giftsExample();
+    op.status = scenario === "clos" ? "cloturee" : "ouverte";
+    op.tier_mode = scenario === "individuel" ? "individuel" : "collectif";
+    if (scenario === "repeat") op.gifts.repeat = true;
+    if (scenario === "sans-image") op.gifts.products.forEach(p => { p.image_url = ""; });
+    lines.forEach((l, i) => { l.counts_total = scenario === "sans" || i !== lines.length - 1; });
+    const [other, mine] = cases[scenario]; others = other;
+    commandes.clear();
+    if (mine) {
+      const refs = scenario === "references" ? 2 : 5;
+      const bySlot = Object.fromEntries(lines.slice(0, refs).map((l, i) => [l.id, { m1: Math.floor(mine / refs) + (i < mine % refs ? 1 : 0) }]));
+      for (const key of [ME, "9100", "9101", "9999"]) commandes.set(key, { bySlot: structuredClone(bySlot), order: { status: "confirmee", updated_at: "2027-01-01", confirmed_at: "2027-01-01" } });
+    }
+  }
   if (params.has("unites")) { const q = Number(params.get("unites")); if (!Number.isInteger(q) || q < 0 || q > 100000) throw new Error("unites : entier de 0 à 100000 requis"); others = q; }
   if (params.has("phase")) { const p = params.get("phase"); if (!["ouverte", "cloturee"].includes(p)) throw new Error("phase : ouverte ou cloturee"); op.status = p; }
-  return { exemple: true, unites: others, phase: op.status };
+  return { exemple: true, unites: others, phase: op.status, cadeaux: giftScenario };
 }
 function data(bySlot, order) {
   const qty = [], orders = [];
@@ -31,7 +56,7 @@ function data(bySlot, order) {
     const q = Math.floor(others / 4) + (i < others % 4 ? 1 : 0), pharmacy_id = participants[i].pharmacy_id;
     if (q) orders.push({ pharmacy_id, status: "confirmee" });
     const split = Math.floor(q / 2);
-    for (const [j, amount] of [split, q - split].entries()) if (amount) qty.push({ pharmacy_id, line_id: lines[i * 2 + j].id, slot_id: `m${i + 1}`, qty: amount });
+    for (const [j, amount] of [split, q - split].entries()) if (amount) qty.push({ pharmacy_id, line_id: lines[(i * 2 + j) % (op.gifts?.tiers?.length ? lines.length - 1 : lines.length)].id, slot_id: `m${i + 1}`, qty: amount });
   }
   if (order) orders.push({ pharmacy_id: ME, ...order });
   for (const [line_id, slots] of Object.entries(bySlot)) for (const [slot_id, qtyValue] of Object.entries(slots)) qty.push({ pharmacy_id: ME, line_id, slot_id, qty: qtyValue });
@@ -42,9 +67,14 @@ export async function repondreGp({ fn, methode, corps = {} }) {
   const reply = (statut, corps) => ({ statut, corps, source: "commandes groupées EXEMPLE — mémoire" });
   let b = typeof corps === "string" ? JSON.parse(corps || "{}") : corps || {};
   const admin = fn === "gp-admin";
-  if (admin && !["participant_list", "participant_view", "participant_save"].includes(b.action)) return null;
+  if (admin && !["participant_list", "participant_view", "participant_save", "banc_detail"].includes(b.action)) return null;
   if (methode !== "POST") return reply(405, { error: "POST requis" });
-  const [{ publicOp }, { summarize }] = await Promise.all([import("../../netlify/functions/_gp-view.js"), import("../../netlify/functions/_gp.js")]);
+  const [{ publicOp }, { summarize, pharmacyKey }] = await Promise.all([import("../../netlify/functions/_gp-view.js"), import("../../netlify/functions/_gp.js")]);
+  if (admin && b.action === "banc_detail") {
+    const stored = commandes.get(ME) || {};
+    const d = data(stored.bySlot || {}, stored.order || null);
+    return reply(200, { ...d, summary: summarize(d), products: {}, triggers: [] });
+  }
   if (admin && (!/^[1-9]\d*$/.test(String(b.pharmacy_id)) || !Number.isSafeInteger(Number(b.pharmacy_id)))) return reply(400, { error: "Identifiant de fiche pharmacie invalide" });
   const identite = admin ? String(b.pharmacy_id) : ME;
   if (admin) {
@@ -53,7 +83,7 @@ export async function repondreGp({ fn, methode, corps = {} }) {
   }
   let { bySlot = {}, order = null } = commandes.get(identite) || {};
   if (b.action === "access") return reply(200, { allowed: true, open_count: op.status === "ouverte" ? 1 : 0 });
-  if (b.action === "list") return reply(200, { operations: [{ ...publicOp(op), products_count: lines.length,
+  if (b.action === "list") return reply(200, { operations: [{ ...publicOp(op), ...(op.gifts?.tiers?.length ? { gifts_earned: summarize(data(bySlot, order)).gifts.total_qty } : {}), products_count: lines.length,
     ...(op.status === "ouverte" ? { group_units: others + (order?.status === "confirmee" ? Object.values(sumSlots(bySlot)).reduce((a, q) => a + q, 0) : 0) } : {}),
     my_order: order ? { ...order, units: Object.values(sumSlots(bySlot)).reduce((a, q) => a + q, 0) } : null }] });
   if (b.id !== ID) return reply(404, { error: "Opération d'exemple introuvable" });
@@ -78,9 +108,14 @@ export async function repondreGp({ fn, methode, corps = {} }) {
   const groupOthers = {};
   for (const r of d.qty) if (r.pharmacy_id !== ME) groupOthers[r.line_id] = (groupOthers[r.line_id] || 0) + r.qty;
   const group = Object.fromEntries(lines.map(l => [l.id, (groupOthers[l.id] || 0) + (mine[l.id] || 0)]));
-  return reply(200, { ...saved, operation: publicOp(op), lines, products: Object.fromEntries(lines.map(l => [l.cip, { in_stock: true }])),
+  const giftOthers = {}, myKey = pharmacyKey(op.id, ME);
+  for (const r of d.qty) if (r.pharmacy_id !== ME && lines.find(l => l.id === r.line_id)?.counts_total !== false)
+    (giftOthers[pharmacyKey(op.id, r.pharmacy_id)] ||= {})[r.line_id] = ((giftOthers[pharmacyKey(op.id, r.pharmacy_id)] || {})[r.line_id] || 0) + r.qty;
+  const publicOperation = publicOp(op);
+  const giftAllocation = allocateGifts(publicOperation, lines, { ...(op.tier_mode === "individuel" ? {} : giftOthers), [myKey]: mine });
+  return reply(200, { ...saved, gift_others: op.tier_mode === "individuel" ? {} : giftOthers, gift_group: giftAllocation.group, my_gift: giftAllocation.byPharmacy[myKey], operation: publicOp(op), lines, products: Object.fromEntries(lines.map(l => [l.cip, { in_stock: true }])),
     participants_count: 6, ordered_count: summary.pharmacies.filter(p => p.totals?.units > 0).length,
-    group_others: groupOthers, ug_others: {}, my_key: "banc", others_net: null, coop_excluded: {}, objective_others: others,
+    group_others: groupOthers, ug_others: {}, my_key: myKey, others_net: null, coop_excluded: {}, objective_others: others,
     fee_pct: 2, my_order: { ...order, bySlot, freeBySlot: {} }, my_summary: priceOrder(op, lines, mine, group),
     pharmacy: { name: admin ? `Pharmacie d’exemple ${identite}` : "PHARMACIE DU BANC D'ESSAI", email: admin ? null : "pharmacie@banc.local" }, total_tier: totalTierFor(op, others + Object.values(mine).reduce((a, q) => a + q, 0)) });
 }

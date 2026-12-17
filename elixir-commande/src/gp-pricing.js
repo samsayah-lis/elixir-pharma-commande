@@ -61,6 +61,51 @@ export function totalTierFor(op, units) {
 }
 const billedTotal = (qs) => Object.values(qs || {}).reduce((s, q) => s + Math.max(0, Math.floor(num(q))), 0);
 
+// Cadeaux distincts des produits facturés : ni remises ni objectif ne sont modifiés.
+export function giftFor(op, lines, billed) {
+  const config = op.gifts || {};
+  const eligible = lines.filter(l => l.counts_total !== false);
+  const quantities = eligible.map(l => Math.max(0, Math.floor(num(billed?.[l.id]))));
+  const units = quantities.reduce((s, q) => s + q, 0), refs = quantities.filter(q => q > 0).length;
+  const tiers = sortTiers(config.tiers).map(t => ({ ...t, qty: Math.max(0, Math.floor(num(t.qty))) }));
+  const tier = tiers.filter(t => t.min_qty <= units).at(-1) || null;
+  const gift = (config.products || []).find(p => p.id === tier?.gift_id) || null;
+  let qty = gift ? tier.qty : 0;
+  let next = tiers.find(t => t.min_qty > units) || null;
+  const last = tiers.at(-1);
+  if (config.repeat && last && units >= last.min_qty) {
+    const cycles = Math.floor(units / last.min_qty), rest = units % last.min_qty;
+    const same = tiers.filter(t => t.gift_id === last.gift_id);
+    const remainder = same.filter(t => t.min_qty <= rest).at(-1);
+    qty = gift ? cycles * last.qty + (remainder?.qty || 0) : 0;
+    // Seul le même article apporte un gain ; next décrit la quantité totale future.
+    const following = same.find(t => t.min_qty > rest);
+    next = following ? { ...following, qty: cycles * last.qty + following.qty, min_qty: cycles * last.min_qty + following.min_qty } : null;
+  }
+  const missingRefs = Math.max(0, num(config.min_refs) - refs);
+  return { units, refs, tier, gift, qty: missingRefs ? 0 : qty, next,
+    missing: next ? next.min_qty - units : 0, missingRefs, tiers };
+}
+
+// perPharmacy : { clé anonyme stable: { lineId: unités facturées } }.
+// L'appelant ne transmet que les participantes confirmées (ou la saisie en cours).
+export function allocateGifts(op, lines, perPharmacy) {
+  const entries = Object.entries(perPharmacy || {});
+  const own = Object.fromEntries(entries.map(([key, qs]) => [key, giftFor(op, lines, qs)]));
+  if (op.tier_mode === "individuel") return { group: null,
+    byPharmacy: Object.fromEntries(entries.map(([key]) => [key, { gift: own[key].gift, qty: own[key].qty }])) };
+  const billed = {};
+  for (const [, qs] of entries) for (const l of lines) billed[l.id] = (billed[l.id] || 0) + Math.max(0, Math.floor(num(qs[l.id])));
+  const group = giftFor(op, lines, billed);
+  const shares = splitInteger(group.qty, entries.map(([key]) => ({ key, weight: own[key].units })));
+  return { group, byPharmacy: Object.fromEntries(entries.map(([key]) => [key, { gift: group.gift, qty: shares[key] }])) };
+}
+
+// Une seule livraison porte le cadeau, même si les déclenchements sont rejoués dans le désordre.
+export const firstBilledSlot = (op, bySlot) => [IMMEDIATE_SLOT, ...(op.delivery_slots || []).slice()
+  .sort((a, b) => String(a.date).localeCompare(String(b.date))).map(s => s.id)]
+  .find(s => Object.values(bySlot || {}).some(qs => num(qs[s]) > 0)) || null;
+
 // Cumul des remises (en %), dans l'ordre
 export function combineDiscounts(parts) {
   let total = 0;

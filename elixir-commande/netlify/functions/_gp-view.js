@@ -1,9 +1,10 @@
+import { publicGifts } from "./_gp-gifts.js";
 import { operationPhase } from "../../src/gp-display.js";
 // ── Commandes groupées : ce qu'une participante voit de l'opération ─────
 // Partagé par gp-pharmacy (la pharmacie connectée) et gp-admin (saisie par Elixir pour une
 // participante, dont Elixir elle-même pour son stock). Aucune donnée nominative des autres.
 import { productInfo, countedQty, aggregate, today, pharmacyKey, slotIds, sbAll, eq, loadOperation } from "./_gp.js";
-import { priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
+import { allocateGifts, priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
 
 export const isOpenNow = (op) => { const t = today(); return op.status === "ouverte" && (!op.start_date || t >= op.start_date) && (!op.end_date || t <= op.end_date); };
 // Statut vu par la pharmacie : une opération ouverte dont la date est passée est présentée comme clôturée
@@ -12,7 +13,7 @@ export const phase = operationPhase;
 
 // Ce que la pharmacie voit de l'opération (aucune donnée nominative des autres pharmacies)
 export const publicOp = (op) => ({ id: op.id, name: op.name, supplier_name: op.supplier_name, status: op.status, phase: phase(op), start_date: op.start_date, end_date: op.end_date,
-  tier_mode: op.tier_mode, total_tiers: op.total_tiers || [], fee_pct: op.fee_pct, objective_type: op.objective_type, objective_value: op.objective_value, delivery_slots: op.delivery_slots,
+  gifts: publicGifts(op.gifts), tier_mode: op.tier_mode, total_tiers: op.total_tiers || [], fee_pct: op.fee_pct, objective_type: op.objective_type, objective_value: op.objective_value, delivery_slots: op.delivery_slots,
   rfa_pct: op.rfa_pct, coop_mode: op.coop_mode, coop_amount: op.coop_amount, coop_label: op.coop_label, conditions_text: op.conditions_text,
   centralizer_type: op.centralizer_type, centralizer_name: op.centralizer_name });
 
@@ -65,16 +66,23 @@ export async function view(data, ph) {
     ugOthers[l.id] = byKey;
     myFree[l.id] = q > 0 ? (allocateFree(op, l, { ...byKey, [myKey]: q })[myKey] || 0) : 0;
   }
+  const giftOp = publicOp(opMe);
+  const giftOthers = collectif && op.gifts?.tiers?.length ? Object.fromEntries(Object.entries(others.perPharmacyTotal).map(([pid, qs]) =>
+    [pharmacyKey(op.id, pid), Object.fromEntries(lines.filter(l => l.counts_total !== false && qs[l.id] > 0).map(l => [l.id, qs[l.id]]))])) : {};
+  const gifts = allocateGifts(giftOp, lines, { ...giftOthers, [myKey]: mine });
   const myFreeSlots = Object.fromEntries(Object.entries(myFree).filter(([, f]) => f > 0).map(([lid, f]) => [lid, freeBySlot(f, bySlot[lid] || {}, slotOrder(op))]));
   const summary = priceOrder(opMe, lines, mine, group, { free: myFree, groupNetAfterRfa: groupNet, feePct });
   const products = await productInfo(lines.map(l => l.cip)).catch(() => ({}));
   return {
-    operation: publicOp(opMe),
+    operation: giftOp,
     lines: lines.map(l => ({ id: l.id, cip: l.cip, name: l.name, price_gross: l.price_gross, discount_mode: l.discount_mode, discount_pct: l.discount_pct,
-      discount_tiers: l.discount_tiers, extra_discounts: l.extra_discounts || [], ug_tiers: l.ug_tiers, weight: l.weight, vat_rate: l.vat_rate, notes: l.notes, pack_size: l.pack_size ?? null, pack_rule: l.pack_rule || "aucune" })),
+      discount_tiers: l.discount_tiers, extra_discounts: l.extra_discounts || [], ug_tiers: l.ug_tiers, counts_total: l.counts_total !== false, weight: l.weight, vat_rate: l.vat_rate, notes: l.notes, pack_size: l.pack_size ?? null, pack_rule: l.pack_rule || "aucune" })),
     products: Object.fromEntries(Object.entries(products).map(([cip, p]) => [cip, { in_stock: !!p.in_stock }])),
     group_others: collectif ? others.group : {},
     ug_others: ugOthers,
+    gift_others: giftOthers,
+    gift_group: gifts.group,
+    my_gift: gifts.byPharmacy[myKey],
     my_key: myKey,
     others_net: othersNet,
     coop_excluded: coopExcluded,   // quantités d'Elixir : hors base de la coopération « montant global »
@@ -111,14 +119,19 @@ export async function participantList(pharmacyId) {
   const units = {}, nProducts = {};
   for (const l of lines) nProducts[l.operation_id] = (nProducts[l.operation_id] || 0) + 1;
   for (const r of qty) if (lineOp[r.line_id] === r.operation_id && slotsOf[r.operation_id]?.has(r.slot_id)) units[r.operation_id] = (units[r.operation_id] || 0) + r.qty;
-  const groupUnits = {};
-  await Promise.all(ops.filter(op => isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length).map(async op => {
+  const groupUnits = {}, giftTotals = {};
+  await Promise.all(ops.filter(op => op.gifts?.tiers?.length || (isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length)).map(async op => {
     try {
       const data = await loadOperation(op.id);
       if (!data) throw new Error("Opération introuvable");
-      groupUnits[op.id] = countedQty(data).counted.reduce((a, r) => a + r.qty, 0);
+      const counted = countedQty(data).counted;
+      if (isOpenNow(op) && op.tier_mode !== "individuel" && op.total_tiers?.length) groupUnits[op.id] = counted.reduce((a, r) => a + r.qty, 0);
+      if (op.gifts?.tiers?.length) {
+        const allocation = allocateGifts(publicOp(op), data.lines, aggregate(counted).perPharmacyTotal);
+        giftTotals[op.id] = Object.values(allocation.byPharmacy).reduce((s, p) => s + p.qty, 0);
+      }
     } catch (e) { console.error("gp-pharmacy group_units", op.id, e.message); }
   }));
-  return { operations: ops.map(op => ({ ...publicOp(op), ...(op.id in groupUnits ? { group_units: groupUnits[op.id] } : {}), products_count: nProducts[op.id] || 0,
+  return { operations: ops.map(op => ({ ...publicOp(op), ...(op.id in giftTotals ? { gifts_earned: giftTotals[op.id] } : {}), ...(op.id in groupUnits ? { group_units: groupUnits[op.id] } : {}), products_count: nProducts[op.id] || 0,
     my_order: byOp[op.id] ? { ...byOp[op.id], units: units[op.id] || 0 } : null })) };
 }

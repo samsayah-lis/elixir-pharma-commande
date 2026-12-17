@@ -13,3 +13,11 @@ export function operationPhase(op, today = parisToday()) {
   return "ouverte";
 }
 export const operationClosed = op => !["brouillon", "a_venir", "ouverte"].includes(operationPhase(op));
+
+// Aucun pluriel déduit d'un nom commercial : libellés explicitement renseignés, sinon ×.
+export function giftLabel(gift, qty) {
+  const n = Number(qty || 0).toLocaleString("fr-FR");
+  const label = Number(qty) === 1 ? gift?.label : gift?.label_plural;
+  return label ? `${n} ${label}` : `${n} × ${gift?.name || "cadeau"}`;
+}
+export const giftOffer = (gift, qty) => `${giftLabel(gift, qty)} offert${Number(qty) === 1 ? "" : "s"}`;
