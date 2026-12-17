@@ -798,7 +798,7 @@ export function Dashboard({ detail }) {
       const f = p.freeBySlot?.[l.id]?.[sl.id] || 0;
       if (q) rows.push({ Pharmacie: p.name, Fiche_Odoo: p.id, CIP_pharmacie: p.cip || "", Livraison: sl.label, CIP: l.cip, Produit: l.name, Facturees: q, UG: f, Recues: q + f, Prix_brut_HT: Number(l.price_gross) });
     }
-    const perPh = confirmed.map(p => ({ ...(op.gifts?.tiers?.length ? { Cadeau: p.gift?.gift?.name || "", Cadeaux_offerts: p.gift?.qty || 0, Cadeaux_HT: 0 } : {}), Pharmacie: p.name, Fiche_Odoo: p.id, Unites_facturees: p.totals.units, UG: p.totals.freeUnits, Unites_recues: p.totals.receivedUnits, Brut_HT: round2(p.totals.gross), Net_HT: round2(p.totals.net), RFA: round2(p.totals.rfaValue), Cooperation: round2(p.totals.coop), Frais: round2(p.totals.fee), Total_HT: round2(p.totals.totalHT), Confirmee_le: p.order?.confirmed_at?.slice(0, 10) }));
+    const perPh = confirmed.map(p => ({ ...(op.gifts?.tiers?.length ? { Cadeau: p.gift?.gift?.name || "", Cadeaux_offerts: p.gift?.qty || 0, Cadeaux_HT: 0, Equivalent_cadeaux_pct: p.gift_equivalent ?? null } : {}), Pharmacie: p.name, Fiche_Odoo: p.id, Unites_facturees: p.totals.units, UG: p.totals.freeUnits, Unites_recues: p.totals.receivedUnits, Brut_HT: round2(p.totals.gross), Net_HT: round2(p.totals.net), RFA: round2(p.totals.rfaValue), Cooperation: round2(p.totals.coop), Frais: round2(p.totals.fee), Total_HT: round2(p.totals.totalHT), Confirmee_le: p.order?.confirmed_at?.slice(0, 10) }));
     const perLine = detail.lines.map(l => {
       const q = s.group[l.id] || 0, f = s.groupFree?.[l.id] || 0, gross = Number(l.price_gross) || 0;
       // montant labo = unités facturées × prix après remise sur facture (palier du groupe, ou de chaque pharmacie)
@@ -815,7 +815,7 @@ export function Dashboard({ detail }) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(perPh), "Par pharmacie");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Détail");
     if (op.gifts?.tiers?.length) {
-      const cadeaux = confirmed.filter(p => p.gift?.qty > 0).map(p => ({ Pharmacie: p.name, CIP: p.gift.gift.cip, Cadeau: p.gift.gift.name, Quantite: p.gift.qty, Montant_HT: 0, Livraison: slotName(p.gift_slot) }));
+      const cadeaux = confirmed.filter(p => p.gift?.qty > 0).map(p => ({ Pharmacie: p.name, CIP: p.gift.gift.cip, Cadeau: p.gift.gift.name, Quantite: p.gift.qty, Equivalent_cadeaux_pct: p.gift_equivalent ?? null, Montant_HT: 0, Livraison: slotName(p.gift_slot) }));
       const totaux = (s.gifts?.products || []).map(p => ({ Cadeau: p.gift.name, CIP: p.gift.cip, Quantite: p.qty, Montant_HT: 0 }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cadeaux), "Cadeaux par pharmacie");
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(totaux), "Total cadeaux");
@@ -835,8 +835,8 @@ export function Dashboard({ detail }) {
         {packAlerts.map(({ p, iss }) => <div key={p.id}>• {p.name} : {iss.map(x => `${x.line.name} — ${slotName(x.slot_id)} : ${x.qty} u. (${x.text})`).join(" ; ")}</div>)}
       </div>}
       {s.orphans > 0 && <div style={{ fontSize: 12, color: T.warn, marginBottom: 10 }}>⚠️ {s.orphans} quantité(s) enregistrée(s) ne comptent plus (produit, date ou pharmacie retirés).</div>}
-      {s.total_tier && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} tier={s.total_tier} view={{ ordered_count: s.pharmacies.filter(p => !isElixir(p.id) && p.totals?.units > 0).length }} closed={operationClosed(op)} />}
-      {s.gifts?.group?.tiers?.length > 0 && <CadeauxOperation op={op} state={s.gifts.group} closed={operationClosed(op)} frozen={!!op.po_odoo_id || !!op.po_created_at || !!detail.triggers?.length} />}
+      {s.total_tier && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} tier={s.total_tier} closed={operationClosed(op)} />}
+      {s.gifts?.group?.tiers?.length > 0 && <CadeauxOperation op={op} state={s.gifts.group} basis={s.gifts.basis} closed={operationClosed(op)} frozen={!!op.po_odoo_id || !!op.po_created_at || !!detail.triggers?.length} />}
       {!!op.gifts?.tiers?.length && <p style={{ color: T.inkSoft }}>Total cadeaux : {s.gifts?.total_qty || 0} — {(s.gifts?.products || []).map(p => giftOffer(p.gift, p.qty)).join(" · ") || "aucun cadeau gagné"}</p>}
       {s.objective && !objectiveDuplicatesTotal(op, detail.lines) && <div style={{ marginBottom: 14 }}><Objective o={s.objective} /></div>}
       <div style={{ overflowX: "auto", marginBottom: 16 }}>
@@ -874,7 +874,7 @@ export function Dashboard({ detail }) {
                   <td style={{ ...td, textAlign: "right" }}>{eur(p.totals.net)}</td><td style={{ ...td, textAlign: "right" }}>{eur(p.totals.fee)}</td>
                   <td style={{ ...td, textAlign: "right", fontWeight: 700 }}>{eur(p.totals.totalHT)}</td>
                 </>) : <td style={td} colSpan={7} />}
-                {!!op.gifts?.tiers?.length && <td style={td}>{p.gift?.qty > 0 ? `${giftOffer(p.gift.gift, p.gift.qty)} (0 €)` : "—"}</td>}
+                {!!op.gifts?.tiers?.length && <td style={td}>{p.gift?.qty > 0 ? `${giftOffer(p.gift.gift, p.gift.qty)} (0 €)${p.gift_equivalent != null ? ` · ≈ ${p.gift_equivalent} % de remise` : ""}` : "—"}</td>}
                 <td style={td}>{!p.totals ? "" : p.order.source === "fichier" ? `📄 ${p.order.file_name || "fichier"}` : "formulaire"}</td>
               </tr>
             ))}

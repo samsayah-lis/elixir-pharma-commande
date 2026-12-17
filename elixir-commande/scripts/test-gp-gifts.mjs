@@ -1,6 +1,6 @@
 // Données fictives uniquement ; tous les appels externes sont simulés.
 import assert from "node:assert/strict";
-import { giftFor, allocateGifts, priceOrder, objectiveProgress, firstBilledSlot } from "../src/gp-pricing.js";
+import { giftEquivalent, giftEquivalentPercent, giftBasis, giftGroupBasis, giftFor, allocateGifts, allocateFree, priceOrder, objectiveProgress, firstBilledSlot } from "../src/gp-pricing.js";
 process.env.SUPABASE_URL = "https://supabase.test";
 process.env.SUPABASE_KEY = "test";
 process.env.ODOO_URL = "https://odoo.test";
@@ -23,6 +23,60 @@ const op = { id, name: "Opération fictive", status: "cloturee", end_date: "2027
 const lines = [{ id: "00000000-0000-4000-8000-000000000002", cip: "0000000000003", name: "Produit fictif", price_gross: 10, vat_rate: 20, odoo_product_id: 503 },
   { id: "excluded", name: "Produit fictif exclu", counts_total: false, price_gross: 5, weight: 0 }];
 const lid = lines[0].id;
+// L'équivalent se rapporte à la marchandise reçue, jamais au seul montant payé.
+assert.equal(giftEquivalent(12, 3, 324), 10);
+assert.equal(giftEquivalentPercent(12, 3, 325), 9);
+assert.equal(giftEquivalentPercent(1, 1, 1000), null);
+for (const bad of [0, -1, null, undefined, "", "inconnu", NaN, Infinity]) {
+  assert.equal(giftEquivalent(bad, 3, 324), null);
+  assert.equal(giftEquivalent(12, bad, 324), null);
+  assert.equal(giftEquivalent(12, 3, bad), null);
+}
+const billed = { [lid]: 100, excluded: 2000 };
+const basis = giftBasis(op, lines, priceOrder(op, lines, billed, billed).rows, billed);
+assert.equal(basis.amount, 1000);
+assert.equal(basis.units, 100);
+assert.equal(basis.average, 10);
+assert.equal(basis.noDiscount, true);
+assert.equal(giftBasis(op, lines, [], {}).average, 10);
+assert.equal(giftBasis(op, [...lines, { id: "b", price_gross: 20 }], [], {}).average, 15);
+assert.equal(giftBasis(op, [...lines, { id: "unknown" }], [], {}).average, null);
+assert.equal(giftBasis(op, [], [], {}).average, null);
+assert.equal(giftBasis(op, lines, priceOrder(op, [{ ...lines[0], price_gross: null }], billed, billed).rows).amount, null);
+assert.equal(giftBasis({ ...op, total_tiers: [{ min_qty: 50, pct: 10 }] }, lines, [], {}).noDiscount, false);
+// Commande entière pour la part ; produits éligibles pour le groupe et les seuils.
+const fullLines = [{ ...lines[0], price_gross: 10 }, { ...lines[1], price_gross: 20 }];
+const fullQty = { [lid]: 60, excluded: 300 };
+const fullRows = priceOrder(op, fullLines, fullQty, fullQty).rows;
+const fullBasis = giftBasis(op, fullLines, fullRows, fullQty);
+assert.equal(fullBasis.orderAmount, 6600);
+assert.equal(fullBasis.amount, 600);
+assert.equal(giftEquivalentPercent(12, 8, fullBasis.orderAmount), 1);
+assert.equal(giftEquivalentPercent(12, 8, fullBasis.amount), 13);
+// UG valorisées exactement comme le moteur, y compris sur les produits exclus.
+const ugRows = priceOrder(op, fullLines, fullQty, fullQty, { free: { [lid]: 6, excluded: 30 } }).rows;
+const ugBasis = giftBasis(op, fullLines, ugRows, fullQty);
+assert.equal(ugBasis.orderAmount, 7260);
+assert.equal(ugBasis.amount, 660);
+assert.equal(ugBasis.average, 11);
+for (const coop_mode of ["total", "par_pharmacie"]) {
+  const blocked = giftBasis({ ...op, coop_mode, coop_amount: 1 }, fullLines, fullRows, fullQty);
+  assert.equal(blocked.amount, null);
+  assert.equal(blocked.orderAmount, null);
+  assert.equal(blocked.average, null);
+  assert.equal(blocked.noDiscount, false);
+}
+// La note dépend de la configuration, pas du palier actuellement atteint.
+for (const patch of [
+  { discount_mode: "unitaire", discount_pct: 10 },
+  { discount_mode: "paliers", discount_tiers: [{ min_qty: 400, pct: 10 }] },
+  { extra_discounts: [{ mode: "paliers", tiers: [{ min_qty: 400, pct: 10 }] }] },
+  { extra_discounts: [{ mode: "unitaire", pct: 5 }] },
+]) assert.equal(giftBasis(op, [fullLines[0], { ...fullLines[1], ...patch }], fullRows, fullQty).noDiscount, false);
+assert.equal(giftBasis({ ...op, rfa_pct: 1 }, fullLines, fullRows, fullQty).noDiscount, false);
+assert.equal(giftEquivalentPercent(19, 10, 100 * 17.10), 10);
+assert.equal(giftEquivalentPercent(1, 1, 100 / (1 - 5e-10) - 1), 1);
+assert.equal(giftEquivalentPercent(1, 1, 100 / (1 - 2e-9) - 1), null);
 const calc = (q, operation = op, qs = {}) => giftFor(operation, lines, { [lid]: q, ...qs });
 for (const [i, t] of gifts.tiers.entries()) {
   assert.equal(calc(t.min_qty - 1).qty, i ? gifts.tiers[i - 1].qty : 0);
@@ -180,6 +234,43 @@ try {
     assert.equal(JSON.stringify(v.gift_others).includes("pharmacy"), false);
     assert.equal(JSON.stringify([v.operation.gifts, v.my_gift, v.gift_group]).includes("odoo_product_id"), false);
   }
+  // Même net et même équivalent côté serveur et à la saisie, coopération comprise.
+  for (const tier_mode of ["collectif", "individuel"]) for (const coop_mode of ["aucune", "total", "par_pharmacie"]) {
+    const fixture = { ...data, op: { ...op, tier_mode, coop_mode, coop_amount: 750, rfa_pct: 5, fee_pct: 9,
+      total_tiers: [{ min_qty: 200, pct: 10 }] }, lines: lines.map(l => ({ ...l, ug_tiers: [{ min_qty: 50, free_qty: 5 }] })),
+      qty: [...data.qty, { operation_id: id, pharmacy_id: "9100", line_id: "excluded", slot_id: "immediat", qty: 100 }] };
+    const server = summarize(fixture);
+    for (const p of fixture.participants) {
+      const v = await view(fixture, { id: p.pharmacy_id });
+      const mine = server.perPharmacyTotal[p.pharmacy_id];
+      const group = Object.fromEntries(lines.map(l => [l.id, (v.group_others[l.id] || 0) + (mine[l.id] || 0)]));
+      const noCoop = q => priceOrder({ ...v.operation, coop_mode: "aucune" }, v.lines, q, group).totals.net;
+      const groupNet = tier_mode === "collectif" ? lines.reduce((s, l) => s + noCoop({ [l.id]: Math.max(0, (group[l.id] || 0) - (v.coop_excluded[l.id] || 0)) }), 0) : (v.others_net || 0) + noCoop(mine);
+      const free = Object.fromEntries(v.lines.map(l => [l.id, allocateFree(v.operation, l, { ...v.ug_others[l.id], [v.my_key]: mine[l.id] || 0 })[v.my_key]]));
+      const liveRows = priceOrder(v.operation, v.lines, mine, group, { free, groupNetAfterRfa: groupNet }).rows;
+      const own = giftBasis(v.operation, v.lines, liveRows, group);
+      const saved = server.pharmacies.find(x => x.id === p.pharmacy_id);
+      assert.deepEqual(Object.keys(v).filter(k => k.startsWith("gift_")), ["gift_others", "gift_group"]);
+      if (coop_mode !== "aucune") {
+        assert.equal(own.orderAmount, null);
+        assert.equal(saved.gift_equivalent, null);
+      } else assert.equal(own.orderAmount, saved.gift_basis.orderAmount);
+      assert.equal(giftEquivalentPercent(v.my_gift.gift?.value, v.my_gift.qty, own.orderAmount), saved.gift_equivalent);
+      if (tier_mode === "collectif") {
+        const live = giftGroupBasis(v.operation, v.lines, group);
+        assert.equal(live.amount, server.gifts.basis.amount);
+        assert.equal(live.average, server.gifts.basis.average);
+      }
+    }
+  }
+  const fullFixture = { ...data, op: { ...op, gifts: { ...gifts, tiers: [{ min_qty: 50, gift_id: gift.id, qty: 8 }] } },
+    lines: fullLines, participants: data.participants.slice(0, 1), orders: data.orders.slice(0, 1),
+    qty: Object.entries(fullQty).map(([line_id, qty]) => ({ pharmacy_id: "9100", line_id, slot_id: "immediat", qty })) };
+  const fullServer = summarize(fullFixture);
+  assert.equal(fullServer.pharmacies[0].gift_equivalent, 1);
+  const fullView = await view(fullFixture, { id: "9100" });
+  assert.equal(giftEquivalentPercent(fullView.my_gift.gift.value, fullView.my_gift.qty,
+    giftBasis(fullView.operation, fullView.lines, fullView.my_summary.rows, fullQty).orderAmount), 1);
   const ownData = { ...data, op: { ...op, tier_mode: "individuel" } };
   const ownSummary = summarize(ownData);
   for (const p of ownData.participants) {
@@ -195,9 +286,14 @@ try {
   assert.equal((await participantList("9100")).operations[0].gifts_earned, 3);
   const mailArgs = { op, summary: priceOrder(op, data.lines, { [lid]: 25 }, { [lid]: 200 }), bySlot: {}, stockByLine: {}, giftShare: { gift: { ...gift, name: "Coffret <fictif> &" }, qty: 1 } };
   assert.match(confirmationEmail(mailArgs).html, /À ce stade, votre part : 1 × Coffret &lt;fictif&gt; &amp; offert\(s\)/);
+  assert.match(confirmationEmail(mailArgs).html, /soit l’équivalent d’environ 4 % de remise/);
+  assert.doesNotMatch(confirmationEmail({ ...mailArgs, giftShare: { gift: { ...gift, value: 0 }, qty: 1 } }).html, /équivalent/);
   assert.match(confirmationEmail(mailArgs).html, /Cette part peut encore évoluer jusqu'à la commande au laboratoire/);
   assert.doesNotMatch(confirmationEmail(mailArgs).html, /Part provisoire jusqu'à la clôture/);
   assert.doesNotMatch(confirmationEmail({ ...mailArgs, giftShare: { gift, qty: 0 } }).html, /votre part/);
+  const fullMail = { ...mailArgs, summary: { rows: fullRows, totals: priceOrder(op, fullLines, fullQty, fullQty).totals }, giftShare: { gift, qty: 8 } };
+  assert.match(confirmationEmail(fullMail).html, /environ 1 % de remise/);
+  for (const coop_mode of ["total", "par_pharmacie"]) assert.doesNotMatch(confirmationEmail({ ...fullMail, op: { ...op, coop_mode, coop_amount: 1 } }).html, /équivalent/);
   assert.equal(firstBilledSlot(op, { [lid]: { suite: 50 } }), "suite");
   // Bon : inclut la part d'Elixir, gratuit, première livraison.
   const po = await callAdmin({ action: "po_create", id });

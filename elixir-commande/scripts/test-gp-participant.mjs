@@ -61,7 +61,7 @@ try {
   const detail = await admin(event({ action: "participant_view", id: id(0), pharmacy_id: 9100 }));
   assert.equal(detail.statusCode, 200);
   const detailBody = JSON.parse(detail.body);
-  assert.equal(detailBody.ordered_count, 1);
+  assert.ok(!("ordered_count" in detailBody));
   assert.equal(detailBody.my_summary.totals.units, 12);
   assert.equal(detailBody.pharmacy.email, null);
   assert.ok(detailBody.group_others && detailBody.operation.total_tiers.length);
@@ -74,7 +74,7 @@ try {
   assert.equal(await repondreGp({ fn: "gp-admin", methode: "GET", corps: {} }), null);
   const b = await banc("participant_list", 9100), op = b.corps.operations[0];
   const v = await banc("participant_view", 9100, { id: op.id });
-  assert.ok(v.corps.lines.length && v.corps.ordered_count);
+  assert.ok(v.corps.lines.length);
   const saved = await banc("participant_save", 9100, { id: op.id, loaded_updated_at: null, entries: [{ line_id: v.corps.lines[0].id, slot_id: "immediat", qty: 12 }] });
   assert.equal(saved.corps.total, 12);
   assert.equal((await banc("participant_save", 9100, { id: op.id, loaded_updated_at: null, entries: [] })).statut, 409);

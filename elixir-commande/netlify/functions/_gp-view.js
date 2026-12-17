@@ -4,7 +4,7 @@ import { operationPhase } from "../../src/gp-display.js";
 // Partagé par gp-pharmacy (la pharmacie connectée) et gp-admin (saisie par Elixir pour une
 // participante, dont Elixir elle-même pour son stock). Aucune donnée nominative des autres.
 import { productInfo, countedQty, aggregate, today, pharmacyKey, slotIds, sbAll, eq, loadOperation } from "./_gp.js";
-import { allocateGifts, priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
+import { giftEquivalentDisabled, allocateGifts, priceOrder, objectiveContribution, objectiveIsAdditive, objectiveFrom, ugFor, allocateFree, freeBySlot, slotOrder, isElixir, ELIXIR_ID } from "../../src/gp-pricing.js";
 
 export const isOpenNow = (op) => { const t = today(); return op.status === "ouverte" && (!op.start_date || t >= op.start_date) && (!op.end_date || t <= op.end_date); };
 // Statut vu par la pharmacie : une opération ouverte dont la date est passée est présentée comme clôturée
@@ -67,6 +67,7 @@ export async function view(data, ph) {
     myFree[l.id] = q > 0 ? (allocateFree(op, l, { ...byKey, [myKey]: q })[myKey] || 0) : 0;
   }
   const giftOp = publicOp(opMe);
+  if (op.gifts?.tiers?.length && meElixir && giftEquivalentDisabled(op)) giftOp.gift_equivalent_disabled = true;
   const giftOthers = collectif && op.gifts?.tiers?.length ? Object.fromEntries(Object.entries(others.perPharmacyTotal).map(([pid, qs]) =>
     [pharmacyKey(op.id, pid), Object.fromEntries(lines.filter(l => l.counts_total !== false && qs[l.id] > 0).map(l => [l.id, qs[l.id]]))])) : {};
   const gifts = allocateGifts(giftOp, lines, { ...giftOthers, [myKey]: mine });
@@ -87,7 +88,6 @@ export async function view(data, ph) {
     others_net: othersNet,
     coop_excluded: coopExcluded,   // quantités d'Elixir : hors base de la coopération « montant global »
     objective_others: objectiveOthers,
-    ordered_count: new Set(counted.filter(r => !isElixir(r.pharmacy_id) && r.qty > 0).map(r => r.pharmacy_id)).size,
     participants_count: data.participants.filter(p => !isElixir(p.pharmacy_id)).length,
     fee_pct: feePct,
     my_order: { status: order?.status || null, confirmed_at: order?.confirmed_at || null, email_sent_at: order?.email_sent_at || null, updated_at: order?.updated_at || null, bySlot, freeBySlot: myFreeSlots },

@@ -157,6 +157,7 @@ Cette page de développement ne fait pas partie du build de production. Elle don
 | `individuel` | 264 unités propres, références et palier individuels |
 | `clos` | Même gain que `cours`, sans encadré « Plus que » |
 | `sans-image` | Icônes de repli, aucune image |
+| `sans-remise` | Cadeaux seuls, sans remise sur facture : équivalent chiffré et note explicite |
 
 Le banc utilise un SVG `data:` fictif ; le serveur de production continue d'exiger une URL HTTPS pour les images enregistrées. Les seuils fictifs du banc sont 50/100/200/300/400 ; le dernier produit de la grille est exclu des cadeaux. Changer les quantités met à jour la jauge et le récapitulatif en direct.
 
@@ -164,8 +165,26 @@ Pour le banc habituel, ouvrir `/banc-gp?cadeaux=<état>` puis recharger « Comma
 
 ## Vérification locale
 
-`node scripts/test-gp-gifts.mjs` simule tous les appels Supabase/Odoo ; il couvre notamment 300 tirages à graine fixe, le calcul direct, le gel, la compatibilité avant migration, les refus d'ouverture et les documents gratuits/rejeux. `node scripts/test-gp-gifts-render.mjs` vérifie les dix états, les rendus React, le suivi, la liste et le budget initial de 515 000 octets après build. Les suites GP existantes, `npm run lint` et `npm run build` restent requises.
+`node scripts/test-gp-gifts.mjs` simule tous les appels Supabase/Odoo ; il couvre notamment 300 tirages à graine fixe, le calcul direct, le gel, la compatibilité avant migration, les refus d'ouverture et les documents gratuits/rejeux. `node scripts/test-gp-gifts-render.mjs` vérifie les onze états, les rendus React, le suivi, la liste et le budget initial de 515 000 octets après build. Les suites GP existantes, `npm run lint` et `npm run build` restent requises.
 
 Non vérifié sur services réels : migration PostgreSQL, fiscalité/arrondis d'une instance Odoo et envoi d'e-mail. Les appels externes des tests sont interceptés ; aucun déploiement n'est effectué.
 
 Limite de vérification du lot 10 : Chrome ne démarre pas dans le sandbox de cette session ; les captures et mesures réelles de débordement à 360 px restent à vérifier dans le navigateur. Les tests de rendu React et les règles responsive sont vérifiés localement.
+
+## Équivalent remise des cadeaux
+
+`giftEquivalent(value, qty, amount)` est l'unique formule : `100 × (qty × value) / (amount + qty × value)`. Une donnée absente, non finie ou non positive donne `null`. `giftEquivalentPercent` fournit l'entier inférieur, avec une tolérance de 1e-9 sur le plancher et le seuil de 1 % ; en dessous, rien n'est affiché. La valeur du cadeau est son tarif HT `value`, jamais son prix conseillé TTC. Aucun prix ni total facturé ne change.
+
+`giftBasis(op, lines, rows, billed)` fournit `{ amount, orderAmount, units, average, noDiscount, hasExcluded }` depuis les lignes chiffrées par `priceOrder` :
+
+- `amount` : net hors frais des lignes éligibles, augmenté de leur `ugValue` (UG valorisées au prix après remise sur facture, comme dans le moteur).
+- `orderAmount` : même calcul sur TOUTES les lignes de la commande, exclusions comprises. C'est la base personnelle dans la jauge, le récapitulatif, l'e-mail, le suivi et l'export. En individuel, l'en-tête acquis utilise aussi cette base complète.
+- `average` : valeur reçue éligible divisée par les unités facturées éligibles. À vide : moyenne simple des prix nets unitaires éligibles. Les cartes et le prochain palier utilisent `average × min_qty`, avec la quantité totale future en répétition.
+- `noDiscount` : aucune remise configurée sur aucune ligne (remises supplémentaires et paliers non atteints compris), ni remise totale, RFA ou coopération.
+- `hasExcluded` : présence d'au moins une ligne exclue des cadeaux.
+
+En collectif, `giftGroupBasis` chiffre directement les quantités du groupe déjà disponibles. Aucun panier anonyme supplémentaire n'est transmis. Si une coopération « total » ou « par_pharmacie » de montant positif est configurée, toutes les bases d'équivalent sont `null` et aucun pourcentage ni note ne s'affiche. Pour la saisie Elixir, dont les prix restent exempts de coopération, la vue ajoute uniquement `operation.gift_equivalent_disabled: true` lorsque cette règle s'applique à l'opération.
+
+Avant le premier palier, l'en-tête annonce le maximum des équivalents de tous les paliers. La note est affichée uniquement si un pourcentage est visible ; en présence d'exclusions, elle précise « Les paliers portent sur les produits qui comptent pour les cadeaux. » La phrase sur l'absence de remise sur facture dépend de `noDiscount`.
+
+Le suivi admin expose `summary.gifts.basis` en collectif et, pour chaque pharmacie, `gift_basis` et `gift_equivalent` (entier d'affichage ou `null`). L'export inclut `Equivalent_cadeaux_pct` dans les feuilles par pharmacie. Aucun ajout dans la liste des opérations.

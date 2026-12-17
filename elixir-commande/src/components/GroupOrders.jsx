@@ -1,6 +1,6 @@
 import { giftOffer, objectiveDuplicatesTotal, operationClosed, operationPhase } from "../gp-display.js";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { allocateGifts, giftFor, totalTierFor, priceOrder, priceLine, objectiveProgress, objectiveContribution, objectiveIsAdditive, objectiveFrom, sumSlots, parisToday, ugFor, allocateFree, freeBySlot, slotOrder, invoiceDiscount, packCheck, packIssues, packLabel, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
+import { giftBasis, giftGroupBasis, giftEquivalentPercent, allocateGifts, giftFor, totalTierFor, priceOrder, priceLine, objectiveProgress, objectiveContribution, objectiveIsAdditive, objectiveFrom, sumSlots, parisToday, ugFor, allocateFree, freeBySlot, slotOrder, invoiceDiscount, packCheck, packIssues, packLabel, IMMEDIATE_SLOT, round2 } from "../gp-pricing.js";
 import { T, R, ui, tone, fmtEur } from "../theme.js";
 import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
@@ -177,7 +177,11 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
       : objectiveProgress(op, lines, group);
     const gifts = op.gifts?.tiers?.length ? allocateGifts(op, lines, { ...(view.gift_others || {}), [view.my_key]: mine }) : null;
     const giftState = gifts ? (collectif ? gifts.group : giftFor(op, lines, mine)) : null;
-    return { mine, group, summary, objective, freeSlots, giftState, giftShare: gifts?.byPharmacy[view.my_key] };
+    const giftOwnBasis = gifts ? giftBasis(op, lines, summary.rows, collectif ? group : mine) : null;
+    const giftGroup = gifts ? (collectif ? giftGroupBasis(op, lines, group) : giftOwnBasis) : null;
+    const giftShare = gifts?.byPharmacy[view.my_key];
+    const giftPercent = giftEquivalentPercent(giftShare?.gift?.value, giftShare?.qty, giftOwnBasis?.orderAmount);
+    return { mine, group, summary, objective, freeSlots, giftState, giftOwnBasis, giftGroup, giftShare, giftPercent };
   }, [view, grid, lines, op]);
   // Colisage : chaque livraison saisie doit respecter la règle du produit (même contrôle qu'au serveur)
   const packProblems = useMemo(() => packIssues(lines, grid), [lines, grid]);
@@ -303,7 +307,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
             </div>
           </div>
           {!!op.total_tiers?.length && <JaugeOperation op={{ ...op, phase: operationPhase(op) }} calc={calc} lines={lines} view={view} closed={operationClosed(op)} />}
-          {!!op.gifts?.tiers?.length && <CadeauxOperation op={op} state={calc.giftState} share={calc.giftShare} mine={giftFor(op, lines, calc.mine).units} closed={operationClosed(op)} />}
+          {!!op.gifts?.tiers?.length && <CadeauxOperation op={op} state={calc.giftState} basis={calc.giftGroup} ownBasis={calc.giftOwnBasis} share={calc.giftShare} mine={giftFor(op, lines, calc.mine).units} closed={operationClosed(op)} />}
           <div className="num" style={{ fontSize: 13, color: T.inkSoft, display: "flex", flexWrap: "wrap", gap: "4px 18px" }}>
             {!op.total_tiers?.length && <span>Paliers calculés sur {op.tier_mode === "individuel" ? "votre quantité" : <b>le total du groupe ({view.participants_count} pharmacies)</b>}</span>}
             {Number(op.rfa_pct) > 0 && <span>Remise de fin d'année : <b>{pct(op.rfa_pct)}</b> (déduite du prix)</span>}
@@ -422,7 +426,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
               {t.rfaValue > 0.004 && <Tot label="Remise de fin d'année" v={"− " + eur(t.rfaValue)} />}
               {t.coop > 0.004 && <Tot label="Coopération commerciale" v={"− " + eur(t.coop)} />}
               <Tot label={`Frais de traitement (${pct(t.feePct)})`} v={"+ " + eur(t.fee)} />
-              {calc.giftShare?.qty > 0 && <tr><td colSpan={2} style={{ padding: "4px 0", color: T.ok }}>{calc.giftShare.qty} × {calc.giftShare.gift.name} offert{calc.giftShare.qty === 1 ? "" : "s"} (0 €)</td></tr>}
+              {calc.giftShare?.qty > 0 && <tr><td colSpan={2} style={{ padding: "4px 0", color: T.ok }}>{calc.giftShare.qty} × {calc.giftShare.gift.name} offert{calc.giftShare.qty === 1 ? "" : "s"} (0 €){calc.giftPercent !== null && ` · équivaut à environ ${calc.giftPercent} % de remise`}</td></tr>}
               <Tot label="Total HT" v={eur(t.totalHT)} strong />
               {t.freeUnits > 0 && <tr><td colSpan={2} style={{ padding: "4px 0", color: T.ok, fontSize: 12, fontWeight: 700 }}>+ {t.freeUnits} unités gratuites (valeur {eur(t.ugValue)}) : {t.receivedUnits} unités reçues</td></tr>}
               {t.vat > 0 && <Tot label="TVA" v={eur(t.vat)} />}

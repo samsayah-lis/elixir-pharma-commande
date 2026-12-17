@@ -3,7 +3,7 @@
 // colonne pharmacy_id), jamais par son CIP : la plupart des fiches ont un CIP vide ou « 0 ».
 import { verifierJeton } from "./auth.js";
 import crypto from "node:crypto";
-import { allocateGifts, giftFor, firstBilledSlot, totalTierFor, priceOrder, objectiveProgress, parisToday, allocateFree, freeBySlot, slotOrder, packIssues, isElixir, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
+import { giftBasis, giftGroupBasis, giftEquivalentPercent, allocateGifts, giftFor, firstBilledSlot, totalTierFor, priceOrder, objectiveProgress, parisToday, allocateFree, freeBySlot, slotOrder, packIssues, isElixir, IMMEDIATE_SLOT } from "../../src/gp-pricing.js";
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 
 export { odoo, COMPANY_ID };
@@ -184,13 +184,18 @@ export function summarize(data) {
   const pharmacies = (participants || []).map(p => {
     const mine = agg.perPharmacyTotal[p.pharmacy_id] || {};
     const s = confirmed.has(p.pharmacy_id) ? priceOrder(isElixir(p.pharmacy_id) ? { ...op, coop_mode: "aucune" } : op, lines, mine, agg.group, { free: ug.free[p.pharmacy_id] || {}, groupNetAfterRfa, feePct: feeOf(p.pharmacy_id) }) : null;
+    const gift = allocation.byPharmacy[pharmacyKey(op.id, p.pharmacy_id)] || { gift: null, qty: 0 };
+    const giftBasisOwn = op.gifts?.tiers?.length && s ? giftBasis(op, lines, s.rows, op.tier_mode === "individuel" ? mine : agg.group) : null;
     return { id: p.pharmacy_id, cip: p.pharmacy_cip, name: p.pharmacy_name, email: p.email, fee_pct: p.fee_pct,
       order: byId[p.pharmacy_id] || null, bySlot: agg.perPharmacy[p.pharmacy_id] || {}, freeBySlot: ug.freeSlots[p.pharmacy_id] || {},
-      gift: allocation.byPharmacy[pharmacyKey(op.id, p.pharmacy_id)] || { gift: null, qty: 0 },
+      gift,
       gift_tier: op.tier_mode === "individuel" ? giftFor(op, lines, mine) : allocation.group,
+      ...(op.gifts?.tiers?.length ? { gift_basis: giftBasisOwn,
+        gift_equivalent: giftEquivalentPercent(gift.gift?.value, gift.qty, giftBasisOwn?.orderAmount) } : {}),
       gift_slot: firstBilledSlot(op, agg.perPharmacy[p.pharmacy_id]),
       totals: s?.totals || null, rows: s?.rows || [] };
   });
+  if (op.gifts?.tiers?.length && op.tier_mode !== "individuel") gifts.basis = giftGroupBasis(op, lines, agg.group);
   const objective = objectiveProgress(op, lines, agg.group, agg.perPharmacyTotal);
   return { ...agg, ...ug, gifts, total_tier: op.tier_mode !== "individuel" && op.total_tiers?.length ? totalTierFor(op, Object.values(agg.group).reduce((a, q) => a + q, 0)) : null, groupNetAfterRfa, pharmacies, objective, orphans: orphans.length };
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { giftFor } from "../gp-pricing.js";
+import { giftFor, giftGroupBasis } from "../gp-pricing.js";
 import { CadeauxOperation } from "./GroupOrders.jsx";
 import { adm, T, ui } from "../theme.js";
 
@@ -91,7 +91,7 @@ export default function AdminGifts({ op, lines, setForm, call, adminFetch, disab
     {tiers.length > 0 && <div style={{ marginTop: 16 }}>
       <label style={adm.label}>Aperçu : unités éligibles<input type="number" min="0" step="1" value={previewQty} style={{ ...adm.input, maxWidth: 180 }} onChange={e => setPreviewQty(Math.max(0, Math.floor(Number(e.target.value) || 0)))} /></label>
       {!previewLines.length && <p>Ajoutez un produit éligible pour simuler les quantités.</p>}
-      <CadeauxOperation op={op} state={preview} share={{ gift: preview.gift, qty: preview.qty }} mine={preview.units} frozen={disabled} />
+      <CadeauxOperation op={op} state={preview} basis={giftGroupBasis(op, simulatedLines, billed)} ownBasis={giftGroupBasis(op, simulatedLines, billed)} share={{ gift: preview.gift, qty: preview.qty }} mine={preview.units} frozen={disabled} />
     </div>}
   </section>;
 }

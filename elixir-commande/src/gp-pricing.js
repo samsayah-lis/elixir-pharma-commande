@@ -372,3 +372,44 @@ export function packIssues(lines, bySlot) {
 export const ELIXIR_ID = "elixir";
 export const ELIXIR_NAME = "Elixir Pharma (stock)";
 export const isElixir = (id) => String(id) === ELIXIR_ID;
+
+// Équivalent des cadeaux, sans modifier les prix facturés. Valeur / valeur reçue.
+const knownNumber = v => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+export function giftEquivalent(value, qty, amount) {
+  if (![value, qty, amount].every(v => knownNumber(v) && Number(v) > 0)) return null;
+  const gift = Number(value) * Number(qty);
+  const result = 100 * gift / (Number(amount) + gift);
+  return Number.isFinite(result) ? result : null;
+}
+export function giftEquivalentPercent(value, qty, amount) {
+  const exact = giftEquivalent(value, qty, amount);
+  return exact !== null && exact + 1e-9 >= 1 ? Math.floor(exact + 1e-9) : null;
+}
+
+// La coopération invalide les projections, même dans la vue du stock exempté.
+export const giftEquivalentDisabled = op => op.gift_equivalent_disabled === true ||
+  (["total", "par_pharmacie"].includes(op.coop_mode) && num(op.coop_amount) > 0);
+
+// Valeur reçue hors frais : net facturé + UG valorisées par le moteur.
+// amount/average : produits éligibles ; orderAmount : commande entière.
+export function giftBasis(op, lines, rows, billed = {}) {
+  const eligible = lines.filter(l => l.counts_total !== false);
+  const selected = rows.filter(r => r.line.counts_total !== false);
+  const units = selected.reduce((s, r) => s + r.qty, 0);
+  const hasExcluded = eligible.length !== lines.length;
+  if (giftEquivalentDisabled(op)) return { amount: null, orderAmount: null, average: null, units, noDiscount: false, hasExcluded };
+  const receivedValue = rs => rs.every(r => knownNumber(r.line.price_gross) && knownNumber(r.totalNet) && knownNumber(r.ugValue))
+    ? rs.reduce((s, r) => s + r.totalNet + r.ugValue, 0) : null;
+  const amount = receivedValue(selected), orderAmount = receivedValue(rows);
+  const total = Object.values(billed).reduce((s, q) => s + num(q), 0);
+  const prices = eligible.map(l => knownNumber(l.price_gross) ? priceLine(op, l, billed[l.id] || 0, billed[l.id] || 0, total).unitAfterRfa : null);
+  const average = units > 0 ? (amount === null ? null : amount / units)
+    : prices.length && prices.every(p => p !== null && Number.isFinite(p)) ? prices.reduce((s, p) => s + p, 0) / prices.length : null;
+  const noDiscount = !op.total_tiers?.length && !(num(op.rfa_pct) > 0) && !lines.some(l => lineDiscounts(l).some(d =>
+    (d.mode === "unitaire" && num(d.pct) > 0) || (d.mode === "paliers" && (d.tiers || []).some(t => num(t.pct) > 0))));
+  return { amount, orderAmount, units, average, noDiscount, hasExcluded };
+}
+
+export function giftGroupBasis(op, lines, group) {
+  return giftBasis(op, lines, giftEquivalentDisabled(op) ? [] : priceOrder(op, lines, group, group).rows, group);
+}

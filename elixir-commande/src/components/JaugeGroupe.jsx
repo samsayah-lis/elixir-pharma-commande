@@ -56,7 +56,6 @@ export default function JaugeGroupe({ op, tier, calc, lines = [], view = {}, clo
       <div className="gp-jauge__result">
         <div className="gp-jauge__label">{closed ? individual ? "Remise obtenue" : "Remise obtenue par le groupe" : label}</div>
         <strong className="gp-jauge__rate" data-first={!j.pct}>{j.pct ? pct(j.pct) : closed ? "Aucune remise atteinte" : <>Première remise<br />à {units(j.tiers[0].min_qty)}</>}</strong>
-        {!individual && view.ordered_count > 0 && <div className="gp-jauge__count"><Icone nom="groupe" taille={18} />{n(view.ordered_count)} pharmacie{view.ordered_count > 1 ? "s ont" : " a"} déjà commandé</div>}
       </div>
       {!closed && <div className="gp-jauge__message" aria-live="polite">
         <strong>{next ? `Plus que ${units(next.missing)}` : "Remise maximale atteinte"}</strong>
@@ -100,7 +99,6 @@ const styles = `
 .gp-jauge__head{display:grid;grid-template-columns:1fr 1.15fr;gap:24px;align-items:center}.gp-jauge__result{min-width:0}
 .gp-jauge__label{font-size:15px;font-weight:600;color:var(--ink-soft)}
 .gp-jauge__rate{display:block;color:var(--petrol);font-size:52px;line-height:1.15;letter-spacing:-.03em;margin:4px 0 8px}.gp-jauge__rate[data-first=true]{font-size:30px;letter-spacing:-.02em}
-.gp-jauge__count{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink-soft)}.gp-jauge__count svg{flex-shrink:0}
 .gp-jauge__message{background:var(--surface);color:var(--ink);border:2px solid var(--or-fonce);border-radius:14px;padding:18px 20px;line-height:1.4}
 .gp-jauge__message strong{display:block;color:var(--petrol);font-size:28px;line-height:1.2;margin-bottom:6px;letter-spacing:-.02em}.gp-jauge__message span{font-size:16px}
 .gp-jauge__progress{position:relative;padding-top:42px;margin-top:18px}

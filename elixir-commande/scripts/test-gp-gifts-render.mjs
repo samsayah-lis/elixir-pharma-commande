@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { allocateGifts, giftFor, sumSlots } from "../src/gp-pricing.js";
+import { giftBasis, giftGroupBasis, giftEquivalentPercent, allocateGifts, giftFor, sumSlots } from "../src/gp-pricing.js";
 import { giftLabel } from "../src/gp-display.js";
 import { repondreGp, reglerGp } from "./banc/gp-banc.mjs";
 const require = createRequire(import.meta.url);
@@ -32,7 +32,10 @@ try {
     const a = allocateGifts(v.operation, v.lines, { ...v.gift_others, [v.my_key]: mine });
     assert.deepEqual(v.my_gift, a.byPharmacy[v.my_key]);
     const state = a.group || giftFor(v.operation, v.lines, mine);
-    const props = { op: v.operation, state, share: a.byPharmacy[v.my_key], mine: Object.values(mine).reduce((a, q) => a + q, 0), closed: scenario === "clos" };
+    const group = Object.fromEntries(v.lines.map(l => [l.id, (v.group_others[l.id] || 0) + (mine[l.id] || 0)]));
+    const ownBasis = giftBasis(v.operation, v.lines, v.my_summary.rows, v.operation.tier_mode === "individuel" ? mine : group);
+    const basis = v.operation.tier_mode === "individuel" ? ownBasis : giftGroupBasis(v.operation, v.lines, group);
+    const props = { basis, ownBasis, op: v.operation, state, share: a.byPharmacy[v.my_key], mine: Object.values(mine).reduce((a, q) => a + q, 0), closed: scenario === "clos" };
     return { html: renderToStaticMarkup(createElement(Gauge, props)), props, v, list };
   };
   const none = await get("sans");
@@ -42,6 +45,8 @@ try {
   const start = await get("ouverture");
   assert.match(start.html, /Jusqu&#x27;à 48 coffrets offerts/);
   assert.match(start.html, /Plus que 50 unités/);
+  assert.match(start.html, /Soit l&#x27;équivalent d&#x27;une remise allant jusqu&#x27;à environ \d+ %/);
+  assert.match(start.html, /aria-label="équivalent à environ \d+ % de remise"/);
   assert.match(start.html, /pour que le groupe gagne 6 sticks offerts/);
   assert.match(start.html, /role="progressbar"/);
   assert.match(start.html, /aria-valuenow="0"/);
@@ -51,6 +56,35 @@ try {
   assert.match(current.html, /Plus que 36 unités/);
   assert.match(current.html, /Votre part pour vos 44 unités/);
   assert.match(current.html, /À la revente/);
+  assert.match(current.html, /Soit l&#x27;équivalent d&#x27;environ \d+ % de remise/);
+  const ownPercent = giftEquivalentPercent(current.props.share.gift.value, current.props.share.qty, current.props.ownBasis.orderAmount);
+  assert.ok(current.html.includes(`Équivaut à environ ${ownPercent} % de remise`));
+  assert.equal((current.html.match(/Équivalent remise :/g) || []).length, 1);
+  assert.match(current.html, /au tarif HT \(12,00/);
+  assert.doesNotMatch(current.html, /Aucune remise n/);
+  const noDiscount = renderToStaticMarkup(createElement(Gauge, { ...current.props, basis: { ...current.props.basis, noDiscount: true } }));
+  assert.match(noDiscount, /Aucune remise n&#x27;est déduite de la facture/);
+  const unknown = renderToStaticMarkup(createElement(Gauge, { ...current.props, basis: { amount: null, average: null }, ownBasis: { amount: null } }));
+  assert.doesNotMatch(unknown, /≈|Soit l&#x27;équivalent|NaN/);
+  assert.doesNotMatch(unknown, /Équivalent remise :/);
+  assert.match(current.html, /Les paliers portent sur les produits qui comptent pour les cadeaux/);
+  const render = props => renderToStaticMarkup(createElement(Gauge, props));
+  for (const coop_mode of ["total", "par_pharmacie"]) {
+    const html = render({ ...current.props, op: { ...current.props.op, coop_mode, coop_amount: 1 } });
+    assert.doesNotMatch(html, /≈|Équivaut|Soit l&#x27;équivalent|Équivalent remise :/);
+  }
+  const individualFull = render({ ...current.props, op: { ...current.props.op, tier_mode: "individuel" },
+    state: { ...current.props.state, qty: 8 }, share: { gift: current.props.share.gift, qty: 8 },
+    basis: { ...current.props.basis, amount: 600, orderAmount: 6600 }, ownBasis: { orderAmount: 6600 } });
+  assert.match(individualFull, /Soit l&#x27;équivalent d&#x27;environ 1 % de remise/);
+  assert.match(individualFull, /Équivaut à environ 1 % de remise/);
+  const bestOp = { ...start.props.op, gifts: { products: [{ id: "fictif", name: "Coffret fictif", value: 12 }],
+    tiers: [{ min_qty: 50, gift_id: "fictif", qty: 50 }, { min_qty: 400, gift_id: "fictif", qty: 1 }] } };
+  const bestHtml = render({ ...start.props, op: bestOp, state: giftFor(bestOp, [], {}), basis: { average: 12 } });
+  assert.match(bestHtml, /remise allant jusqu&#x27;à environ 50 %/);
+  const tinyHtml = render({ ...current.props, basis: { amount: 1e12, average: 1e12 }, ownBasis: { orderAmount: 1e12 } });
+  assert.doesNotMatch(tinyHtml, /≈|Équivaut|Équivalent remise :/);
+  assert.match(current.html, /data-past="true"[\s\S]*?class="gp-gifts__badge"/);
   assert.equal((current.html.match(/aria-label="Palier actuel"/g) || []).length, 1);
   assert.equal((current.html.match(/aria-current="step"/g) || []).length, 1);
   assert.match(current.html, /data-past="true"/);
@@ -71,11 +105,16 @@ try {
   assert.match(own.html, /Déjà gagné par vous/);
   assert.match(own.html, /pour que vous gagniez 24 coffrets offerts/);
   assert.doesNotMatch(own.html, /le groupe gagne/);
+  assert.match(own.html, /Équivaut à environ \d+ % de remise/);
   const closed = await get("clos");
   assert.doesNotMatch(closed.html, />Plus que/);
+  assert.match(closed.html, /Équivaut à environ \d+ % de remise/);
   assert.match(closed.html, /jusqu&#x27;à la commande au laboratoire/);
   const final = renderToStaticMarkup(createElement(Gauge, { ...closed.props, op: { ...closed.props.op, status: "commandee" } }));
   assert.doesNotMatch(final, /Estimation|peut encore évoluer/);
+  const giftsOnly = await get("sans-remise");
+  assert.match(giftsOnly.html, /Aucune remise n&#x27;est déduite de la facture/);
+  assert.match(giftsOnly.html, /Équivaut à environ \d+ % de remise/);
   const noImage = await get("sans-image");
   assert.doesNotMatch(noImage.html, /<img/);
   assert.match(noImage.html, /<svg/);
@@ -93,9 +132,10 @@ try {
   const dashboard = renderToStaticMarkup(createElement(Dashboard, { detail }));
   assert.match(dashboard, />Cadeau<\/th>/);
   assert.match(dashboard, /Total cadeaux : 12/);
-  assert.match(dashboard, /coffrets offerts \(0 €\)/);
+  assert.match(dashboard, /coffrets offerts \(0 €\) · ≈ \d+ % de remise/);
   const listed = renderToStaticMarkup(createElement(OpsList, { ops: current.list.operations, onOpen() {} }));
   assert.match(listed, /12 cadeaux déjà gagnés/);
+  assert.doesNotMatch(listed, /équivalent|≈/);
   // Deux tailles de mise en page : règles embarquées dans le chunk, pas dans le CSS initial.
   assert.match(current.html, /@media\(max-width:600px\)/);
   assert.match(current.html, /gp-gifts__tiers\{flex-direction:column/);
@@ -111,5 +151,5 @@ try {
   assert.ok(bytes <= 515000, `bundle initial ${bytes} > 515000`);
   const js = entries.filter(n => n.endsWith(".js")).map(f => readFileSync(new URL(f, assets), "utf8")).join("");
   assert.doesNotMatch(js, /gp-gifts__headline|gp-cadeau-\$|Nombre minimal de références/);
-  console.log(`Tests rendu cadeaux : 10 états, jauge, éditeur, suivi, liste, budget ${bytes}/515000 octets OK.`);
+  console.log(`Tests rendu cadeaux : 11 états, jauge, éditeur, suivi, liste, budget ${bytes}/515000 octets OK.`);
 } catch (e) { console.error(String(e.message).slice(0, 2500)); process.exitCode = 1; } finally { globalThis.fetch = original; }

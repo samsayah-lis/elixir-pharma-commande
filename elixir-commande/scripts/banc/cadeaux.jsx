@@ -8,7 +8,7 @@ import GroupOrders from "../../src/components/GroupOrders.jsx";
 import AdminGifts from "../../src/components/AdminGifts.jsx";
 import { Dashboard } from "../../src/components/AdminGroupPurchases.jsx";
 
-const scenarios = ["sans", "ouverture", "cours", "references", "petite", "maximum", "repeat", "individuel", "clos", "sans-image"];
+const scenarios = ["sans", "ouverture", "cours", "references", "petite", "maximum", "repeat", "individuel", "clos", "sans-image", "sans-remise"];
 function Banc() {
   const [scenario, setScenario] = useState(new URLSearchParams(location.search).get("etat") || "cours");
   const [mode, setMode] = useState("pharmacie"), [dark, setDark] = useState(false), [locked, setLocked] = useState(false);

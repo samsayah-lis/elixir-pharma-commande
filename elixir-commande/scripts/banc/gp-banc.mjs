@@ -10,6 +10,7 @@ const op = { id: ID, name: "Solaires — opération d'exemple", supplier_name: "
   objective_type: "unites", objective_value: 1500, centralizer_type: "elixir", conditions_text: "EXEMPLE — quantités fictives, aucune commande réelle. Remise sur toutes les références et toutes les livraisons.",
   total_tiers: [[50, 5], [100, 8], [150, 10], [250, 12], [400, 14], [600, 16], [800, 18], [1000, 20], [1500, 25]].map(([min_qty, pct]) => ({ min_qty, pct })),
   delivery_slots: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin"].map((label, i) => ({ id: `m${i + 1}`, date: `2027-${String(i + 1).padStart(2, "0")}-15`, label })) };
+const defaultTotalTiers = op.total_tiers;
 const lines = [["Fluide SPF50+ 50 ml", 10], ["Fluide teinté SPF50+ 50 ml", 11],
   ["Crème SPF50+ 50 ml", 12], ["Gel-crème SPF50+ 50 ml", 13], ["Soin SPF50+ 40 ml", 14],
   ["Spray SPF50+ 200 ml", 15], ["Lait SPF50+ 250 ml", 16], ["Stick SPF50+ 9 g", 8]]
@@ -28,9 +29,10 @@ let giftScenario = "sans";
 export function reglerGp(params = new URLSearchParams()) {
   if (params.has("cadeaux")) {
     const scenario = params.get("cadeaux");
-    const cases = { sans: [132, 0], ouverture: [0, 0], cours: [220, 44], references: [0, 100], petite: [399, 1], maximum: [350, 50], repeat: [400, 50], individuel: [220, 264], clos: [220, 44], "sans-image": [220, 44] };
+    const cases = { sans: [132, 0], ouverture: [0, 0], cours: [220, 44], references: [0, 100], petite: [399, 1], maximum: [350, 50], repeat: [400, 50], individuel: [220, 264], clos: [220, 44], "sans-image": [220, 44], "sans-remise": [220, 44] };
     if (!(scenario in cases)) throw new Error(`cadeaux : ${Object.keys(cases).join(", ")}`);
     giftScenario = scenario;
+    op.total_tiers = scenario === "sans-remise" ? [] : defaultTotalTiers;
     op.gifts = scenario === "sans" ? {} : giftsExample();
     op.status = scenario === "clos" ? "cloturee" : "ouverte";
     op.tier_mode = scenario === "individuel" ? "individuel" : "collectif";
@@ -114,7 +116,7 @@ export async function repondreGp({ fn, methode, corps = {} }) {
   const publicOperation = publicOp(op);
   const giftAllocation = allocateGifts(publicOperation, lines, { ...(op.tier_mode === "individuel" ? {} : giftOthers), [myKey]: mine });
   return reply(200, { ...saved, gift_others: op.tier_mode === "individuel" ? {} : giftOthers, gift_group: giftAllocation.group, my_gift: giftAllocation.byPharmacy[myKey], operation: publicOp(op), lines, products: Object.fromEntries(lines.map(l => [l.cip, { in_stock: true }])),
-    participants_count: 6, ordered_count: summary.pharmacies.filter(p => p.totals?.units > 0).length,
+    participants_count: 6,
     group_others: groupOthers, ug_others: {}, my_key: myKey, others_net: null, coop_excluded: {}, objective_others: others,
     fee_pct: 2, my_order: { ...order, bySlot, freeBySlot: {} }, my_summary: priceOrder(op, lines, mine, group),
     pharmacy: { name: admin ? `Pharmacie d’exemple ${identite}` : "PHARMACIE DU BANC D'ESSAI", email: admin ? null : "pharmacie@banc.local" }, total_tier: totalTierFor(op, others + Object.values(mine).reduce((a, q) => a + q, 0)) });
