@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { giftBasis, giftGroupBasis, giftEquivalentPercent, allocateGifts, giftFor, sumSlots } from "../src/gp-pricing.js";
-import { giftLabel } from "../src/gp-display.js";
+import { giftLabel, previewGiftLines } from "../src/gp-display.js";
 import { repondreGp, reglerGp } from "./banc/gp-banc.mjs";
 const require = createRequire(import.meta.url);
 const original = globalThis.fetch;
@@ -121,6 +121,11 @@ try {
   assert.equal(giftLabel({ name: "Coffrets fictifs" }, 18), "18 × Coffrets fictifs");
   assert.equal(giftLabel({ name: "Coffret fictif", label: "coffret", label_plural: "coffrets" }, 1), "1 coffret");
   const blank = renderToStaticMarkup(createElement(Editor, { op: {}, lines: [], setForm() {} }));
+  // Prix saisis avec une virgule (formulaire réel) : l'aperçu garde l'équivalent remise.
+  const saisies = previewGiftLines([{ price_gross: "13,07", discount_pct: "" }, { price_gross: "9,65", discount_pct: "0" }]);
+  assert.deepEqual(saisies.map(l => l.price_gross), [13.07, 9.65]);
+  assert.equal(giftGroupBasis({ coop_mode: "aucune" }, saisies, {}).average, (13.07 + 9.65) / 2);
+  assert.equal(previewGiftLines([{ price_gross: "" }])[0].price_gross, null);
   assert.match(blank, /Cadeaux par paliers/);
   const editor = renderToStaticMarkup(createElement(Editor, { op: current.props.op, lines: current.v.lines, setForm() {}, disabled: true }));
   for (const label of ["CIP du cadeau", "Nom du cadeau", "Libellé court pluriel", "Valeur HT", "Prix conseillé TTC", "TVA du cadeau", "Nombre minimal de références", "Recommencer au-delà du dernier palier", "Ajouter une photo"])

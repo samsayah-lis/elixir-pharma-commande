@@ -21,3 +21,8 @@ export function giftLabel(gift, qty) {
   return label ? `${n} ${label}` : `${n} × ${gift?.name || "cadeau"}`;
 }
 export const giftOffer = (gift, qty) => `${giftLabel(gift, qty)} offert${Number(qty) === 1 ? "" : "s"}`;
+
+// Aperçu admin : les prix du formulaire sont des textes à virgule (« 13,07 »), convertis pour le moteur.
+const nombre = v => v == null || String(v).trim() === "" ? null : Number(String(v).replace(/\s/g, "").replace(",", "."));
+export const previewGiftLines = lines => lines.map((l, i) => ({ ...l, id: l.id || `preview-${i}`,
+  price_gross: nombre(l.price_gross), discount_pct: nombre(l.discount_pct) || 0 }));

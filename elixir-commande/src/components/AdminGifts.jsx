@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { giftFor, giftGroupBasis } from "../gp-pricing.js";
+import { previewGiftLines } from "../gp-display.js";
 import { CadeauxOperation } from "./GroupOrders.jsx";
 import { adm, T, ui } from "../theme.js";
 
@@ -42,7 +43,7 @@ export default function AdminGifts({ op, lines, setForm, call, adminFetch, disab
     finally { lock.current = false; onUploading(false); if (alive.current) setUploading(false); }
   };
   const field = (label, value, onChange, type = "text") => <label style={{ ...adm.label, minWidth: 0 }}>{label}<input aria-label={label} style={{ ...adm.input, width: "100%", boxSizing: "border-box" }} type={type} {...(type === "number" ? { min: 0, step: "any" } : {})} value={value ?? ""} onChange={e => onChange(e.target.value)} /></label>;
-  const simulatedLines = lines.map((l, i) => ({ ...l, id: l.id || `preview-${i}` }));
+  const simulatedLines = previewGiftLines(lines);
   const previewLines = simulatedLines.filter(l => l.counts_total !== false);
   const billed = Object.fromEntries(previewLines.map((l, i) => [l.id, Math.floor(previewQty / (previewLines.length || 1)) + (i < previewQty % previewLines.length ? 1 : 0)]));
   const preview = giftFor(op, simulatedLines, billed);
