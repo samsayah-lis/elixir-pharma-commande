@@ -491,7 +491,7 @@ const LIGNES = [
   'import { CarteNotifications, PanneauNotifications, EntreeMenuNotifications, demarrerNotifications, oublierAppareilNotifications } from "./notifications/entree.jsx";',
   "    oublierAppareilNotifications();   // cet appareil ne reçoit plus les notifications de la pharmacie (preuve, sans jeton)",
   "alertes={notif?.carte && !actingFor ? <CarteNotifications",
-  "{notif?.visible && <EntreeMenuNotifications isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}",
+  "{notif?.visible && <EntreeMenuNotifications sansTitre isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}",
   "{isDesktop && notif?.visible && <button",
   "<PanneauNotifications appel={appelAuthentifie} acting={actingFor}",
   "demarrerNotifications({ appel: appelAuthentifie, identite: identiteNotif, acting: !!actingFor })",

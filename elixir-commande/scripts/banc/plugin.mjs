@@ -417,7 +417,15 @@ function photoBanc(corps) {
 
 let calculMlBanc = null;
 
-function reponsePost({ fn, methode, corps }) {
+let suppressionMode = "ok";
+function reponseSuppression(query) {
+  if (["ok", "deja", "panne"].includes(query?.banc_suppression)) suppressionMode = query.banc_suppression;
+  if (suppressionMode === "panne") return { statut: 503, corps: { error: "envoi", message: "Votre demande n'a pas pu être enregistrée : réessayez dans un instant, ou écrivez à pharmacien@elixirpharma.fr." }, source: "fictif (suppression)" };
+  return { statut: 200, corps: { ok: true, numero: "SUP-BANC-0001", le: new Date().toISOString(), accuse: true,
+    ...(suppressionMode === "deja" ? { deja: true } : {}) }, source: "fictif (suppression)" };
+}
+function reponsePost({ fn, methode, corps, query }) {
+  if (fn === "compte-suppression" && methode === "POST") return reponseSuppression(query);
   const action = corps && typeof corps === "object" && typeof corps.action === "string" ? corps.action : "";
   const perso = (action ? litJson(resolve(DOSSIER_POST, `${fn}.${action}.json`)) : undefined) ?? litJson(resolve(DOSSIER_POST, `${fn}.json`));
   if (perso !== undefined) return { corps: perso, source: "post personnalisé" };
@@ -962,7 +970,7 @@ export default function bancEssai() {
             if (rq.retard) await new Promise(r => setTimeout(r, rq.retard));   // lecture Odoo lente (/banc-quota?retard=…)
             log(`${methode} ${fn} → ${rq.statut} (${rq.source}), journal ${fichier}`); return envoie(rq.statut, rq.corps, rq.source);
           }
-          const r = reponsePost({ fn, methode, corps });
+          const r = reponsePost({ fn, methode, corps, query: Object.fromEntries(new URL(url, "http://banc.local").searchParams) });
           log(`${methode} ${fn}${corps?.action ? ` (${corps.action})` : ""} → rien n'est parti, journal ${fichier}`);
           return envoie(r.statut || 200, r.corps, r.source);
         } catch (e) {

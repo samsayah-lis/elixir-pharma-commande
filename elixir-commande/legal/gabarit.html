@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, noai, noimageai">
+<meta name="theme-color" content="#0f2d3d">
+<meta name="description" content="{{description}}">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>{{titre}} — Elixir Pharma</title>
+<style>
+@font-face{font-family:"IBM Plex Sans Variable";font-display:swap;font-weight:100 700;src:url("/legal/ibm-plex-sans.woff2") format("woff2")}
+@font-face{font-family:Poppins;font-display:swap;font-weight:600;src:url("/legal/poppins-600.woff2") format("woff2")}
+:root{color-scheme:light dark;--cream:#f5f7f8;--paper:#fbfcfc;--ink:#14232a;--ink-soft:#3d4b52;--petrol:#0f2d3d;--line:rgba(15,45,61,.14);--r-m:16px;--r-l:28px}
+@media screen and (prefers-color-scheme:dark){:root{--cream:#0c171c;--paper:#111e24;--ink:#ece6dc;--ink-soft:#c9c2b8;--petrol:#a9d3e0;--line:rgba(236,230,220,.15)}}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font:16px/1.65 "IBM Plex Sans Variable",system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+header,main,footer{max-width:760px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:8px 0 24px}header strong,h1,h2{font-family:Poppins,system-ui,sans-serif;font-weight:600;color:var(--petrol)}h1{font-size:clamp(26px,5vw,36px);line-height:1.25}h2{font-size:22px;line-height:1.4;margin-top:36px;scroll-margin-top:16px}p,li{overflow-wrap:anywhere}li+li{margin-top:8px}a{color:var(--petrol);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}a[href^="tel:"]{white-space:nowrap}header a,footer nav a{display:inline-flex;align-items:center;min-height:44px}a:focus-visible,.tableau:focus-visible{outline:3px solid var(--petrol);outline-offset:3px;border-radius:6px}.tableau{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper)}table{border-collapse:collapse;min-width:600px;width:100%;font-size:16px}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid var(--line)}th{color:var(--petrol)}footer{margin-top:36px;border-top:1px solid var(--line);padding-top:20px;color:var(--ink-soft)}footer p{margin:8px 0}em,i{font-style:normal}
+@media screen and (max-width:640px){.tableau{overflow:visible}table{min-width:0}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}tr{display:block;padding:12px 14px;border-bottom:1px solid var(--line)}tbody tr:last-child{border-bottom:0}td{display:block;padding:3px 0;border:0}td::before{content:attr(data-th);display:block;margin-top:8px;font-size:13px;font-weight:600;color:var(--ink-soft)}td:first-child{font-weight:600;color:var(--petrol)}td:first-child::before{display:none}}
+@media print{:root{color-scheme:light}body{background:white;color:black;padding:0;font-size:12pt}header,footer{break-inside:avoid}h2{break-after:avoid}.tableau{overflow:visible;border:0}table{min-width:0;font-size:10pt}tr{break-inside:avoid}a{min-height:0;display:inline;color:black}header a,footer nav{display:none}}
+</style>
+</head>
+<body>
+<header><strong>Elixir Pharma</strong><a href="/">← Retour à la commande</a></header>
+<main>{{contenu}}</main>
+<footer>
+<nav aria-label="Liens utiles"><a href="/">← Retour à la commande</a><br>{{autre}}</nav>
+<p>Elixir Pharma · <a href="mailto:pharmacien@elixirpharma.fr">pharmacien@elixirpharma.fr</a> · <a href="tel:+33186043995">01 86 04 39 95</a></p>
+<p>RCS Versailles 925 224 172 · 53 rue des Fontenelles, 78920 Ecquevilly</p>
+</footer>
+</body>
+</html>

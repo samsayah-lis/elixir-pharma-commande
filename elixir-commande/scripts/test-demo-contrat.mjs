@@ -71,6 +71,16 @@ const favoris = await import("../netlify/functions/favoris.js");
 const rf = await favoris.traiter(evt("favoris"), { ...depsIdentite, favoris: { lister: async () => [] } });
 assert.equal(rf.statusCode, 200);
 await verifier("favoris", "GET", {}, {}, json(rf), "vraie fonction injectée : favoris.traiter");
+const suppression = await import("../netlify/functions/compte-suppression.js");
+const rs = await suppression.traiter(evt("compte-suppression", "POST", { action: "demander", confirmation: true }), {
+  verifier: async () => ({ email: "contrat@exemple.test", cip: "9999999" }), envoyerMail: async () => ({ sent: true }),
+  kv: { lire: async () => null, ecrire: async () => {} }, lirePharmacie: async () => null,
+  maintenant: () => new Date(instant), alea: () => Buffer.from("abcd", "hex"), journal: () => {},
+});
+assert.equal(rs.statusCode, 200);
+const ds = await verifier("compte-suppression", "POST", { action: "demander", confirmation: true }, {}, json(rs), "vraie fonction injectée : compte-suppression.traiter");
+assert.equal(ds.exemple, true); assert.equal(ds.numero, "SUP-EXEMPLE"); assert.equal(ds.accuse, false);
+assert(Number.isFinite(Date.parse(ds.le)));
 const livraison = await import("../netlify/functions/livraison.js");
 const rl = await livraison.traiter(evt("livraison"), depsIdentite); assert.equal(rl.statusCode, 200);
 await verifier("livraison", "GET", {}, {}, json(rl), "vraie fonction injectée : livraison.traiter ; src/components/accueil/Livraison.jsx:17");

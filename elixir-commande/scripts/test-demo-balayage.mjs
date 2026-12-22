@@ -78,6 +78,7 @@ const corps = { email: "pharmacie@example.invalid", pharmacy_cip: "DEMO01", phar
   template_params: { pharmacy_name: "Officine de relecture", pharmacy_email: "pharmacie@example.invalid", message: "Commande fictive" },
   password: "factice", code: "123456", qty: 2, cips: ["2000000000015"], message: "Bonjour", fournisseur: "ulabs" };
 const precis = {
+  "compte-suppression": ["POST", { action: "demander", confirmation: true }, [401, 403]],
   "order-save": ["POST", corps, [401]],
   "send-email": ["POST", { template_params: corps.template_params }, [401]],
   "submit-order": ["POST", { orderId: corps.orderId, pharmacyName: corps.pharmacyName, via: "auto" }, [200]],

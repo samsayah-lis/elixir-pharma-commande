@@ -367,6 +367,7 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
    centré, sans changer le dessin ni la mise en page ; pointeurs tactiles seulement (téléphone, tablette).
    Longhands (pas « inset », absent avant Safari 14.1) ; min() : la zone n'est jamais plus petite que le bouton */
 @media (pointer: coarse) {
+  .ex-compte-entete { margin-right: 14px; }
   .ex-cible { position: relative; }
   .ex-cible::after { content: ""; position: absolute;
     top: min(0px, calc(50% - 22px)); bottom: min(0px, calc(50% - 22px)); left: min(0px, calc(50% - 22px)); right: min(0px, calc(50% - 22px)); }

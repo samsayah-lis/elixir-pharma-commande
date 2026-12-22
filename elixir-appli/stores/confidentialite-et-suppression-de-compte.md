@@ -1,465 +1,479 @@
 # Confidentialité et suppression de compte — application « Elixir Pharma »
 
-> **BROUILLONS — NE PAS PUBLIER EN L'ÉTAT.**
-> Ce fichier contient deux textes à faire valider par Elixir Pharma et par son conseil avant toute mise en ligne :
-> la politique de confidentialité de l'application (partie C) et la page publique « Supprimer mon compte » (partie D).
-> Rédigé le 22/12/2026 d'après le code du dépôt (branche `appli-stores`, travail en cours non commité compris) et la
-> conception `elixir-commande/docs/appli-stores.md` (section 10). Rien n'est en ligne.
-> Contre-vérifié le même jour sur le code et sur les pages officielles d'Apple et de Google : les ajouts de cette relecture sont regroupés en partie G (points 26 à 37) et signalés dans les tableaux de la partie B.
+> **DOSSIER DE VALIDATION — les deux textes ne sont ni validés ni en ligne.**
+> Ce fichier ne contient plus les textes. Les deux textes de référence sont :
+> `elixir-commande/legal/confidentialite.md` (politique de confidentialité et mentions légales) et
+> `elixir-commande/legal/supprimer-mon-compte.md` (page publique « Supprimer mon compte »).
+> Ce fichier sert à les valider : il dit d'où ils viennent, ce que le code fait réellement, et quels choix de rédaction engagent la société (parties C et D).
+> Mis à jour le 22/12/2026 au soir, d'après le code de la branche `appli-stores` : commits 1a2be1f et de1397e, plus le lot 8, écrit dans l'arbre de travail et **pas encore commité**. Réaligné le même soir sur le code et sur les deux textes, après les corrections de la revue du lot 8, puis de nouveau après le second recontrôle du même soir : les points réglés portent la mention « corrigé le 22/12/2026 ». Rien n'est poussé ni en ligne.
+> Le 22/12/2026 au soir, la présidente a répondu sur cinq points des deux textes (reportés dans la partie G : points 3, 5, 9, 10, 12 et 21, pour la part indiquée à chacun), sur la procédure interne (partie F), sur la vérification de l'envoi d'e-mails (partie G, point 1) et sur les comptes développeur (partie G, point 3). Ses réponses sont reportées telles quelles. Plus tard le même soir, elle a répondu sur le compte Apple : il est aujourd'hui de type Individuel, et elle a décidé de le faire convertir en compte Organisation au nom de la société PHICO SAS (partie C, C3 ; partie G, point 3). La demande n'est pas encore envoyée à Apple, qui peut la refuser. Les deux textes ne sont pas validés en entier pour autant : tout autre point garde son marqueur.
 
 Conventions de lecture :
 
-- **[À COMPLÉTER PAR ELIXIR : …]** : information que le code ne donne pas (identité juridique, hébergeurs, durées, noms). Rien n'a été inventé à la place.
-- **[À VALIDER PAR LE CONSEIL : …]** : rédaction proposée sur un point de droit, à confirmer.
-- **« prévu »** : décrit dans la conception, mais pas encore écrit dans le code à la date du relevé. Le texte publié ne doit l'affirmer que lorsque ce sera fait (liste en partie B, tableau 2).
+- **[À VALIDER PAR ELIXIR : …]** : choix déjà écrit dans l'un des deux textes. Il engage la société. Il est à confirmer avant la mise en ligne, avec le conseil de la société pour les points de droit.
+- **[À COMPLÉTER PAR ELIXIR : …]** : fait que le code ne donne pas. Rien n'a été inventé à la place.
+- **Décidé par la présidente le 22/12/2026 : …** : réponse de la présidente, reportée telle quelle. Elle remplace le marqueur qu'elle tranche. Un point qu'elle ne couvre pas garde son marqueur.
+- Les deux textes source ne portent aucun marqueur, et ne doivent pas en porter : le contrôle des pages (`elixir-commande/scripts/test-pages-legales.mjs`) refuse une page qui contient « [À ». Une correction se fait donc dans le texte source lui-même, pas ici.
 
-Sommaire : A. Mode d'emploi — B. Ce que le code établit — C. Brouillon 1, politique de confidentialité — D. Brouillon 2, page « Supprimer mon compte » — E. Textes courts de l'application — F. Procédure interne à écrire — G. Points que seule la société peut trancher — H. Sources et limites.
+Sommaire : A. Mode d'emploi — B. Ce que le code établit — C. Politique de confidentialité : choix de rédaction à confirmer — D. Page « Supprimer mon compte » : choix de rédaction à confirmer — E. Textes courts de l'application — F. Procédure interne — G. Points que seule la société peut trancher — H. Sources et limites.
 
 ---
 
 ## A. Mode d'emploi
 
-**Où publier.** Deux pages publiques du site, lisibles sans se connecter, à une adresse stable :
-[À COMPLÉTER PAR ELIXIR : adresse de la page « Politique de confidentialité »] et
-[À COMPLÉTER PAR ELIXIR : adresse de la page « Supprimer mon compte »].
-Google exige une adresse active, publique, non limitée à un pays, qui ne soit pas un PDF et dont le contenu ne puisse pas être modifié par un visiteur, avec un titre qui dise « politique de confidentialité » et un contact pour les questions de confidentialité. La société nommée sur la fiche du store doit figurer dans le texte.
+**Où sont les textes.**
 
-**Où mettre les liens.**
+| Page | Texte source (à modifier pour corriger) | Titre affiché | Adresse proposée |
+|---|---|---|---|
+| Politique de confidentialité et mentions légales | `elixir-commande/legal/confidentialite.md` | « Politique de confidentialité et mentions légales » | `https://elixir-commande.expepharma.com/confidentialite/` |
+| Supprimer mon compte | `elixir-commande/legal/supprimer-mon-compte.md` | « Supprimer mon compte » | `https://elixir-commande.expepharma.com/supprimer-mon-compte/` |
+
+[À VALIDER PAR ELIXIR : ces deux adresses. Elles sont sur le domaine « expepharma.com », alors que la société nommée dans les textes est Elixir Pharma. Depuis la réponse de la présidente du 22/12/2026 au soir, ce même domaine est aussi celui que PHICO SAS utilisera pour sa demande à Apple (partie G, point 3).]
+
+**Comment les pages sont produites.**
+
+- À chaque construction du site (`npm run build`), le module `elixir-commande/scripts/pages-legales-plugin.mjs` lit les deux textes et le gabarit `elixir-commande/legal/gabarit.html`, puis écrit les deux pages.
+- Pour corriger une phrase : modifier le texte source, reconstruire, remettre en ligne. Il n'y a rien d'autre à toucher.
+- Les pages s'ouvrent sans se connecter à un compte et sans l'application (il faut seulement un accès à Internet). Elles ne contiennent aucun programme et n'appellent aucun autre site : les polices sont servies par le site lui-même.
+- Le rendu garde les titres, les paragraphes, les listes, les tableaux, le gras et trois sortes de liens : vers une page du site, vers un e-mail, vers un téléphone. Un lien vers un autre site est affiché en texte simple.
+- Chaque page porte un lien « ← Retour à la commande » et un lien vers l'autre page. Le pied de page rappelle l'e-mail, le téléphone, le RCS et l'adresse.
+- Les deux pages demandent aux moteurs de recherche de ne pas les référencer (gabarit et `netlify.toml`). On les ouvre par leur adresse ; elles ne sortent pas dans une recherche.
+- **Elles n'existeront en ligne qu'après la mise en production, que seule la présidente décide.** Tant que ce n'est pas fait, les deux adresses n'affichent pas ces pages. D'après la règle de repli du site (`elixir-commande/netlify.toml` et `public/_redirects` : toute adresse inconnue renvoie la page d'accueil), elles affichent aujourd'hui l'écran de connexion, sans message d'erreur. Une adresse qui « répond » ne prouve donc rien : il faut lire le titre de la page. Non essayé en ligne.
+
+**Ce que Google demande à la page de politique** (relevé du 22/12/2026, partie H) : une adresse active, publique, non limitée à un pays, qui ne soit pas un PDF et dont le contenu ne puisse pas être modifié par un visiteur ; un titre qui dise « politique de confidentialité » ; un contact pour les questions de confidentialité ; la société nommée sur la fiche du store citée dans le texte.
+
+**Où sont les liens.**
 
 | Emplacement | Politique de confidentialité | Supprimer mon compte |
 |---|---|---|
 | Fiche App Store (App Store Connect) | Champ « URL de la politique de confidentialité » | — (Apple demande le parcours dans l'application) |
 | Fiche Google Play (Play Console) | Champ « Règles de confidentialité » | Formulaire « Sécurité des données », questions sur la suppression : adresse de la page |
-| Dans l'application | Écran de connexion (avant la saisie de l'e-mail) et « Mon compte » — prévu | « Mon compte » : « Demander la suppression de mon compte et de mes données » — prévu |
-| Page affichée sans connexion (`www/hors-ligne.html`) | Recommandé par la relecture réglementaire ; aujourd'hui la page ne porte que le nom, l'e-mail et le téléphone | — |
+| Écran de connexion | Lien « Mentions légales et confidentialité », en bas de la carte, visible avant toute saisie. Dans l'application, il n'est pas affiché à l'étape du code. | — (la page de politique renvoie à la page de suppression) |
+| Panneau « Mon compte » | Lien « Mentions légales et confidentialité », à l'ouverture du panneau (pas à l'étape de confirmation ni après l'envoi) | Section « Supprimer mon compte » ; à l'étape de confirmation, lien « En savoir plus » vers la page publique |
+| Les deux pages publiques | Lien vers l'autre page, en pied de page et dans le texte | Idem |
+| Page affichée sans réseau (`elixir-appli/www/hors-ligne.html`) | Aucun lien : elle ne porte que l'e-mail et le téléphone. Le contrôle de la coquille n'y admet que ces deux sortes de liens. | — |
 
-**À noter.** Le site de commande n'a aujourd'hui ni page de politique de confidentialité, ni mentions légales, ni parcours de suppression de compte (recherche dans `elixir-commande/src` : seuls existent l'encart « Vos données » des notifications et celui de l'assistant). Ces deux pages sont donc à créer, pas à mettre à jour.
+**Comment ouvrir « Mon compte ».** Sur un écran de moins de 1 024 points de large (téléphone, application sur téléphone, tablette tenue en hauteur) : menu ☰, groupe « MON COMPTE », entrée « Compte et confidentialité ». Sur un écran plus large (ordinateur, mais aussi grande tablette tenue en largeur) : il n'y a ni menu ☰ ni entrée « Compte et confidentialité » ; on passe par le bouton rond de l'en-tête, à côté du nom de la pharmacie, juste avant le bouton de déconnexion. Ce bouton est une icône (une silhouette), sans libellé visible : « Mon compte » n'apparaît qu'au survol. Le panneau ne s'ouvre ni dans l'administration, ni pendant une saisie faite par Elixir pour une pharmacie ; le serveur refuse de toute façon la demande d'un administrateur.
+
+**Dans l'application, les liens ouvrent la page dans la même fenêtre** ; on revient par « ← Retour à la commande », qui recharge l'application (la session est gardée ; si l'on venait de l'étape de confirmation, il faut rouvrir « Mon compte »). Une fois la demande enregistrée, l'appareil est déconnecté : il n'y a plus de lien vers les pages à cet écran. Sur le site, ils ouvrent un nouvel onglet. Rien de cela n'a été essayé sur un téléphone.
+
+**À noter.** Le site n'a toujours pas de conditions générales de vente. Les mentions légales, elles, sont maintenant à la fin de la page de politique.
 
 ---
 
-## B. Ce que le code établit (relevé du 22/12/2026)
+## B. Ce que le code établit (relevé du 22/12/2026, soir)
 
 ### Tableau 1 — Faits vérifiés dans le code
 
-Les chemins sont relatifs à la racine du dépôt.
+Sauf quand ils commencent par `elixir-appli/` ou `elixir-commande/`, les chemins se lisent depuis `elixir-commande/` ; un nom de fichier seul est dans `elixir-commande/netlify/functions/`. Les lignes marquées « lot 8 » sont écrites, mais pas commitées et pas en ligne.
 
 | Sujet | Ce que fait le code | Preuve |
 |---|---|---|
-| Connexion | Adresse e-mail, puis code à 6 chiffres. Le code n'est envoyé que si l'adresse figure sur une fiche cliente. Le compte de connexion est créé au premier code. Pour une adresse inconnue, l'écran affiche « Pharmacie non reconnue » et un lien « Devenez client » vers un formulaire de demande d'accès, qui s'ouvre hors de l'application et qui est hébergé par un tiers (Asana). | `elixir-commande/netlify/functions/pharmacy-otp-send.js`, `pharmacy-otp-verify.js`, `elixir-commande/src/App.jsx` (étape « new_client ») |
-| Identité de l'officine | Nom, code CIP, adresse, code postal, ville, téléphone, adresse e-mail : copiés de la fiche cliente du logiciel de gestion. Rien de cela n'est saisi dans l'application. | `elixir-commande/netlify/functions/_pharmacies.js` |
-| Session sur le téléphone | Jetons de session, adresse e-mail, nom et CIP de l'officine, panier en cours, copie de la liste des favoris, préférences d'affichage : gardés dans le stockage de l'application. Si les notifications sont activées : l'identifiant de notification du téléphone et un secret propre à l'appareil, gardés dans les préférences de l'application (`src/natif/notifications-natif.js`). La déconnexion efface les jetons, l'adresse, le nom et le CIP, et vide le panier ; la copie des favoris et les préférences restent sur le téléphone. | `elixir-commande/src/App.jsx` (`handleLogout`, `favKey`) |
-| Limite d'essais | L'adresse IP sert à compter les demandes de code et les codes erronés ; elle est gardée sous forme d'empreinte, pas en clair ; les compteurs de plus d'un jour sont effacés par un ménage qui ne passe pas à heure fixe. | `elixir-commande/netlify/functions/rate-limit.js` |
-| Commandes | Enregistrées au nom du compte vérifié (nom, e-mail, CIP, lignes, prix, date), transmises par e-mail à l'équipe, puis vers le portail PharmaML et le logiciel de gestion. | `order-save.js`, `send-email.js`, `submit-order.js` |
+| Connexion | Adresse e-mail, puis code à 6 chiffres. Le code n'est envoyé que si l'adresse figure sur une fiche cliente. Le compte de connexion est créé au premier code. Il n'y a pas de mot de passe. | `elixir-commande/netlify/functions/pharmacy-otp-send.js`, `pharmacy-otp-verify.js` |
+| « Devenir client » (lot 8) | Bouton « Pas encore client ? Devenir client » sous « Continuer → », visible avant toute saisie. Par ce bouton, l'écran s'intitule « Devenir client » et l'adresse déjà saisie n'est pas effacée. Le même écran s'affiche, sous le titre « Pharmacie non reconnue », pour une adresse inconnue. « ← Retour », comme le bouton Retour d'Android, ramène à l'étape de l'e-mail. Dans l'application : seulement l'e-mail et le téléphone d'Elixir. Sur le site : un bouton vers un formulaire en ligne hébergé par un tiers (Asana), qui s'ouvre dans un nouvel onglet. | `elixir-commande/src/App.jsx` (étape « new_client ») |
+| Liens vers la politique (lot 8) | « Mentions légales et confidentialité » : en bas de la carte de connexion (dans l'application : pas à l'étape du code), et dans le panneau « Mon compte ». | `src/App.jsx`, `src/compte/PanneauCompte.jsx` |
+| Panneau « Mon compte » (lot 8) | Montre le nom de l'officine, l'adresse e-mail, le code CIP, l'entrée « Notifications » (seulement si les notifications sont proposées à l'officine), le lien vers la politique et la section « Supprimer mon compte ». | `src/compte/PanneauCompte.jsx`, `src/compte/entree.jsx` |
+| Demande de suppression, côté écran (lot 8) | Bouton « Supprimer mon compte », puis texte d'explication, case à cocher, bouton « Envoyer ma demande de suppression », grisé tant que la case n'est pas cochée. L'appel est borné à 20 secondes, et le panneau a sa propre borne de 22 secondes, qui couvre aussi le renouvellement de session ; pendant l'envoi, le panneau ne se ferme pas et « Se déconnecter » attend la réponse. L'écran affiche « Demande enregistrée (n° …) ». Dès que la demande est enregistrée, l'appareil est déconnecté et retiré des notifications, et le panier quitte l'appareil en même temps que la session, sans attendre « Terminer » (corrigé le 22/12/2026 : auparavant, seulement à la fermeture du message). Le message reste affiché jusqu'à sa fermeture, qui ramène à l'écran de connexion : il ne se referme ni par Échap ni par un clic à côté, seulement par le bouton « Terminer », la croix du panneau ou le bouton Retour d'Android. Session expirée : bouton « Se reconnecter ». Demande refusée pour ce compte (administrateur, compte sans fiche) : message propre. Dans l'application, si le panneau ne se charge pas : message et bouton « Recharger » (partie E). | `src/compte/PanneauCompte.jsx`, `src/compte/etats.js`, `src/compte/entree.jsx`, `src/App.jsx` (`deconnecterAppareil`, `handleLogout`, `enregistrerSuppression`, `fermerCompte`) |
+| Demande de suppression, côté serveur (lot 8) | Réservée à une pharmacie connectée (ni administrateur, ni compte sans fiche). La fonction envoie un e-mail à l'équipe, puis un accusé de réception à la pharmacie, avec un numéro `SUP-AAAAMMJJ-XXXX`. **Elle ne supprime rien et ne ferme pas l'accès** : l'adresse peut se reconnecter tant que l'équipe n'a pas traité la demande. Six essais au plus par 10 minutes. | `netlify/functions/compte-suppression.js`, `scripts/test-compte-suppression.mjs` |
+| Marque anti-doublon (lot 8) | Avant l'e-mail à l'équipe, la base note une marque provisoire (numéro, date) sous une empreinte de l'adresse (jamais l'adresse en clair) ; la marque devient définitive quand cet e-mail est parti. Si la lecture de la marque échoue, la fonction continue, mais n'écrit aucune marque avant l'envoi, pour ne pas écraser une marque définitive par une provisoire. Après un échec connu de l'e-mail à l'équipe (un refus du prestataire, par exemple : tout échec autre qu'un délai dépassé), la marque provisoire est réécrite avec « echec » et le verrou de 10 secondes est levé : un nouvel essai, même 2 secondes après, est tenté sous le même numéro. Ce verrou (demande refusée, « réessayez dans un instant ») ne joue plus que lorsqu'un autre appel est en cours ou que l'issue du précédent est inconnue (délai dépassé) ; après 10 secondes, la demande reprend le même numéro. Pendant 30 jours après une marque définitive, une nouvelle demande de la même adresse n'ouvre pas de nouvelle demande : l'équipe reçoit un e-mail de rappel portant le même numéro (pas dans les 10 premières minutes qui suivent la demande, où l'écran affiche seulement « déjà enregistrée » ; ensuite, au plus un par 24 heures), la pharmacie ne reçoit pas de nouvel accusé, l'écran répond « Votre demande n° … du … est déjà enregistrée. » et l'appareil est déconnecté comme la première fois. Si ce rappel ne part pas : réponse 503, l'écran affiche « Votre demande n° … est déjà enregistrée. Nous n'avons pas pu prévenir l'équipe de votre nouvelle demande : réessayez dans un instant, ou écrivez à pharmacien@elixirpharma.fr. » et l'appareil reste connecté. Risque accepté, écrit dans le code : deux appels à la même milliseconde peuvent encore donner deux numéros et deux e-mails à l'équipe (pas de verrou en base). Aucun effacement de cette marque n'est prévu dans le code. | `compte-suppression.js`, `_compte-suppression.js`, `_kv.js` |
+| E-mails de la demande (lot 8) | Envoyés par Resend. L'e-mail à l'équipe porte le numéro, la date, l'adresse, le nom, le CIP, l'origine (appli iPhone, appli Android ou site) et la liste « À faire » de sept lignes (partie F). L'e-mail de rappel porte le numéro et la date de la première demande, l'adresse, le CIP et l'origine, et prévient qu'il n'y a pas plus d'un rappel par 24 heures. Si l'e-mail à l'équipe ne part pas, la demande est refusée et l'écran le dit. Si seul l'accusé ne part pas, l'écran dit de garder le numéro. Le journal de la fonction ne contient ni l'adresse ni le CIP ; chaque refus y porte son statut et son motif (valeurs fermées), sauf l'échec de l'e-mail à l'équipe, noté par son numéro et sa cause seulement ; pour un envoi manqué, il note une cause prise dans une liste fermée (`cle_absente`, `reseau`, `http_nnn`, `delai`, `exception`, `refus`, `en_cours`), jamais le message du prestataire ; il note « marque: non_ecrite » si l'écriture de la marque définitive échoue. | `compte-suppression.js`, `_compte-suppression.js`, `_gp-mail.js` |
+| Compte de relecture (lot 8) | La demande est une demande d'exemple : rien n'est envoyé ni écrit, le numéro affiché est fictif (« SUP-EXEMPLE »), le message d'exemple est écrit en français et en anglais, le relecteur est seulement déconnecté, à la fermeture du message, et peut se reconnecter avec la même adresse. | `netlify/functions/demo.js`, `src/demo/routes.js`, `docs/compte-demonstration.md` |
+| Pages publiques (lot 8) | Deux pages produites à la construction à partir des deux textes source (partie A). Sur un écran de moins de 640 points de large, chaque ligne de tableau s'affiche en fiche. Le contrôle des pages refuse une page qui nomme un système de téléphone, ou qui sépare un nombre de son unité par une espace ordinaire (depuis le 22/12/2026, les deux textes y portent une espace insécable). | `scripts/pages-legales-plugin.mjs`, `legal/gabarit.html`, `vite.config.js`, `scripts/test-pages-legales.mjs` |
+| Identité de l'officine | Nom, code CIP, adresse, code postal, ville, téléphone, adresse e-mail : copiés de la fiche cliente du logiciel de gestion. Rien de cela n'est saisi dans l'application. | `netlify/functions/_pharmacies.js` |
+| Session sur l'appareil | Jetons de session, adresse e-mail, nom et CIP de l'officine, panier en cours, copie de la liste des favoris, préférences d'affichage. Si les notifications sont activées dans l'application : l'identifiant de notification du téléphone et un secret propre à l'appareil. La déconnexion efface les jetons, l'adresse, le nom et le CIP, vide le panier et retire l'appareil des notifications. Quand une demande de suppression est enregistrée, la session et le panier quittent l'appareil aussitôt, sans attendre « Terminer ». **La copie des favoris et les préférences restent sur l'appareil** ; les deux textes le disent depuis le 22/12/2026. Deux restes connus, non corrigés : sur le site seulement, l'adresse e-mail reste dans une clé de stockage du navigateur liée à la présentation de l'assistant ; un renouvellement de session déjà parti peut réécrire les jetons juste après la déconnexion. | `src/App.jsx` (`deconnecterAppareil`, `handleLogout`, `enregistrerSuppression`, `favKey`), `src/natif/notifications-natif.js` |
+| Documents ouverts dans l'application | Un document ouvert est copié sur le téléphone le temps de la lecture. Les copies sont effacées à la déconnexion et à chaque démarrage de l'application. | `src/natif/documents.js`, `src/natif/demarrage-natif.js`, `src/App.jsx` |
+| Limite d'essais | L'adresse IP sert à compter les demandes de code et les codes erronés ; elle est gardée sous forme d'empreinte, pas en clair ; les compteurs de plus d'un jour sont effacés par un ménage qui ne passe pas à heure fixe. | `netlify/functions/rate-limit.js` |
+| Commandes | Enregistrées au nom du compte vérifié (nom, e-mail, CIP, lignes, prix, date), transmises par e-mail à l'équipe, puis vers le portail de transmission des commandes et le logiciel de gestion. | `order-save.js`, `send-email.js`, `submit-order.js` |
 | Suivi et documents | Commandes, lots, factures, avoirs et bons de livraison lus dans le logiciel de gestion, pour la seule fiche de l'officine. États de paiement et soldes ne sont pas lus. Chaque téléchargement passe par une autorisation courte (15 minutes) et un compteur journalier. | `mes-commandes.js`, `chat-fichier.js` |
 | Favoris | Liste de codes produits, rattachée à la **fiche de l'officine** (pas à une adresse e-mail). | `favoris.js`, `elixir-commande/sql/favoris.sql` |
-| Retour en stock | Produit demandé, CIP de l'officine, adresse e-mail, dates ; e-mail d'avertissement ; journal des passages gardé 60 jours. | `restock-alert.js`, `_restock.js` |
-| Recherches | Mots saisis, CIP de l'officine, nombre de résultats, produit choisi, ajout au panier. Aucune purge trouvée. | `search-track.js`, `elixir-commande/src/components/OrderEntry.jsx` |
-| Suggestions « À renouveler » | Fréquence et quantité moyenne par produit, calculées à partir des commandes de l'officine. | `_renouveler.js`, table `pharmacy_patterns` (`supabase-migrations.sql`) |
-| Classement des officines | Pour chaque officine : un profil d'achat (par exemple « régulier », « dormant »), une note, le nombre de commandes, le montant total, le panier moyen, le nombre de produits différents, l'ancienneté de la dernière commande. Calculé à partir des commandes, lu par l'administration seulement. | `ml-recommend.js` (`computeSegments`, table `ec_pharmacy_segments`) |
+| Retour en stock | Produit demandé, CIP de l'officine, adresse e-mail, dates ; e-mail d'avertissement ; journal des passages gardé 60 jours. Une demande déjà avertie est marquée, pas effacée : aucun effacement automatique de ces demandes n'a été trouvé. La pharmacie peut retirer elle-même une alerte. | `restock-alert.js`, `_restock.js` |
+| Recherches | Mots saisis, CIP de l'officine, nombre de résultats, produit choisi, ajout au panier. Aucun effacement trouvé. | `search-track.js`, `src/components/OrderEntry.jsx` |
+| Suggestions « À renouveler » | Fréquence et quantité moyenne par produit, calculées à partir des commandes de l'officine. | `_renouveler.js`, table `pharmacy_patterns` |
+| Classement des officines | Pour chaque officine : un profil d'achat (par exemple « régulier », « dormant »), une note, le nombre de commandes, le montant total, le panier moyen, le nombre de produits différents, l'ancienneté de la dernière commande. Calculé à partir des commandes, lu par l'administration seulement. | `ml-recommend.js` (table `ec_pharmacy_segments`) |
 | Commandes groupées | Accessibles dans l'application ; seul l'import d'un fichier y est masqué. | `src/components/GroupOrders.jsx` |
-| Aide au choix d'un fauteuil roulant | L'écran demande une largeur mesurée « patient assis », ou un poids et une taille. Le calcul se fait sur le téléphone : seul le produit choisi va au panier, rien d'autre n'est envoyé ni enregistré. | `src/components/WheelchairOrder.jsx`, `src/wheelchair-logic.js` |
-| Notifications | Par appareil activé : identifiant technique remis par Apple ou Google, adresse e-mail du compte, CIP et nom de l'officine, libellé de l'appareil, alertes choisies, dates d'activation, de dernière ouverture, de dernier envoi, dernière erreur. Quatre alertes : retour en stock, commandes et réclamations, informations, offres et nouveautés. **Aujourd'hui, l'activation coche les quatre, offres comprises** (`CATEGORIES_DEFAUT`) ; la conception prévoit les offres décochées dans l'application (tableau 2). Dix appareils au plus par officine. Jeton jamais écrit dans les journaux. | `sql/push-schema.sql`, `push-abonnement.js`, `_push-natif.js`, `src/notifications/regles.js` |
-| Acheminement des notifications | iPhone : service de notifications d'Apple. Android : Firebase Cloud Messaging de Google. | `_push-natif.js` (adresses `api.push.apple.com`, `fcm.googleapis.com`) |
-| Conservation des notifications | Appareil supprimé à la désactivation, au retrait, quand Apple ou Google le déclare introuvable, après 12 mois sans ouverture, ou quand l'adresse n'est plus rattachée à l'officine. Historique des envois et événements de suivi reçus de l'entrepôt (commande, réclamation) : 90 jours. Messages composés par Elixir : 12 mois. | `push-menage.js`, `docs/notifications.md` § 8 |
+| Aide au choix d'un fauteuil roulant | L'écran demande une largeur mesurée « patient assis », ou un poids et une taille. Le calcul se fait sur l'appareil : seul le produit choisi va au panier, rien d'autre n'est envoyé ni enregistré. | `src/components/WheelchairOrder.jsx`, `src/wheelchair-logic.js` |
+| Notifications | Par appareil activé : identifiant technique remis par Apple ou Google ou, sur le site, par le service de notification du navigateur, adresse e-mail du compte, CIP et nom de l'officine, libellé de l'appareil, alertes choisies, dates d'activation, de dernière ouverture, de dernier envoi, dernière erreur. Quatre alertes : retour en stock, commandes et réclamations, informations, offres et nouveautés. **Dans l'application, l'activation laisse « Offres et nouveautés » désactivée**, et l'écran le dit. **Sur le site, l'activation coche les quatre alertes, offres comprises.** Dix appareils au plus par officine. | `sql/push-schema.sql`, `push-abonnement.js`, `src/notifications/regles.js`, `src/notifications/Notifications.jsx` |
+| Acheminement des notifications | iPhone : service de notifications d'Apple. Android : Firebase Cloud Messaging de Google. Site : service de notification du navigateur. Jamais essayé sur un vrai téléphone. | `_push-natif.js`, `src/notifications/client.js` |
+| Conservation des notifications | Appareil supprimé à la désactivation, à la déconnexion, au retrait, quand le service de notification le déclare introuvable, après 12 mois sans ouverture, ou quand l'adresse n'est plus rattachée à l'officine. Historique des envois et événements de suivi : 90 jours. Messages composés par Elixir : 12 mois. | `push-menage.js`, `docs/notifications.md` § 8 |
+| Encart « Vos données » des notifications | Adapté à l'application. Il cite les mêmes données et la même durée de 12 mois que la politique, plus un secret propre à l'appareil, que la politique ne cite pas. Les deux textes sont à relire ensemble. | `src/notifications/Notifications.jsx` |
 | Justificatif | L'officine coche une attestation (« cette commande répond au besoin d'un patient en France ») et, pour certains laboratoires, une case « renouvellement ». Selon le laboratoire, elle joint, obligatoirement ou non, une **ordonnance dont elle a masqué l'identité du patient** (photo ou PDF, trois au plus). Le masquage est déclaré par l'officine, il n'est pas contrôlé ; médicament, posologie, date et prescripteur restent lisibles. Le fichier est gardé 90 jours dans la base du site (2 jours s'il n'est rattaché à aucune commande), joint au bon de commande dans le logiciel de gestion, et envoyé par e-mail au laboratoire avec le nom, le CIP et l'adresse de l'officine, la référence et le détail de la commande. | `src/components/JustifCartBlock.jsx`, `_lab-justif.js` |
-| E-mails | Retour en stock et e-mail de secours des notifications : Resend. E-mail de commande à l'équipe : EmailJS. E-mail au laboratoire : envoyé par le logiciel de gestion. Les e-mails de retour en stock et de secours appellent une police de caractères hébergée par Google, chargée à l'ouverture si la messagerie l'autorise. | `_restock.js`, `_push-messages.js`, `send-email.js`, `_lab-justif.js` |
-| Avis de nouvelle commande | Si une adresse d'avis est réglée sur le serveur, chaque commande y envoie le nom et l'adresse e-mail de l'officine, le montant et le nombre de lignes. Le réglage n'a pas été lu : on ne sait ni s'il est en service ni chez qui. | `order-save.js` (`NOTIFY_WEBHOOK_URL`) |
-| Journaux gardés dans la base | Chaque transmission de commande laisse une ligne de journal (numéro, nom de l'officine, résultat) : aucune purge trouvée. Les comptes retirés par la synchronisation sont recopiés dans une sauvegarde datée : aucune purge trouvée. | `submit-order.js`, `pharmacy-sync-now.js` |
+| E-mails | Retour en stock, e-mail de secours des notifications, e-mails de la demande de suppression : Resend. E-mail de commande à l'équipe : EmailJS. E-mail au laboratoire : envoyé par le logiciel de gestion. Code de connexion : demandé au service de connexion de Supabase ; le relais qui l'achemine n'apparaît pas dans le code. Les e-mails de retour en stock et de secours appellent une police de caractères hébergée par Google ; ceux de la demande de suppression n'en appellent pas. | `_restock.js`, `_push-messages.js`, `send-email.js`, `_lab-justif.js`, `pharmacy-otp-send.js`, `_compte-suppression.js` |
+| Avis de nouvelle commande | Si une adresse d'avis est réglée sur le serveur (`NOTIFY_WEBHOOK_URL`), chaque commande y envoie le nom et l'adresse e-mail de l'officine, le montant et le nombre de lignes. Le réglage n'a pas été lu : on ne sait ni s'il est en service ni chez qui. | `order-save.js` |
+| Journaux gardés dans la base | Chaque transmission de commande laisse une ligne de journal (numéro, nom de l'officine, résultat) : aucun effacement trouvé. Les comptes retirés par la synchronisation sont recopiés dans une sauvegarde datée : aucun effacement trouvé. | `submit-order.js`, `pharmacy-sync-now.js` |
+| Synchronisation des comptes | Elle recrée la liste des comptes à partir des fiches clientes, et **garde les anciennes adresses d'une officine restée cliente**. Elle ne retire que les comptes dont la fiche n'est plus cliente. | `pharmacy-sync-now.js` |
 | Hébergement | Site et services : Netlify. Base de données et service de connexion : Supabase. | `netlify.toml`, variables `SUPABASE_*` lues par les fonctions |
 | Images et vidéos de tiers | Certaines fiches affichent une vignette et, au clic, une vidéo YouTube en mode « sans cookie » ; quelques images viennent du site d'un fabricant. La photo d'un produit est lue à l'adresse enregistrée sur sa fiche : base du site, ou serveur d'un tiers quand l'administration a repris la photo d'une banque d'images. | `src/components/ProductMedia.jsx`, `src/wheelchair-media.js`, `product-upload-image.js` |
-| Publicité, mesure d'audience | Aucun outil de publicité ni de mesure d'audience d'un tiers dans le site ni dans la coquille (recherche négative). Les seules statistiques d'usage sont celles qu'Elixir tient elle-même sur les recherches (ligne « Recherches » : mots les plus cherchés, recherches sans résultat, part des recherches suivies d'un ajout au panier). Manifeste de confidentialité Apple : aucun suivi, et **aucun type de donnée collectée déclaré à ce jour** (liste vide). | `elixir-commande/package.json`, `elixir-appli/package.json`, `search-track.js`, `ios/App/App/PrivacyInfo.xcprivacy` |
+| Publicité, mesure d'audience | Aucun outil de publicité ni de mesure d'audience d'un tiers dans le site ni dans la coquille (recherche négative). Les seules statistiques d'usage sont celles qu'Elixir tient elle-même sur les recherches. | `elixir-commande/package.json`, `elixir-appli/package.json`, `search-track.js` |
+| Manifeste de confidentialité de l'iPhone | Aucun suivi. Neuf types de données déclarés : adresse e-mail, identifiant d'utilisateur, identifiant d'appareil, historique d'achats, historique de recherche, interactions avec les produits, photos ou vidéos, autres contenus de l'utilisateur, santé. | `elixir-appli/ios/App/App/PrivacyInfo.xcprivacy` |
 | Autorisations iPhone | Un seul texte de demande déclaré : l'appareil photo, en français. L'autorisation des notifications est demandée par le système, sans texte à déclarer. | `elixir-appli/ios/App/App/Info.plist` |
-| Autorisations Android | Internet, état du réseau, vibration, appareil photo, notifications, et deux autorisations techniques de la messagerie de Google. Ni position, ni contacts, ni micro, ni stockage. | Manifeste fusionné d'une compilation d'essai (`android/app/build/intermediates/merged_manifests/debug`) |
+| Autorisations Android | Internet, état du réseau, vibration, appareil photo, notifications, et deux autorisations techniques de la messagerie de Google. Ni position, ni contacts, ni micro, ni stockage. | Manifeste fusionné d'une compilation d'essai |
 | Firebase sur Android | Démarrage automatique de la messagerie désactivé, collecte d'analyse désactivée. | `elixir-appli/android/app/src/main/AndroidManifest.xml` |
 | Sauvegarde Android | Sauvegarde Google et transfert vers un autre téléphone exclus pour toutes les données de l'application. | `AndroidManifest.xml`, `res/xml/data_extraction_rules.xml` |
-| Lecteur de code-barres sur Android | La coquille embarque la bibliothèque ML Kit de Google (lecture faite sur le téléphone, modèle inclus dans l'application). | `node_modules/@capacitor/barcode-scanner/android/build.gradle` |
-| Assistant, administration, CRM | Masqués ou inaccessibles dans l'application ; l'import de fichier des commandes groupées aussi. | `src/App.jsx`, `src/components/GroupOrders.jsx`, `index.html`, `src/styles/tokens.css` |
+| Lecteur de code-barres | Écrit. Bouton rond à icône dans la barre de recherche et dans « Saisie » ; le code lu remplit la recherche. Sur Android, la coquille embarque la bibliothèque ML Kit de Google (lecture faite sur le téléphone). | `src/natif/scanner.js`, `src/components/natif/BoutonScanner.jsx` |
+| Assistant, administration, accès API | Masqués ou inaccessibles dans l'application ; l'import de fichier des commandes groupées aussi. Sur le site, l'assistant affiche un encart « Vos données » et l'accès par API fait accepter des conditions d'utilisation. | `src/App.jsx`, `src/components/AssistantPanel.jsx`, `src/components/AccesApi.jsx` |
 
-### Tableau 2 — Prévu par la conception, pas encore écrit
+### Tableau 2 — Ce qui reste réellement à écrire
 
-Les deux brouillons décrivent l'application telle qu'elle sera soumise. Ces points doivent exister avant la publication, sinon les phrases correspondantes seraient fausses.
+Ce tableau ne garde que ce qui manque encore. Tout ce qui a été écrit depuis le premier relevé est passé au tableau 1. Trois lignes en ont été retirées, corrigées le 22/12/2026 : la liste « À faire » (elle cite maintenant les justificatifs ; les deux textes ne promettent plus d'effacer les habitudes de commande ni le profil d'achat), l'annulation d'une demande (une demande refaite dans les 30 jours arrive à l'équipe sous forme de rappel) et ce qui reste sur l'appareil après la déconnexion (les deux textes le disent).
 
-Le code de l'application est en cours d'écriture : trois lignes de ce tableau ont changé d'état entre la rédaction et la contre-vérification, le même jour. Ce tableau est donc à refaire juste avant la publication.
-
-| Point | État au 22/12/2026 |
+| Point | État au 22/12/2026, soir |
 |---|---|
-| Lien « Politique de confidentialité » sur l'écran de connexion et dans « Mon compte » | Absent du code |
-| Formulaire « Demander la suppression de mon compte et de mes données » dans « Mon compte » | Absent du code |
-| Suppression effective d'un compte (fonction ou procédure) | Inexistante ; voir partie F |
-| Activation des notifications dans l'application (demande d'autorisation, enregistrement du jeton) | Côté serveur écrit ; côté application écrit dans le travail en cours, à la contre-vérification (`src/natif/notifications-natif.js`), non essayé sur un téléphone |
-| Retrait de l'appareil à la déconnexion, pour l'application | Écrit dans le travail en cours, à la contre-vérification (`src/notifications/entree.jsx`), non essayé sur un téléphone |
-| Lecteur de code-barres, ouverture des documents dans la visionneuse, effacement des copies à la déconnexion | Non écrits côté application |
-| Encart « Vos données » des notifications | Adapté à l'application dans le travail en cours, à la contre-vérification (`src/notifications/Notifications.jsx`) ; à relire avec la politique pour que les deux textes disent la même chose |
-| Alerte « Offres et nouveautés » décochée par défaut dans l'application, avec une phrase d'accord à l'écran | Non écrit : l'activation coche aujourd'hui les quatre alertes (`src/notifications/regles.js`, `CATEGORIES_DEFAUT`). Tant que ce n'est pas fait, la phrase du point 4 de la politique est fausse, et la règle 4.5.4 d'Apple n'est pas respectée |
-| Lien « Devenir client » visible sur l'écran de connexion avant la saisie | Aujourd'hui le lien n'apparaît qu'après la saisie d'une adresse inconnue |
-| Lien vers la politique sur la page affichée sans connexion | Absent de `www/hors-ligne.html` |
+| Suppression effective d'un compte | Aucune fonction ne supprime. C'est une procédure de l'équipe. Décidé par la présidente le 22/12/2026 : elle sera écrite par l'équipe qualité de la société ; elle reste à écrire avant la mise en ligne (partie F). |
+| E-mail qui confirme la suppression | Aucun modèle dans le code. L'équipe l'écrit et l'envoie à la main. Le texte reste à rédiger (partie E). |
+| Effacements automatiques | Aucun pour : les recherches, les habitudes de commande (les deux textes disent maintenant qu'elles sont recalculées tant que des commandes sont conservées), les commandes gardées dans la base du site, le journal de transmission des commandes, la sauvegarde des comptes retirés, les alertes de retour en stock déjà averties, la marque d'une demande de suppression. À écrire une fois les durées fixées par Elixir. |
+| Alerte « Offres et nouveautés » sur le site | Cochée au départ sur le site (elle est désactivée au départ dans l'application). À changer seulement si Elixir le décide (partie C, C17). |
+| Lien vers la politique sur la page affichée sans réseau | Absent, et refusé aujourd'hui par le contrôle de la coquille. À décider. |
+| Version anglaise des deux pages | Inexistante. À décider (partie G). |
+| Conditions générales de vente | Aucune page. |
+| Enregistrement et mise en ligne | Le lot 8 n'est pas commité. Les deux pages n'existent pas en ligne. Aucun essai sur un vrai téléphone. |
 
 ---
 
-## C. BROUILLON 1 — Politique de confidentialité
+## C. Politique de confidentialité — choix de rédaction à confirmer
 
-> Brouillon à valider. Texte à publier une fois les mentions entre crochets complétées.
+Le texte est dans `elixir-commande/legal/confidentialite.md` : 13 points, puis les mentions légales. Il n'est plus recopié ici.
 
-### Politique de confidentialité de l'application « Elixir Pharma »
+Il a été comparé ligne à ligne à l'ancien brouillon de ce fichier. Chaque ligne ci-dessous est un choix qui engage la société, ou un point que l'ancien brouillon laissait ouvert et que le texte tranche ou ne dit plus. Les numéros C1, C2… servent de repères pour la partie G.
 
-*Version du [À COMPLÉTER PAR ELIXIR : date d'entrée en vigueur].*
+### En-tête et point 1 — Qui est responsable
 
-#### 1. Qui est responsable de vos données
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C1 | Titre et premier paragraphe | Une seule page pour l'application et pour le site de commande, mentions légales comprises. | L'ancien brouillon ne couvrait que l'application. Le site a en plus un assistant, un accès par API et un import de fichier (voir C29). | [À VALIDER PAR ELIXIR : une seule page pour l'application et pour le site] |
+| C2 | En-tête | « Dernière mise à jour : décembre 2026. » | Pas de jour. La date doit être celle de la mise en ligne, puis changer à chaque modification du texte. | [À COMPLÉTER PAR ELIXIR : date exacte de la mise en ligne] |
+| C3 | Point 1 et mentions légales | Dénomination, forme, capital, siège, RCS, numéro de TVA. | Repris des mentions légales du site www.elixirpharma.fr. Ces mentions doivent être les mêmes que sur le Kbis et que le nom affiché sur la fiche Google Play ; sur l'App Store, le nom du vendeur sera différent (voir la suite). La présidente a indiqué le 22/12/2026 que le compte Google Play est au nom de la société, de type Organisation, et que le compte Apple n'est pas celui de la société : c'est le compte Apple du prestataire technique de la société, aujourd'hui de type Individuel. La présidente a décidé de le faire convertir en compte Organisation au nom de PHICO SAS, une société distincte d'ELIXIR PHARMA ; la demande n'est pas encore envoyée, et Apple peut la refuser. Apple affiche comme vendeur le nom du titulaire du compte : si Apple accepte la conversion, la fiche de l'App Store affichera « PHICO », et non « ELIXIR PHARMA » ; la fiche Google Play affichera le nom de la société. Il y aura donc deux noms selon le téléphone (partie G, point 3). Le texte ne change pas : l'éditeur du service reste ELIXIR PHARMA ; PHICO SAS n'est que le compte de publication chez Apple, et le texte ne la nomme pas. Le libellé exact du nom affiché sur chaque compte n'a pas été relu à l'écran. | [À VALIDER PAR ELIXIR : identité identique au Kbis et à la fiche Google Play ; sur l'App Store, le vendeur affiché sera « PHICO »] Décidé par la présidente le 22/12/2026 : le compte Apple du prestataire est aujourd'hui de type Individuel ; aucun nouveau compte n'est ouvert ; il sera demandé à Apple de convertir ce compte en compte Organisation au nom de la société PHICO SAS (partie G, point 3). [À VALIDER PAR ELIXIR : mentionner ou non PHICO SAS dans la politique de confidentialité et sur la fiche de l'App Store, puisque le nom du vendeur sera différent de celui de l'éditeur] |
+| C4 | Point 1 et mentions légales | « grossiste-répartiteur pharmaceutique, titulaire de l'autorisation d'établissement pharmaceutique n° 2024_192_5 » délivrée par l'ANSM. | Numéro repris du site vitrine. Il n'a pas été relu sur la décision de l'ANSM. | Décidé par la présidente le 22/12/2026 : le numéro d'autorisation 2024_192_5 est validé. Sa réponse ne porte pas sur le statut : [À VALIDER PAR ELIXIR : statut de grossiste-répartiteur, par le pharmacien responsable] |
+| C5 | Point 1 | Un seul contact pour les données : pharmacien@elixirpharma.fr, 01 86 04 39 95, adresse du siège. | Ce sont les coordonnées générales de la société. | Décidé par la présidente le 22/12/2026 : ces coordonnées sont validées comme contact pour les données personnelles. |
+| C6 | Point 1 | Aucun délégué à la protection des données n'est mentionné. | On ne sait pas s'il y en a un. S'il y en a un, ses coordonnées doivent figurer dans la page. | [À COMPLÉTER PAR ELIXIR : y a-t-il un délégué à la protection des données ? Sinon, qui répond aux demandes ?] |
 
-L'application « Elixir Pharma » est éditée par [À COMPLÉTER PAR ELIXIR : dénomination sociale exacte, forme juridique, capital, adresse du siège, numéro d'immatriculation — identiques au Kbis et au nom affiché sur les fiches App Store et Google Play], [À COMPLÉTER PAR ELIXIR : statut réglementaire exact de l'établissement et autorité qui a délivré son autorisation]. Cette société décide de l'usage des données décrites ici : elle en est le responsable de traitement.
+### Points 2 et 3 — À qui s'adresse le service, quelles données
 
-Pour toute question : pharmacien@elixirpharma.fr — 01 86 04 39 95 — [À COMPLÉTER PAR ELIXIR : adresse postale].
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C7 | Points 2 et 3 | « Il n'enregistre aucune information qui permette d'identifier un patient. » Le justificatif est une ordonnance « que vous anonymisez ». | Le masquage est fait par l'officine et n'est pas contrôlé. Le médicament, la posologie, la date et le prescripteur restent lisibles. La relecture réglementaire juge probable qu'il s'agisse encore de données de santé. La demande de validation qui figurait dans l'ancien brouillon n'est plus dans le texte. | [À VALIDER PAR ELIXIR : qualification écrite du justificatif par le pharmacien responsable et le conseil] |
+| C8 | Point 3, tableau | Liste des données. | Trois précisions de l'ancien brouillon ne sont plus dites : la case « renouvellement » du justificatif ; le compteur des téléchargements de documents ; le fait que les journaux de l'hébergeur peuvent contenir l'adresse e-mail et le code CIP. | [À VALIDER PAR ELIXIR : ces trois omissions] |
+| C9 | Points 3 et 4, recherches | Mots cherchés, CIP, nombre de résultats, produit choisi « et s'il a été ajouté au panier » ; but : repérer les produits cherchés et absents du catalogue. | Le point 3 cite maintenant l'ajout au panier qui suit une recherche, que le code note. Elixir en tire la part des recherches suivies d'un clic sur un produit, puis d'un ajout au panier. Ce but figurait dans l'ancien brouillon ; il n'est toujours pas écrit au point 4. | [À VALIDER PAR ELIXIR : remettre ou non cette précision] |
+| C10 | Points 3 et 4, profil d'achat | Le profil « n'est lu que par l'équipe d'Elixir Pharma » ; il sert à « suivre la relation commerciale ». | L'usage exact de ce classement n'est pas établi par le code. | [À COMPLÉTER PAR ELIXIR : à quoi sert ce profil, et qui le lit] |
+| C11 | Point 3, « Ce que le service ne fait pas » | « aucun outil de publicité ni de mesure d'audience fourni par un tiers ». | Vrai pour ce qu'Elixir a installé. Sur Android, la bibliothèque de lecture de code-barres de Google envoie à Google des informations de diagnostic et d'usage ; le point 7 le dit. | [À VALIDER PAR ELIXIR : garder les deux phrases, et reprendre la même formule dans « Sécurité des données » de Google Play] |
+| C12 | Point 3, fauteuil roulant | « Si ce menu vous est proposé » : mesures saisies, jamais envoyées. | Vérifié dans le code. Reste à savoir si ce menu est bien proposé aux officines, et à en tenir compte dans les réponses « santé » des stores. | [À VALIDER PAR ELIXIR : ce menu est-il proposé aux officines ?] |
 
-Délégué à la protection des données : [À COMPLÉTER PAR ELIXIR : nom et coordonnées du délégué, ou, s'il n'y en a pas, le nom de la personne qui répond aux demandes].
+### Point 4 — Pourquoi, et sur quel fondement
 
-#### 2. À qui s'adresse l'application
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C13 | Point 4, colonne « Fondement » | Les fondements sont affirmés. | L'ancien brouillon les présentait comme une proposition à valider. | [À VALIDER PAR ELIXIR : tous les fondements du tableau, avec son conseil] |
+| C14 | Point 4, justificatif | « Exécution du contrat », sans autre fondement. | Si le justificatif est une donnée de santé (C7), un fondement de plus est nécessaire. | [À VALIDER PAR ELIXIR : fondement du justificatif, selon la réponse à C7] |
+| C15 | Point 4, favoris et retour en stock | « Service rendu à votre demande ». | Ce n'est pas le nom d'un fondement du règlement européen. À rattacher à l'exécution du contrat ou à l'intérêt légitime. | [À VALIDER PAR ELIXIR : fondement des favoris et des alertes de retour en stock] |
+| C16 | Point 4, notifications de suivi | « Votre accord, donné en activant les notifications ». | L'ancien brouillon hésitait entre l'accord et l'intérêt légitime. | [À VALIDER PAR ELIXIR : fondement des notifications de suivi] |
+| C17 | Point 4, offres et nouveautés | « Votre accord. Dans l'application, cette alerte est désactivée au départ : vous seul l'activez. » | Vrai dans l'application. Sur le site, que la page couvre aussi, l'activation coche d'emblée les quatre alertes, offres comprises. | [À VALIDER PAR ELIXIR : garder ce réglage sur le site, ou y désactiver aussi les offres au départ] |
+| C18 | Point 4, sous le tableau | L'e-mail envoyé quand aucun appareil ne reçoit les notifications « n'est jamais une offre commerciale ». | Engagement sur le contenu des e-mails de secours. | [À VALIDER PAR ELIXIR : cet engagement] |
+| C19 | Point 4 | Deux phrases de l'ancien brouillon n'y sont plus : celle sur les décisions automatisées, et « Elixir Pharma ne vend ni ne loue vos données ». | Le texte ne prend donc aucun engagement sur ces deux sujets. Le site applique des règles automatiques à la commande (quantités limitées sur certains produits). | [À VALIDER PAR ELIXIR : ajouter ou non ces deux phrases] |
 
-L'application est réservée aux pharmacies d'officine clientes d'Elixir Pharma et à leurs équipes. Elle ne s'adresse ni au public ni aux mineurs. Les comptes sont ouverts par Elixir Pharma après vérification de l'officine : il n'est pas possible de créer un compte dans l'application. La connexion se fait avec votre adresse e-mail, puis un code à 6 chiffres reçu par e-mail.
+### Points 5 et 6 — Autorisations, ce qui reste sur l'appareil
 
-Si votre adresse n'est pas reconnue, l'écran de connexion vous propose un formulaire de demande d'ouverture de compte. Ce formulaire s'ouvre hors de l'application ; ce que vous y saisissez est décrit au point 7.
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C20 | Point 6 | « Il n'utilise aucun cookie publicitaire. » | Phrase nouvelle. Aucun outil de publicité n'a été trouvé dans le code ; les vidéos sont appelées en mode « sans cookie ». | [À VALIDER PAR ELIXIR : cette phrase] |
+| C21 | Point 6 | « La déconnexion efface la session ; la copie de vos favoris et vos préférences d'affichage restent sur l'appareil. » | Corrigé le 22/12/2026 : le texte dit maintenant ce qui reste sur l'appareil, comme le code (la déconnexion efface les jetons, l'adresse, le nom et le CIP, et vide le panier). Reste connu, non corrigé : sur le site seulement, l'adresse e-mail reste dans une clé de stockage du navigateur liée à la présentation de l'assistant. Sur la sauvegarde, le texte dit maintenant : « Selon le téléphone, la sauvegarde de l'appareil peut contenir les données de l'application. » Corrigé le 22/12/2026 : cette phrase remplace « Lorsque le système du téléphone le permet, les données de l'application sont exclues de sa sauvegarde », et la phrase équivalente du point 10 a été retirée. L'exclusion n'est établie que pour Android ; rien n'est fait pour l'iPhone. | [À VALIDER PAR ELIXIR : laisser ces deux éléments sur l'appareil, ou les faire effacer à la déconnexion] |
 
-L'application sert à commander. Elle n'enregistre aucune information qui permette d'identifier un patient. Deux fonctions touchent toutefois à la situation d'un patient : le justificatif décrit au point 3, que vous anonymisez avant de l'envoyer, et l'aide au choix de la taille d'un fauteuil roulant, dont les mesures ne quittent pas votre téléphone.
+### Point 7 — Qui reçoit les données
 
-#### 3. Les données que nous traitons
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C22 | Point 7 | Les prestataires agissent « pour notre compte et sur nos instructions ». | Cette phrase suppose un contrat de sous-traitance avec chacun. | [À COMPLÉTER PAR ELIXIR : contrat de sous-traitance signé avec chaque prestataire ?] |
+| C23 | Point 7, tableau | Onze lignes : Netlify, Supabase, Resend, EmailJS, hébergeurs du logiciel de gestion et du portail, Apple, Google (deux lignes), service de notification du navigateur (Google, Apple, Mozilla ou Microsoft ; sur le site), Anthropic (service d'intelligence artificielle, depuis le site seulement), Asana. | Liste tirée du code. Deux lignes ont été ajoutées le 22/12/2026 : le service de notification du navigateur et le service d'intelligence artificielle ; le texte nomme ces prestataires. Les lignes C24 à C31 disent ce qui n'y est pas. | Décidé par la présidente le 22/12/2026 : la liste des prestataires, telle qu'elle est écrite, est validée. Les lignes C24 à C31 gardent leurs questions. |
+| C24 | Point 7 | Le prestataire qui achemine l'e-mail du code de connexion n'est pas cité. | Le code demande l'envoi au service de connexion de Supabase ; le relais d'envoi n'apparaît pas dans le code. | [À COMPLÉTER PAR ELIXIR : qui achemine l'e-mail du code de connexion] |
+| C25 | Point 7 | La messagerie de l'équipe n'est pas citée. | Les commandes et les demandes de suppression arrivent par e-mail dans la boîte de l'équipe. Les mentions légales du site vitrine citent, elles, un prestataire de messagerie. | [À VALIDER PAR ELIXIR : ajouter le prestataire de messagerie de l'équipe] |
+| C26 | Point 7 | « Hébergeurs du logiciel de gestion et du portail de transmission des commandes d'Elixir Pharma » : non nommés. | L'ancien brouillon demandait leurs noms. | [À COMPLÉTER PAR ELIXIR : nom et pays de ces hébergeurs ; les nommer ou non dans la page] |
+| C27 | Point 7 | L'avis de nouvelle commande n'est pas mentionné. | Le code peut envoyer le nom et l'adresse e-mail de l'officine, le montant et le nombre de lignes à une adresse réglée sur le serveur. Ce réglage n'a pas été lu. | [À COMPLÉTER PAR ELIXIR : cet avis est-il en service, et vers quel service ? Si oui, l'ajouter au tableau] |
+| C28 | Point 7, Asana | Formulaire de demande d'ouverture de compte, « depuis le site ». | Dans l'application, l'écran ne donne que l'e-mail et le téléphone. Les rubriques du formulaire, la durée de conservation des demandes et le contrat avec ce prestataire ne sont pas connus ; le point 9 n'a plus de ligne pour ces demandes. L'écran du site promet une réponse « sous 24h ouvrées ». | [À COMPLÉTER PAR ELIXIR : rubriques du formulaire, durée de conservation, contrat ; garder ou non ce formulaire] |
+| C29 | Point 7, tableau et dernière phrase | Anthropic, le service d'intelligence artificielle du site, a sa ligne au tableau : réponses de l'assistant, et lecture d'un bon de commande importé dans une commande groupée. Dernière phrase : « Le site de commande propose en plus un assistant, l'import d'un bon de commande lu par un service d'intelligence artificielle, et un accès par API. Ils ne sont pas proposés dans l'application. » | Corrigé le 22/12/2026 : ce prestataire est maintenant cité aux points 7 et 8, et l'import de fichier des commandes groupées aussi. Le renvoi aux « conditions propres affichées à l'écran » n'est plus dans le texte. À l'écran, l'assistant garde son encart « Vos données », qui nomme ce prestataire, et l'accès par API fait accepter des conditions d'utilisation. La page ne dit pas quelles données passent par l'accès par API. | [À VALIDER PAR ELIXIR : la ligne ajoutée pour ce prestataire, et ce que la page dit de l'accès par API] |
+| C30 | Point 7, autres destinataires | Images et vidéos hébergées par des tiers ; police de caractères appelée chez Google à l'ouverture de certains e-mails. | Les hébergeurs d'images ne sont pas listés par leur nom. Pour la police, le texte choisit de la mentionner plutôt que de la retirer des modèles d'e-mail. | [À VALIDER PAR ELIXIR : lister ces hébergeurs ou rapatrier les photos ; garder la police ou la retirer] |
+| C31 | Point 7, autres destinataires | Transporteurs, expert-comptable et autorités de contrôle ne sont pas cités. | L'ancien brouillon posait la question. | [À VALIDER PAR ELIXIR : citer ou non ces destinataires] |
+| C32 | Point 7 | Notifications : « aucune donnée de patient, et aucun montant dans les messages de suivi ». | Engagement qui vaut aussi pour les messages que l'équipe rédige elle-même. | [À VALIDER PAR ELIXIR : cet engagement] |
 
-| Donnée | Ce que cela recouvre | D'où elle vient |
-|---|---|---|
-| Adresse e-mail de connexion | L'adresse que votre officine a communiquée à Elixir Pharma. Elle sert d'identifiant et reçoit le code de connexion. | Votre fiche cliente ; vous la saisissez à la connexion. |
-| Identité de l'officine | Nom, code CIP, adresse, téléphone. | Votre fiche cliente, tenue par Elixir Pharma. |
-| Commandes | Produits, quantités, prix, date, numéro de commande, panier en cours ; vos participations aux commandes groupées. | Vos saisies dans l'application. |
-| Suivi et documents | État de vos commandes, lots livrés, factures, avoirs, bons de livraison. Chaque téléchargement de document est compté, pour éviter les abus. | Le logiciel de gestion d'Elixir Pharma. |
-| Favoris et alertes de retour en stock | Les produits que vous marquez, ceux dont vous attendez le retour, la date de la demande. | Vos choix dans l'application. |
-| Recherches | Les mots que vous cherchez, associés au code CIP de l'officine, le nombre de résultats, le produit choisi. | Votre usage de la recherche. |
-| Habitudes de commande | Pour chaque produit que vous commandez régulièrement : fréquence et quantité moyenne. Pour l'officine : un profil d'achat établi d'après le nombre de commandes, leur montant, la variété des produits et la date de la dernière commande ; il n'est lu que par l'équipe d'Elixir Pharma. | Calculées à partir de vos commandes. |
-| Notifications (si vous les activez) | Pour chaque téléphone : un identifiant technique remis par Apple ou Google, l'adresse e-mail du compte, le nom et le code CIP de l'officine, le type d'appareil (par exemple « iPhone · application »), les alertes choisies, les dates d'activation, de dernière ouverture et de dernier envoi. Nous gardons aussi l'historique des notifications envoyées (sujet, date, résultat). | Votre téléphone, au moment de l'activation. |
-| Justificatif d'une commande | Pour certains médicaments, le laboratoire n'accepte la commande que sur justificatif. Vous attestez alors que la commande répond au besoin d'un patient en France et, si le laboratoire le prévoit, qu'il s'agit d'un renouvellement. Selon le laboratoire, vous joignez aussi une photo ou un PDF d'une ordonnance **dont vous avez masqué le nom, le prénom, la date de naissance et le numéro de sécurité sociale du patient** ; le médicament, la posologie, la date et le prescripteur restent lisibles. [À VALIDER PAR LE CONSEIL : qualification de ce document, voir partie G, point 4.] | Vous, au moment de la commande. |
-| Aide au choix d'un fauteuil roulant | Si ce menu vous est proposé : la largeur mesurée, ou le poids et la taille, que vous saisissez pour trouver la bonne taille de fauteuil. Le calcul se fait sur votre téléphone ; ces chiffres ne sont ni envoyés à Elixir Pharma ni enregistrés. | Vous ; rien ne quitte le téléphone. |
-| Lecture d'un code-barres | L'appareil photo lit le code-barres ou le Datamatrix d'une boîte. Elixir Pharma ne reçoit que le code lu, qui sert à chercher le produit ; l'image n'est pas enregistrée. | Votre téléphone. |
-| Données techniques et de sécurité | Adresse IP de votre connexion, date et heure de vos demandes, type d'appareil. Pour limiter les essais de connexion, l'adresse IP est gardée sous une forme qui ne permet pas de la relire. Les journaux techniques de notre hébergeur peuvent contenir l'adresse e-mail et le code CIP. Nous gardons aussi un journal de la transmission de chaque commande (numéro, nom de l'officine, résultat). | Votre téléphone et notre hébergeur. |
+### Point 8 — Transferts hors de l'Union européenne
 
-**Ce que l'application ne fait pas.** Elle ne lit ni votre position, ni vos contacts, ni votre micro. Elle n'affiche aucune publicité et ne contient aucun outil de publicité ni de mesure d'audience fourni par un tiers ; les seules statistiques d'usage que nous tenons sont celles des recherches décrites ci-dessus. Sur Android, le lecteur de code-barres repose sur une bibliothèque de Google qui lui envoie des informations techniques (voir le point 7). Elle ne vous suit pas d'une application à l'autre. Elle n'encaisse aucun paiement : vos commandes sont facturées par Elixir Pharma comme d'habitude, hors de l'application.
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C33 | Point 8 | Pays cités : États-Unis (Netlify, Supabase, Resend, EmailJS, Asana, Anthropic, Apple, Google, Mozilla, Microsoft ; Anthropic, Mozilla et Microsoft ajoutés le 22/12/2026) et Singapour (Supabase). | Le code n'établit aucun pays. Les mentions légales du site vitrine citent déjà les États-Unis et Singapour pour Netlify, Asana, Supabase et Google ; Resend, EmailJS, Apple et les trois prestataires ajoutés le 22/12/2026 sont cités ici sans source dans le dépôt. La région où la base est réellement hébergée n'a pas été lue. | Décidé par la présidente le 22/12/2026 : les pays cités sont validés. Les garanties de transfert (C34) et les deux hébergeurs non nommés (C35) restent ouverts. |
+| C34 | Point 8 | Garanties : décision d'adéquation européenne du 10 juillet 2023 « lorsque le prestataire y adhère ou, à défaut », clauses contractuelles types. « Vous pouvez en demander le détail à l'adresse du point 1. » | L'adhésion de chaque prestataire n'a pas été vérifiée. Le site vitrine dit « clauses contractuelles types » pour Supabase. Il faut pouvoir fournir ce détail à qui le demande, et vérifier le jour de la mise en ligne que la décision d'adéquation est toujours en vigueur. | [À VALIDER PAR ELIXIR : garantie applicable à chaque prestataire, avec son conseil] |
+| C35 | Point 8 | Les hébergeurs du logiciel de gestion et du portail de transmission des commandes ne sont pas dans ce point. | Si l'un d'eux est hors de l'Union européenne, la phrase est incomplète. | [À COMPLÉTER PAR ELIXIR : pays de ces deux hébergeurs, et garantie s'il y a lieu] |
 
-#### 4. Pourquoi nous utilisons ces données
+### Point 9 — Durées de conservation
 
-[À VALIDER PAR LE CONSEIL : la colonne « fondement » est une proposition.]
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C36 | Compte de connexion | « Tant que l'officine est cliente d'Elixir Pharma, ou jusqu'au traitement de votre demande de suppression (au plus tard 30 jours après celle-ci) ». | Corrigé le 22/12/2026 : la phrase suit maintenant le code. La synchronisation garde les anciennes adresses d'une officine restée cliente : le compte ne disparaît pas quand l'adresse quitte la fiche. Après une demande, la suppression peut prendre jusqu'à 30 jours : le texte le dit maintenant. | [À VALIDER PAR ELIXIR : cette durée, ou faire retirer les anciennes adresses] |
+| C37 | Fiche de l'officine | « Le temps de la relation commerciale, puis les délais d'archivage applicables ». | Formule reprise du site vitrine. Aucun chiffre. | [À VALIDER PAR ELIXIR : cette formule sans chiffre] |
+| C38 | Commandes, lots, bons de livraison | « la durée imposée par la réglementation pharmaceutique » sans chiffre, puis « en principe 5 ans (article L. 110-4 du Code de commerce) » en cas de litige. | Les 5 ans viennent du site vitrine. La relecture réglementaire citait au moins cinq ans pour les enregistrements d'un distributeur en gros (bonnes pratiques de distribution, chapitre 4.2) ; ce repère n'a pas été contre-vérifié. | [À COMPLÉTER PAR ELIXIR : durée exacte imposée par la réglementation pharmaceutique, par le pharmacien responsable] |
+| C39 | Factures et avoirs | « 10 ans (article L. 123-22 du Code de commerce) ». | Repris du site vitrine. Le texte de loi n'a pas été relu. | Décidé par la présidente le 22/12/2026 : cette durée de 10 ans est validée. |
+| C40 | Recherches ; habitudes de commande et profil d'achat ; commandes gardées dans la base du site | Recherches : « Le temps de la relation commerciale ; effacées à la suppression des comptes de l'officine ». Habitudes de commande et profil d'achat : « Recalculés tant que des commandes de l'officine sont conservées » (ligne réécrite le 22/12/2026 : le texte ne promet plus de les effacer). Les commandes de la base du site n'ont plus de ligne à part. | Le code n'efface rien de lui-même. L'effacement des recherches repose sur la procédure de l'équipe (partie F). Les habitudes de commande et le profil d'achat restent donc après la suppression des comptes, tant que des commandes sont conservées. | [À VALIDER PAR ELIXIR : ces durées, et qui efface] |
+| C41 | Favoris | « Jusqu'à ce que vous les retiriez, ou jusqu'à la suppression des comptes de l'officine ». | Même remarque : effacement à la main. | [À VALIDER PAR ELIXIR : cette durée] |
+| C42 | Alertes de retour en stock | « Jusqu'à ce que vous retiriez l'alerte, ou jusqu'à la suppression du compte ; une alerte déjà envoyée est gardée comme historique ; journal des envois : 60 jours ». | Corrigé le 22/12/2026 : le texte dit maintenant, comme le code, qu'une alerte déjà envoyée est gardée. Les 60 jours sont dans le code. Aucune durée n'est donnée pour cet historique, et aucun effacement automatique n'a été trouvé. | Décidé par la présidente le 22/12/2026 : les 60 jours du journal des envois sont validés (partie G, point 10). [À VALIDER PAR ELIXIR : fixer une durée pour les alertes déjà envoyées, ou garder la phrase sans durée] |
+| C43 | Appareil de notification, historique, messages, justificatif dans la base, compteurs, autorisation de téléchargement | 12 mois, 90 jours, 12 mois, 90 jours et 2 jours, de l'ordre d'un jour, 15 minutes. | Ce sont les durées que le code applique aujourd'hui. Le texte les présente comme des engagements. | Décidé par la présidente le 22/12/2026 : ces durées sont validées. |
+| C44 | Justificatif | « la copie jointe au bon de commande suit la durée de conservation de ce bon ». | La copie reçue par le laboratoire n'est pas évoquée. | [À VALIDER PAR ELIXIR : durée du justificatif dans le logiciel de gestion, et information des laboratoires] |
+| C45 | Demande de suppression de compte | « Le temps de la traiter, puis la durée nécessaire pour prouver qu'elle l'a été ». | Aucun chiffre. Dans le code, la marque de la demande n'a pas d'échéance ; l'e-mail reste dans la boîte de l'équipe. | [À COMPLÉTER PAR ELIXIR : durée de garde de la trace d'une demande] |
+| C46 | Lignes absentes | Plus de durée pour : le journal de transmission des commandes (pourtant cité au point 3), la sauvegarde des comptes retirés, les journaux de l'hébergeur, les sauvegardes, les demandes d'ouverture de compte. | Le code n'efface ni le journal de transmission ni la sauvegarde des comptes retirés. | [À COMPLÉTER PAR ELIXIR : durée de chacune de ces données, à écrire dans la page et dans le code] |
 
-| Finalité | Données utilisées | Fondement proposé |
-|---|---|---|
-| Vous reconnaître, ouvrir et protéger votre session | Adresse e-mail, identité de l'officine, données de sécurité | Exécution du contrat qui vous lie à Elixir Pharma ; intérêt légitime à protéger les comptes |
-| Recevoir, préparer, livrer et facturer vos commandes ; traiter vos réclamations | Commandes, identité de l'officine | Exécution du contrat |
-| Tenir la traçabilité des médicaments et la comptabilité | Commandes, lots, factures, bons de livraison | Obligation légale |
-| Vous donner accès à vos factures et bons de livraison | Suivi et documents | Exécution du contrat |
-| Transmettre au laboratoire le justificatif qu'il exige | Justificatif, nom et code CIP de l'officine, commande | Exécution du contrat [À VALIDER PAR LE CONSEIL : fondement complémentaire si le justificatif est une donnée de santé] |
-| Tenir vos favoris et vous avertir d'un retour en stock | Favoris, alertes, adresse e-mail | Service rendu à votre demande |
-| Vous envoyer les notifications de suivi : commandes, réclamations, retours en stock, informations de service | Données de notification | Votre accord, donné en activant les notifications [À VALIDER PAR LE CONSEIL] |
-| Vous envoyer les notifications d'offres et de nouveautés | Données de notification | Votre accord. Cette alerte est désactivée par défaut dans l'application ; vous seul l'activez. |
-| Vous proposer les produits à renouveler ; repérer les produits cherchés et absents du catalogue ; mesurer si la recherche aboutit à une commande | Habitudes de commande, recherches | Intérêt légitime à améliorer le service |
-| Suivre la relation commerciale avec votre officine | Commandes, profil d'achat de l'officine | Intérêt légitime [À VALIDER PAR LE CONSEIL] [À COMPLÉTER PAR ELIXIR : usage exact de ce profil] |
-| Prévenir les abus et les accès frauduleux | Données techniques et de sécurité | Intérêt légitime |
+### Points 10 à 13, mentions légales, ensemble de la page
 
-Si aucun de vos téléphones ne reçoit nos notifications, une information de service ou le suivi d'une commande ou d'une réclamation peut vous être envoyé par e-mail à l'adresse du compte. Ce n'est jamais une offre commerciale.
-
-Les notifications ne sont jamais nécessaires pour commander. [À VALIDER PAR LE CONSEIL : la phrase « Aucune décision produisant des effets à votre égard n'est prise par un traitement entièrement automatisé » n'est à garder que si le conseil la confirme ; le site applique des règles automatiques à la commande, par exemple des quantités limitées sur certains produits.] [À CONFIRMER PAR ELIXIR : « Elixir Pharma ne vend ni ne loue vos données. »]
-
-#### 5. Les autorisations demandées à votre téléphone
-
-| Autorisation | Quand elle est demandée | À quoi elle sert | Si vous refusez |
-|---|---|---|---|
-| Appareil photo | Au premier scan d'une boîte, ou à la première photo d'un justificatif | Lire un code-barres ou un Datamatrix ; photographier un justificatif | Vous cherchez le produit au clavier et vous joignez un fichier déjà présent sur le téléphone |
-| Notifications | Quand vous les activez dans « Mon compte » | Vous avertir d'une commande, d'un retour en stock, d'une information ou d'une offre | Rien ne change pour commander |
-
-Sur Android, l'application utilise aussi, sans vous poser de question, l'accès à Internet, l'état de la connexion et le vibreur.
-
-Pour joindre un fichier, c'est le sélecteur de votre téléphone qui s'ouvre : l'application ne reçoit que le fichier que vous choisissez. Vous pouvez retirer une autorisation à tout moment dans les réglages du téléphone.
-
-#### 6. Ce qui reste sur votre téléphone
-
-L'application garde sur le téléphone ce qu'il faut pour vous laisser connecté : les jetons de session, l'adresse e-mail, le nom et le code CIP de l'officine, le panier en cours, une copie de la liste de vos favoris et vos préférences d'affichage ; si vous activez les notifications, l'identifiant de notification de ce téléphone. Un document que vous ouvrez est copié le temps de la lecture, puis effacé à la déconnexion.
-
-Sur Android, ces informations sont exclues de la sauvegarde Google et ne sont pas transférées vers un nouveau téléphone. La déconnexion efface la session et vide le panier ; la copie de vos favoris et vos préférences d'affichage restent sur le téléphone jusqu'à la désinstallation. [À COMPLÉTER PAR ELIXIR : sur iPhone, sort de ces informations dans la sauvegarde du téléphone — non établi par le code.] Désinstaller l'application efface tout ce qui est sur le téléphone, mais ne supprime pas votre compte (voir la page « Supprimer mon compte »).
-
-#### 7. Qui reçoit vos données
-
-Vos données sont lues par les personnes habilitées d'Elixir Pharma, pour préparer vos commandes et vous répondre.
-
-Elles sont aussi traitées, pour notre compte, par les prestataires suivants. Ils agissent sur nos instructions et sont tenus d'assurer une protection équivalente à celle décrite ici. [À CONFIRMER PAR ELIXIR : contrats de sous-traitance en place avec chacun.]
-
-| Prestataire | Rôle | Données concernées | Pays et garanties |
-|---|---|---|---|
-| Netlify | Hébergement du site affiché par l'application et de ses services | Toutes les données échangées avec l'application ; journaux techniques | [À COMPLÉTER PAR ELIXIR] |
-| Supabase | Base de données du site ; service de connexion par code | Compte de connexion, identité de l'officine, commandes, favoris, alertes, recherches, habitudes de commande et profil d'achat, appareils et historique de notification, justificatifs, compteurs de sécurité | [À COMPLÉTER PAR ELIXIR] |
-| [À COMPLÉTER PAR ELIXIR : prestataire qui achemine l'e-mail du code de connexion] | Envoi du code à 6 chiffres | Adresse e-mail | [À COMPLÉTER PAR ELIXIR] |
-| Resend | Envoi d'e-mails : retour en stock, e-mail de secours des notifications | Adresse e-mail, nom de l'officine, contenu du message | [À COMPLÉTER PAR ELIXIR] |
-| EmailJS | Transmission de chaque commande, par e-mail, à l'équipe d'Elixir Pharma | Nom et adresse e-mail de l'officine, contenu de la commande | [À COMPLÉTER PAR ELIXIR] |
-| [À COMPLÉTER PAR ELIXIR : hébergeur du logiciel de gestion] | Logiciel de gestion : fiches clientes, commandes, factures, bons de livraison | Identité de l'officine, commandes, documents, justificatifs joints | [À COMPLÉTER PAR ELIXIR] |
-| [À COMPLÉTER PAR ELIXIR : hébergeur du portail de transmission des commandes] | Transmission des commandes vers la préparation | Commandes, code CIP de l'officine | [À COMPLÉTER PAR ELIXIR] |
-| Apple (service de notifications), sur iPhone | Acheminement des notifications | Identifiant technique de l'appareil, titre et texte de la notification | [À COMPLÉTER PAR ELIXIR] |
-| Google (Firebase Cloud Messaging), sur Android, après activation des notifications | Acheminement des notifications | Identifiant technique de l'appareil et de l'installation, version de l'application, modèle et système du téléphone, titre et texte de la notification | [À COMPLÉTER PAR ELIXIR] |
-| Google (bibliothèque ML Kit), sur Android | Lecture des codes-barres par l'appareil photo ; la lecture elle-même se fait sur le téléphone | Informations techniques que Google dit recueillir pour le diagnostic et pour ses statistiques d'usage de la bibliothèque : marque, modèle et système du téléphone, nom et version de l'application, identifiant propre à l'installation, mesures de performance, réglages et type d'événement, codes d'erreur. Google indique les chiffrer pendant leur transport et ne pas les transmettre à des tiers. | [À COMPLÉTER PAR ELIXIR] |
-| Asana (formulaire en ligne), hors de l'application | Demande d'ouverture de compte d'une officine qui n'est pas encore cliente | Ce que vous saisissez dans le formulaire [À COMPLÉTER PAR ELIXIR : rubriques du formulaire, durée de conservation des demandes] | [À COMPLÉTER PAR ELIXIR] |
-| [À COMPLÉTER PAR ELIXIR : service qui reçoit l'avis de nouvelle commande, s'il est en service ; sinon supprimer cette ligne] | Avis interne à chaque nouvelle commande | Nom et adresse e-mail de l'officine, montant et nombre de lignes de la commande | [À COMPLÉTER PAR ELIXIR] |
-
-**Autres destinataires.**
-
-- Le laboratoire qui exige un justificatif reçoit le bon de commande, le nom, le code CIP et l'adresse de l'officine, la référence et le détail de votre commande, et le justificatif anonymisé.
-- Certaines fiches produit affichent une image ou une vidéo hébergée par un tiers (YouTube en mode « sans cookie », site d'un fabricant, banque de photos de produits) : leur affichage transmet à ce tiers l'adresse IP de votre connexion. [À COMPLÉTER PAR ELIXIR : liste de ces hébergeurs d'images.]
-- Apple et Google savent, par ailleurs, quel compte a téléchargé l'application sur leur boutique. Ils en sont seuls responsables.
-- [À COMPLÉTER PAR ELIXIR : autres destinataires hors application, par exemple transporteurs, expert-comptable, autorités de contrôle.]
-
-Les notifications sont rédigées pour en dire le moins possible : aucune donnée de patient, et aucun montant dans les messages de suivi de commande ou de réclamation.
-
-#### 8. Transferts hors de l'Union européenne
-
-[À COMPLÉTER PAR ELIXIR ET À VALIDER PAR LE CONSEIL : pour chaque prestataire du point 7, pays où les données sont hébergées et garantie applicable (décision d'adéquation, clauses contractuelles types). Le code ne permet pas d'établir ces pays.]
-
-Rédaction proposée : « Certains de nos prestataires sont établis hors de l'Union européenne ou peuvent y traiter des données. Dans ce cas, le transfert est encadré par [garantie]. Vous pouvez en demander une copie à l'adresse du point 1. »
-
-#### 9. Combien de temps nous gardons vos données
-
-Les durées marquées « constatée » sont celles que le code applique aujourd'hui ; elles restent à confirmer par Elixir Pharma.
-
-| Donnée | Durée |
-|---|---|
-| Compte de connexion (adresse e-mail) | [À COMPLÉTER PAR ELIXIR : durée, par exemple tant que l'adresse figure sur la fiche cliente, puis délai après la fin de la relation] |
-| Identité de l'officine (fiche cliente) | [À COMPLÉTER PAR ELIXIR] |
-| Commandes, lots, bons de livraison | [À COMPLÉTER PAR ELIXIR : durée imposée par la traçabilité pharmaceutique] |
-| Factures et avoirs | [À COMPLÉTER PAR ELIXIR : durée imposée par la comptabilité et la fiscalité] |
-| Commandes enregistrées dans la base du site | [À COMPLÉTER PAR ELIXIR : aucune purge dans le code] |
-| Favoris | Jusqu'à ce que vous les retiriez [À COMPLÉTER PAR ELIXIR : sort à la fin de la relation] |
-| Alertes de retour en stock | Jusqu'à l'avertissement ou au retrait de l'alerte ; journal des envois : 60 jours (constatée) [À COMPLÉTER PAR ELIXIR : durée des demandes déjà averties] |
-| Recherches | [À COMPLÉTER PAR ELIXIR : aucune purge dans le code] |
-| Habitudes de commande et profil d'achat de l'officine | [À COMPLÉTER PAR ELIXIR] |
-| Journal de la transmission des commandes | [À COMPLÉTER PAR ELIXIR : aucune purge dans le code] |
-| Demande d'ouverture de compte (formulaire) | [À COMPLÉTER PAR ELIXIR] |
-| Appareil de notification | Supprimé quand vous désactivez les notifications, vous déconnectez ou retirez l'appareil, quand Apple ou Google le déclare introuvable, et au plus tard après 12 mois sans ouverture de l'application sur ce téléphone (constatée) |
-| Historique des notifications envoyées | 90 jours (constatée) |
-| Messages d'information ou d'offre rédigés par Elixir Pharma | 12 mois (constatée) |
-| Justificatif | 90 jours dans la base du site, 2 jours s'il n'est rattaché à aucune commande (constatée). Copie jointe au bon de commande dans le logiciel de gestion et copie reçue par le laboratoire : [À COMPLÉTER PAR ELIXIR] |
-| Compteurs d'essais de connexion | De l'ordre d'un jour (constatée ; le ménage ne passe pas à heure fixe) |
-| Autorisation de téléchargement d'un document | 15 minutes (constatée) |
-| Journaux techniques de l'hébergeur | [À COMPLÉTER PAR ELIXIR] |
-| Sauvegardes | [À COMPLÉTER PAR ELIXIR] |
-
-#### 10. Comment nous protégeons vos données
-
-Les échanges entre l'application et nos serveurs sont chiffrés. La connexion se fait par un code à usage unique, sans mot de passe à retenir, et le nombre d'essais est limité. Chaque officine ne voit que ses propres commandes et documents. Les données de notification ne sont accessibles qu'à nos services, jamais depuis l'application d'une autre officine. Sur Android, les données de l'application ne partent pas dans la sauvegarde du téléphone. [À COMPLÉTER PAR ELIXIR : autres mesures que la société souhaite annoncer, par exemple habilitations internes.] [À CONFIRMER PAR ELIXIR avant publication : chaque phrase de ce point doit être vérifiée le jour de la publication, y compris pour les accès directs à la base de données ; retirer toute phrase qui ne serait pas vérifiée.]
-
-#### 11. Vos droits
-
-[À VALIDER PAR LE CONSEIL : liste des droits et conditions d'exercice.]
-
-Vous pouvez demander à accéder à vos données, à les faire rectifier ou effacer, à en limiter l'usage, à vous opposer à un traitement fondé sur notre intérêt légitime, et à recevoir les données que vous nous avez fournies. Vous pouvez retirer votre accord à tout moment, sans effet sur ce qui a été fait avant. [À VALIDER PAR LE CONSEIL : mention des directives sur le sort des données après le décès.]
-
-Ce que vous pouvez faire vous-même dans l'application : activer ou désactiver chaque alerte, retirer un téléphone des notifications, retirer un favori ou une alerte de retour en stock, vous déconnecter.
-
-Pour le reste, écrivez à pharmacien@elixirpharma.fr depuis l'adresse de votre compte, ou appelez le 01 86 04 39 95. Nous pouvons vous demander de confirmer votre identité. Nous répondons dans un délai d'un mois [À VALIDER PAR LE CONSEIL : délai et cas de prolongation].
-
-Pour supprimer votre compte, voir la page « Supprimer mon compte » : [À COMPLÉTER PAR ELIXIR : adresse de la page]. Certaines données doivent être conservées malgré une demande d'effacement : elles y sont listées.
-
-#### 12. Réclamation
-
-Si vous estimez, après nous avoir écrit, que vos droits ne sont pas respectés, vous pouvez saisir la Commission nationale de l'informatique et des libertés (CNIL) : en ligne sur www.cnil.fr (« Adresser une plainte »), ou par courrier, 3 place de Fontenoy, 75007 Paris (adresse lue sur la page « Nous contacter » de la CNIL le 22/12/2026 ; à revérifier le jour de la publication).
-
-#### 13. Évolution de cette politique
-
-Nous mettons cette page à jour quand l'application change. La date en tête indique la dernière version. Un changement important vous est signalé dans l'application ou par e-mail. [À CONFIRMER PAR ELIXIR.]
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| C47 | Point 10 | Échanges chiffrés ; code à usage unique ; essais limités ; « L'accès aux commandes et aux documents passe par le compte de l'officine. » | Ces phrases décrivent ce que font les services du site. Elles ne valent pas contrôle de la base de données elle-même. | [À VALIDER PAR ELIXIR : chaque phrase vérifiée le jour de la mise en ligne, accès directs à la base compris] |
+| C48 | Point 11 | Liste des droits, portabilité et directives après le décès comprises ; règlement européen et loi du 6 janvier 1978 cités. | L'ancien brouillon demandait la validation du conseil sur cette liste. | [À VALIDER PAR ELIXIR : liste des droits, avec son conseil] |
+| C49 | Point 11 | « Nous pouvons vous demander de confirmer votre identité. Nous répondons dans un délai d'un mois. » | Le texte ne parle pas des cas où ce délai peut être prolongé. | [À VALIDER PAR ELIXIR : ce délai d'un mois] |
+| C50 | Point 12 | Adresse postale de la CNIL : « 3 place de Fontenoy, TSA 80715, 75334 Paris Cedex 07 ». | L'ancien brouillon donnait une forme plus courte, lue sur le site de la CNIL le 22/12/2026. La forme retenue n'a pas été relue en ligne. | [À VALIDER PAR ELIXIR : adresse de la CNIL, à relire le jour de la mise en ligne] |
+| C51 | Point 13 | « La date en tête indique la dernière version. » | La phrase de l'ancien brouillon qui promettait de signaler un changement important dans l'application ou par e-mail n'y est plus. | [À VALIDER PAR ELIXIR : ne pas promettre d'avertir d'un changement] |
+| C52 | Mentions légales | Noms de la directrice de la publication et du pharmacien responsable. | Repris du site vitrine. | [À VALIDER PAR ELIXIR : ces deux noms sur cette page] |
+| C53 | Mentions légales | Hébergeur : Netlify, Inc., avec son adresse à San Francisco et son e-mail d'assistance. | Repris du site vitrine ; non relu sur le site de l'hébergeur. | [À VALIDER PAR ELIXIR : adresse de l'hébergeur] |
+| C54 | Mentions légales | « Service réservé aux professionnels de santé », « Propriété intellectuelle », « Droit applicable ». Pas de conditions générales de vente. | La phrase sur la propriété dit que le logotype et la croix sont à Elixir « ou font l'objet d'une autorisation d'utilisation ». | [À VALIDER PAR ELIXIR : ces trois paragraphes ; créer ou non des conditions générales de vente] |
+| C55 | Toute la page | La page ne nomme plus aucun système de téléphone. Elle cite Apple et Google comme prestataires. | Corrigé le 22/12/2026 : les mots « iPhone » et « Android » ont été retirés des deux pages, et le contrôle des pages les refuse. La page s'ouvre aussi dans l'application iPhone, et Apple demande de ne pas citer d'autres plateformes dans l'application ni dans sa fiche. Au point 7, la phrase sur la boutique de téléchargement ne nomme plus Apple ni Google : « L'éditeur de la boutique où vous avez téléchargé l'application sait, par ailleurs, quel compte l'a téléchargée ; il en est seul responsable. » Reste la mention de Google parmi les prestataires : c'est l'usage pour une politique commune aux deux boutiques. | [À VALIDER PAR ELIXIR : une seule page pour les deux boutiques, ou deux pages] |
+| C56 | Toute la page | La page n'existe qu'en français. | Les relecteurs d'Apple et de Google ne lisent pas tous le français. | [À VALIDER PAR ELIXIR : faire ou non une version anglaise] |
 
 ---
 
-## D. BROUILLON 2 — Page publique « Supprimer mon compte »
+## D. Page « Supprimer mon compte » — choix de rédaction à confirmer
 
-> Brouillon à valider. Cette page doit s'ouvrir sans connexion et sans l'application, nommer l'application et la société telles qu'elles figurent sur les fiches des stores, et fonctionner réellement le jour de la soumission.
+Le texte est dans `elixir-commande/legal/supprimer-mon-compte.md` : 7 points. Il n'est plus recopié ici. Cette page doit fonctionner réellement le jour de la soumission : Google la contrôle.
 
-### Supprimer mon compte — application « Elixir Pharma »
+Même méthode que pour la partie C. Les numéros D1, D2… servent de repères pour la partie G.
 
-Cette page explique comment demander la suppression de votre compte de l'application « Elixir Pharma », éditée par [À COMPLÉTER PAR ELIXIR : dénomination sociale, identique à la fiche du store], et des données qui lui sont liées. Vous pouvez faire cette demande même si vous avez désinstallé l'application.
-
-#### 1. Ce que nous appelons « votre compte »
-
-Votre compte est l'accès attaché à votre adresse e-mail de connexion : c'est lui qui vous ouvre l'application et le site de commande de votre officine. Chaque adresse e-mail d'une officine est un compte distinct.
-
-Supprimer votre compte ne résilie pas la relation commerciale entre votre officine et Elixir Pharma, et ne supprime pas les comptes de vos collègues. Le titulaire de l'officine peut demander la suppression de tous les comptes de l'officine.
-
-#### 2. Comment faire la demande
-
-**Dans l'application.** Ouvrez le menu, puis « Mon compte », puis « Demander la suppression de mon compte et de mes données ». Confirmez. Vous êtes aussitôt déconnecté, et ce téléphone ne reçoit plus de notifications.
-
-**Sans l'application.** [À COMPLÉTER PAR ELIXIR : formulaire en ligne sur cette page, ou à défaut :] écrivez à pharmacien@elixirpharma.fr **depuis l'adresse e-mail du compte**, avec pour objet « Suppression de compte », en indiquant le nom et le code CIP de l'officine. Vous pouvez aussi appeler le 01 86 04 39 95.
-
-**Vérification.** Pour protéger votre officine, nous vérifions que la demande vient bien du titulaire de l'adresse : par un message envoyé à cette adresse, auquel vous répondez, ou par un appel à l'officine. [À VALIDER PAR ELIXIR : mode de vérification retenu.]
-
-#### 3. Ce qui se passe ensuite
-
-1. Vous recevez un accusé de réception par e-mail sous [À COMPLÉTER PAR ELIXIR : délai, par exemple deux jours ouvrés].
-2. Votre accès est fermé et vos téléphones sont retirés des notifications.
-3. Les données listées au point 4 sont effacées.
-4. Vous recevez un e-mail qui confirme la suppression, au plus tard [À COMPLÉTER PAR ELIXIR : délai total ; le droit laisse un mois au plus pour répondre à une demande — À VALIDER PAR LE CONSEIL] après votre demande.
-
-Une fois le compte supprimé, cette adresse e-mail ne permet plus de se connecter. Pour retrouver un accès, il faut en faire la demande à Elixir Pharma.
-
-#### 4. Ce qui est supprimé
-
-[À VALIDER PAR ELIXIR : cette liste engage la société ; elle doit correspondre exactement à la procédure interne de la partie F.]
-
-Avec votre compte :
-
-- votre accès : l'adresse e-mail n'est plus reconnue à la connexion ;
-- les téléphones enregistrés pour les notifications, avec les alertes choisies ;
-- vos alertes de retour en stock rattachées à cette adresse ;
-- ce qui est gardé sur votre téléphone, dès la déconnexion ou la désinstallation.
-
-Quand le dernier compte de l'officine est supprimé, ou à la demande du titulaire :
-
-- les favoris de l'officine ;
-- l'historique des recherches et les habitudes de commande calculées pour l'officine ;
-- l'historique des notifications envoyées à l'officine ;
-- les justificatifs encore gardés dans la base du site ;
-- le cas échéant, les conversations tenues avec l'assistant du site de commande sur ordinateur (l'application n'a pas d'assistant).
-
-#### 5. Ce qui est conservé, et pourquoi
-
-La loi impose à un distributeur de médicaments de garder la trace de ce qu'il a livré, et à toute société de garder sa comptabilité. Ces données ne sont donc pas effacées avec votre compte. Elles ne servent plus qu'à répondre à ces obligations. [À VALIDER PAR LE CONSEIL : formulation de ces obligations et textes à citer.]
-
-| Donnée conservée | Raison | Durée |
-|---|---|---|
-| Commandes, bons de livraison, numéros de lot livrés à l'officine | Traçabilité pharmaceutique | [À COMPLÉTER PAR ELIXIR] |
-| Factures et avoirs | Obligations comptables et fiscales | [À COMPLÉTER PAR ELIXIR] |
-| Justificatifs déjà transmis à un laboratoire et joints à un bon de commande | Preuve de la commande [À VALIDER PAR LE CONSEIL] | [À COMPLÉTER PAR ELIXIR] |
-| Fiche de l'officine : nom, adresse, code CIP, coordonnées | Relation commerciale en cours, puis obligations ci-dessus | [À COMPLÉTER PAR ELIXIR] |
-| Trace de votre demande de suppression et de son traitement | Preuve que la demande a été traitée | [À COMPLÉTER PAR ELIXIR] |
-| Journaux techniques et sauvegardes | Sécurité [À CONFIRMER PAR ELIXIR : ne garder « ils s'effacent d'eux-mêmes à leur échéance » que si une échéance existe pour chacun ; le code n'en prévoit pas pour le journal de transmission des commandes ni pour la sauvegarde des comptes retirés] | [À COMPLÉTER PAR ELIXIR] |
-
-#### 6. Supprimer certaines données sans supprimer le compte
-
-Vous pouvez, sans rien nous demander : désactiver les notifications ou retirer un téléphone (« Mon compte », « Notifications »), retirer un favori ou une alerte de retour en stock, vous déconnecter.
-
-Pour toute autre demande (par exemple effacer l'historique des notifications ou des recherches de l'officine), écrivez à pharmacien@elixirpharma.fr.
-
-#### 7. Nous contacter
-
-[À COMPLÉTER PAR ELIXIR : dénomination sociale et adresse postale] — pharmacien@elixirpharma.fr — 01 86 04 39 95.
-Politique de confidentialité : [À COMPLÉTER PAR ELIXIR : adresse de la page].
+| N° | Où | Ce que dit le texte | Ce qu'il faut savoir | À confirmer |
+|---|---|---|---|---|
+| D1 | Premier paragraphe | Application et site « édités par ELIXIR PHARMA (SAS, 53 rue des Fontenelles, 78920 Ecquevilly) ». | Google demande que la page nomme l'application ou l'éditeur tels qu'ils figurent sur la fiche. La présidente a indiqué le 22/12/2026 que le compte Google Play est au nom de la société, de type Organisation. Le libellé exact du nom affiché n'est pas connu ici. | [À VALIDER PAR ELIXIR : nom identique à celui de la fiche Google Play] |
+| D2 | Point 1 | Chaque adresse e-mail est un compte. « Le titulaire de l'officine peut demander la suppression de tous les comptes de l'officine. » | Rien ne dit comment l'équipe reconnaît le titulaire. | [À COMPLÉTER PAR ELIXIR : comment vérifier qu'une demande vient du titulaire] |
+| D3 | Point 2, dans l'application ou sur le site | « Ouvrez le menu, puis, sous « Mon compte », « Compte et confidentialité » (sur ordinateur ou sur une tablette tenue en largeur : le bouton rond « Mon compte », à côté du nom de la pharmacie). Touchez « Supprimer mon compte », cochez la confirmation, puis touchez « Envoyer ma demande de suppression ». » | Corrigé le 22/12/2026 : le texte cite maintenant l'étape du bouton « Supprimer mon compte » et la tablette tenue en largeur. Le chemin est celui du code, à deux détails près. Le groupe du menu est écrit en capitales, « MON COMPTE ». Sur grand écran, le bouton rond est une icône sans libellé visible : « Mon compte » n'apparaît qu'au survol. | [À VALIDER PAR ELIXIR : décrire ou non l'icône du bouton rond] |
+| D4 | Point 2, dans l'application ou sur le site | « Dès que la demande est enregistrée, cet appareil est déconnecté et ne reçoit plus de notifications. » | Exact pour l'appareil utilisé : depuis le 22/12/2026, il est déconnecté dès la réponse du serveur, sans attendre la fermeture du message « Demande enregistrée ». Les autres appareils du compte restent abonnés, et l'adresse peut se reconnecter, tant que l'équipe n'a pas traité la demande. | [À VALIDER PAR ELIXIR : cette phrase] |
+| D5 | Point 2, sans l'application | E-mail depuis l'adresse du compte, ou téléphone. Pas de formulaire en ligne. | Google demande une page qui fonctionne ; Apple demande que la demande puisse partir de l'application. Le choix fait est le plus simple : pas de formulaire public. | [À VALIDER PAR ELIXIR : s'en tenir à l'e-mail et au téléphone] |
+| D6 | Point 2, vérification | Aucune démarche de plus pour une demande faite depuis une session. Pour une demande par e-mail ou par téléphone : réponse à l'adresse, ou appel à l'officine. | C'est la lecture la plus sûre de la règle d'Apple, qui n'admet une confirmation par le service client que dans les secteurs très réglementés. | [À VALIDER PAR ELIXIR : ce mode de vérification] |
+| D7 | Point 3, étape 1 | « Pour une demande faite dans l'application ou sur le site, vous recevez un accusé de réception par e-mail, avec le numéro de votre demande ; ce numéro s'affiche aussi à l'écran. Pour une demande faite par e-mail ou par téléphone, nous en accusons réception par e-mail. » | Corrigé le 22/12/2026 : « aussitôt » est retiré, et la phrase couvre les demandes par e-mail et par téléphone. Dans l'application ou sur le site, si l'accusé ne part pas, l'écran dit de garder le numéro. Pour une demande par e-mail ou par téléphone, rien n'est automatique : l'équipe doit accuser réception elle-même. | [À VALIDER PAR ELIXIR : l'équipe accuse réception par e-mail de chaque demande reçue par e-mail ou par téléphone] |
+| D8 | Point 3, étapes 2 et 3 | L'accès est fermé, les appareils sont retirés, les données du point 4 sont effacées. | Tout cela est fait à la main par l'équipe. Aucune fonction ne le fait. | [À VALIDER PAR ELIXIR : l'équipe sait faire chacune de ces étapes (partie F)] |
+| D9 | Point 3, étape 4 | Confirmation par e-mail « au plus tard 30 jours après votre demande ». | Le droit laisse un mois pour répondre à une demande. Le même délai est écrit dans l'écran, dans l'accusé de réception et dans la liste « À faire ». | Décidé par la présidente le 22/12/2026 : le délai de 30 jours est validé. |
+| D10 | Point 3 | « Vous changez d'avis… Répondez à l'accusé de réception ou appelez-nous avant la confirmation : nous annulons la demande. » | Engagement nouveau. Après une annulation, la marque de 30 jours reste : si la pharmacie refait la demande dans ce délai, l'écran répond « déjà enregistrée ». Corrigé le 22/12/2026 : l'équipe reçoit alors un e-mail de rappel portant le même numéro (pas dans les 10 minutes qui suivent la première demande, puis un par 24 heures au plus), et la liste « À faire » dit quoi faire après une annulation. La pharmacie, elle, ne reçoit pas de nouvel accusé. | [À VALIDER PAR ELIXIR : cette promesse d'annulation, et ce que fait l'équipe après une annulation] |
+| D11 | Point 3 | « Une fois le compte supprimé, cette adresse e-mail ne permet plus de se connecter. » | Vrai seulement si l'adresse est retirée de la fiche cliente et si le compte du site et le compte de connexion sont retirés aussi : sinon la synchronisation recrée le compte. La liste « À faire » demande ces trois retraits ; depuis le 22/12/2026, elle ne propose plus de bloquer l'adresse sans la retirer. | [À VALIDER PAR ELIXIR : retirer l'adresse de la fiche, ou la garder comme contact avec un blocage] |
+| D12 | Point 4, avec le compte | Sont supprimés : l'accès, les appareils de notification, les alertes de retour en stock de l'adresse, et « votre session sur cet appareil, dès la déconnexion. La copie de vos favoris et vos préférences d'affichage restent sur l'appareil jusqu'à la désinstallation de l'application, ou jusqu'à l'effacement des données du site dans votre navigateur. » | Corrigé le 22/12/2026 : la phrase dit maintenant ce que fait le code, sur le téléphone comme sur l'ordinateur. | [À VALIDER PAR ELIXIR : laisser ces deux éléments sur l'appareil, ou les faire effacer à la déconnexion] |
+| D13 | Point 4, avec le dernier compte | Sont supprimés : favoris, historique des recherches, historique des notifications, justificatifs encore gardés dans la base du site. Puis : « Les habitudes de commande et le profil d'achat de l'officine sont calculés à partir des commandes conservées (point 5) : ils sont recalculés tant que ces commandes existent. » | Corrigé le 22/12/2026 : la page, la politique (point 9) et la liste « À faire » disent maintenant la même chose. La liste cite les justificatifs ; les habitudes de commande et le profil d'achat ne sont plus annoncés comme effacés. | [À VALIDER PAR ELIXIR : cette liste, et le fait que les habitudes de commande et le profil d'achat restent calculés tant que les commandes sont conservées] |
+| D14 | Point 4 | Les conversations avec l'assistant du site ne sont plus citées. | L'ancien brouillon les rangeait parmi les données supprimées. La page couvre maintenant aussi le site. | [À VALIDER PAR ELIXIR : sort des conversations de l'assistant] |
+| D15 | Point 4 | Rien sur l'accès par API ni sur les participations aux commandes groupées. | La partie F demande de les traiter si l'officine en a. | [À VALIDER PAR ELIXIR : dire ou non ce que deviennent ces données] |
+| D16 | Point 5, première phrase et tableau | « La réglementation impose… » Commandes, bons de livraison, lots : durée de la réglementation pharmaceutique, sans chiffre, et 5 ans en principe. Factures et avoirs : 10 ans. | Mêmes durées que dans la politique (C38, C39). Les textes de loi ne sont cités que par leur numéro d'article. | Décidé par la présidente le 22/12/2026 : les durées de 5 ans et de 10 ans sont validées. [À VALIDER PAR ELIXIR : cette formulation, avec son conseil] |
+| D17 | Point 5 | Justificatifs déjà transmis : gardés comme « preuve de la commande », durée « celle du bon de commande ». Fiche de l'officine : « les délais d'archivage applicables ». | Aucun chiffre. Dépend de C7 pour le justificatif. | [À VALIDER PAR ELIXIR : ces deux lignes] |
+| D18 | Point 5 | Trace de la demande : « La durée nécessaire à cette preuve ». | Aucun chiffre (voir C45). | [À COMPLÉTER PAR ELIXIR : durée de garde de la trace] |
+| D19 | Point 5 | La ligne « Journaux techniques et sauvegardes » de l'ancien brouillon n'y est plus. | Ces données restent pourtant : journal de transmission des commandes, sauvegarde des comptes retirés, journaux de l'hébergeur. Google demande de dire ce qui est conservé. | [À VALIDER PAR ELIXIR : remettre cette ligne, avec une durée] |
+| D20 | Point 6 | « Pour toute autre demande, par exemple effacer l'historique des notifications ou des recherches de l'officine, écrivez… » | L'administration sait déjà effacer l'historique des notifications d'une pharmacie. Aucun outil n'a été trouvé pour effacer ses recherches. | [À VALIDER PAR ELIXIR : cet engagement, et le moyen d'effacer les recherches] |
+| D21 | Toute la page | La page n'existe qu'en français. | Même question que C56. | [À VALIDER PAR ELIXIR : faire ou non une version anglaise] |
 
 ---
 
-## E. Textes courts de l'application (brouillons)
+## E. Textes courts de l'application (tels qu'écrits au lot 8)
 
-Aucun de ces textes n'est soumis à une limite de caractères des stores : les deux pages se déclarent par leur adresse. Le compte est donné pour l'intégration à l'écran. Il inclut le mot « [délai] », à remplacer.
+Ces textes sont dans le code. Ils ne sont pas encore en ligne. Aucun n'est soumis à une limite de caractères des stores. Le compte est donné pour mémoire.
+
+Ils engagent la société autant que les deux pages : le délai de 30 jours, la formule sur les données conservées et la promesse d'annulation y sont répétés. [À VALIDER PAR ELIXIR : les textes de ce tableau, en même temps que les deux pages] Le délai de 30 jours, lui, est validé par la présidente depuis le 22/12/2026 (partie D, D9) ; le reste de ces textes n'est pas couvert par cette réponse.
 
 | Emplacement | Texte | Compte |
 |---|---|---|
-| Lien, écran de connexion et « Mon compte » | « Politique de confidentialité » | (28 caractères) |
-| Lien, « Mon compte » | « Demander la suppression de mon compte et de mes données » | (55 caractères) |
-| Texte au-dessus du bouton | « Votre accès à l'application et au site de commande sera fermé, et les données de votre compte en ligne seront effacées. Les commandes, factures et bons de livraison de l'officine sont conservés pendant les durées légales. Elixir Pharma vous confirme la suppression par e-mail sous [délai]. » | (289 caractères) |
-| Bouton | « Envoyer ma demande de suppression » | (33 caractères) |
-| Message après l'envoi | « Demande enregistrée. Vous êtes déconnecté et cet appareil ne reçoit plus de notifications. Un e-mail vous confirmera la suppression sous [délai]. » | (145 caractères) |
-| Objet de l'accusé de réception | « Votre demande de suppression de compte Elixir Pharma » | (52 caractères) |
-| Objet de l'e-mail de confirmation | « Votre compte Elixir Pharma est supprimé » | (39 caractères) |
+| Écran de connexion (dans l'application : sauf à l'étape du code) et panneau « Mon compte », lien | « Mentions légales et confidentialité » | 35 |
+| Écran de connexion, bouton sous « Continuer → » | « Pas encore client ? Devenir client » | 34 |
+| Écran « Devenir client », titre | « Devenir client » par le bouton ; « Pharmacie non reconnue » pour une adresse inconnue | 14 ; 22 |
+| Écran « Devenir client », dans l'application | « Pour ouvrir un compte, contactez Elixir Pharma : », puis l'e-mail et le téléphone | 48 |
+| Écran « Devenir client », sur le site | « Remplissez notre formulaire de demande d'accès — notre équipe vous contactera sous 24h ouvrées. », puis le bouton « Accéder au formulaire → » | — |
+| Menu, groupe « MON COMPTE », entrée | « Compte et confidentialité » | 25 |
+| Titre du panneau ; sur ordinateur, texte lu au survol du bouton rond de l'en-tête (une icône, sans libellé visible) | « Mon compte » | 10 |
+| Panneau, section de suppression, texte | « Vous pouvez demander la suppression de votre compte et des données qui lui sont liées. » | 86 |
+| Panneau, bouton | « Supprimer mon compte » | 20 |
+| Étape de confirmation, texte | « Votre accès à l'application et au site de commande sera fermé, et les données de votre compte en ligne seront effacées, au plus tard 30 jours après votre demande. Les commandes, factures et bons de livraison de l'officine sont conservés pendant les durées prévues par la réglementation. Cette demande ne supprime pas les comptes de vos collègues. » | 346 |
+| Étape de confirmation, lien vers la page publique | « En savoir plus » | 14 |
+| Étape de confirmation, case à cocher | « Je demande la suppression du compte [adresse du compte] et des données qui lui sont liées. » | 71 sans l'adresse |
+| Étape de confirmation, boutons | « Envoyer ma demande de suppression », grisé tant que la case n'est pas cochée, remplacé par « Envoi… » pendant l'envoi ; « Annuler » | 33 ; 6 ; 7 |
+| Après l'envoi | « Demande enregistrée (n° SUP-AAAAMMJJ-XXXX). » Dans le compte de relecture : « Demande enregistrée (n° SUP-EXEMPLE). » | 43 ; 37 |
+| Après l'envoi, suite | « Un e-mail vous confirmera la suppression au plus tard 30 jours après votre demande. Cet appareil est maintenant déconnecté : il ne recevra plus de notifications. » | 161 |
+| Après l'envoi, si l'accusé n'est pas parti | « L'accusé de réception n'a pas pu vous être envoyé : gardez ce numéro. » | 69 |
+| Après l'envoi, bouton (il reçoit le focus) | « Terminer » | 8 |
+| Demande refaite dans les 30 jours | « Votre demande n° [numéro] du [date] est déjà enregistrée. », suivie de la même phrase « Un e-mail vous confirmera… » | — |
+| Demande refaite dans les 30 jours, si le rappel à l'équipe ne part pas (l'appareil reste connecté) | « Votre demande n° [numéro] est déjà enregistrée. Nous n'avons pas pu prévenir l'équipe de votre nouvelle demande : réessayez dans un instant, ou écrivez à pharmacien@elixirpharma.fr. » | 190 avec un numéro |
+| Compte de relecture, à la place de la phrase « Un e-mail vous confirmera… » | « Compte de relecture : demande d'exemple. Rien n'a été envoyé ni supprimé. Vous allez seulement être déconnecté. / Review account: sample request. Nothing was sent or deleted; you are only signed out. » | 199 |
+| Échec de l'envoi | « Votre demande n'a pas pu être enregistrée : réessayez dans un instant, ou écrivez à pharmacien@elixirpharma.fr. » Si la session ne peut pas être vérifiée : « Connexion momentanément indisponible : réessayez dans un instant. » | 111 ; 65 |
+| Session expirée, message puis bouton ; trop d'essais | « Votre session a expiré : reconnectez-vous, puis recommencez. », bouton « Se reconnecter » ; « Trop d'essais : réessayez dans quelques minutes. » | 60 ; 14 ; 48 |
+| Demande refusée pour ce compte (administrateur, compte sans fiche) | « Cette demande ne peut pas être enregistrée ici pour ce compte. Réessayez dans un instant ; si ce message revient, écrivez à pharmacien@elixirpharma.fr depuis l'adresse du compte. » | 178 |
+| Panneau « Mon compte » qui ne se charge pas | Dans l'application : « Le compte n'a pas pu se charger : réessayez. », boutons « Recharger » et « Fermer ». Sur le site : « Le compte n'a pas pu se charger : rechargez la page. », bouton « Fermer ». | 44 ; 9 ; 6 ; 52 |
+| Objet de l'accusé de réception | « Votre demande de suppression de compte Elixir Pharma » | 52 |
+| Objet de l'e-mail à l'équipe | « Demande de suppression de compte — [nom de l'officine ou adresse] — [numéro] » | — |
+| Objet de l'e-mail de rappel à l'équipe | « Rappel — demande de suppression de compte [numéro] (nouvelle demande reçue) » | — |
+
+**Corps de l'accusé de réception** (envoyé à l'adresse du compte, réponse dirigée vers l'équipe) :
+
+> Bonjour,
+> Nous avons bien reçu votre demande de suppression du compte [adresse] (demande n° [numéro] du [date]).
+> Votre accès à l'application et au site de commande sera fermé et les données de votre compte en ligne seront effacées, au plus tard 30 jours après votre demande. Un e-mail vous le confirmera.
+> Les commandes, bons de livraison, factures et avoirs de l'officine sont conservés pendant les durées prévues par la réglementation.
+> Cette demande ne résilie pas la relation commerciale entre votre officine et Elixir Pharma, et ne supprime pas les comptes de vos collègues.
+> Vous n'êtes pas à l'origine de cette demande, ou vous changez d'avis ? Répondez à ce message ou appelez le 01 86 04 39 95 : nous l'annulons.
+> Elixir Pharma · pharmacien@elixirpharma.fr · 01 86 04 39 95
+
+**E-mail qui confirme la suppression.** Il n'existe pas dans le code : l'équipe l'envoie à la main. Objet proposé par l'ancien brouillon : « Votre compte Elixir Pharma est supprimé » (39 caractères). [À COMPLÉTER PAR ELIXIR : texte de l'e-mail de confirmation de suppression]
 
 ---
 
-## F. Procédure interne à écrire (non publique)
+## F. Procédure interne (non publique)
 
-Aucune suppression de compte n'existe aujourd'hui pour les pharmacies. La page de la partie D ne peut être publiée que si l'équipe sait faire ce qu'elle annonce. Voici ce que le code impose de traiter.
+Le code enregistre la demande et prévient l'équipe. **Il ne supprime rien.** La suppression effective reste une procédure manuelle. Décidé par la présidente le 22/12/2026 : cette procédure sera écrite par l'équipe qualité de la société. Un e-mail lui est préparé (brouillon) à l'adresse pharmacien@elixirpharma.fr, qui est aussi la boîte où arrivent les demandes (c'est l'adresse par défaut du code ; le réglage du serveur n'a pas été lu). La procédure reste à écrire avant la mise en ligne. Les deux pages ne peuvent être mises en ligne que si l'équipe sait faire ce qu'elles annoncent.
 
-1. **Empêcher la reconnexion.** Tant que l'adresse e-mail reste sur la fiche cliente du logiciel de gestion, la synchronisation la remet dans la liste des comptes, et le prochain code recrée le compte de connexion (`pharmacy-sync-now.js`, `pharmacy-otp-send.js`). Il faut donc retirer ou bloquer l'adresse sur la fiche, puis supprimer la ligne du compte et le compte de connexion. Retirer l'adresse de la fiche ne suffit pas : la synchronisation garde les anciennes adresses d'une officine restée cliente. À l'inverse, quand elle retire un compte, elle en recopie la ligne dans une sauvegarde datée, sans échéance : la procédure doit dire ce que devient cette copie.
+**Ce que l'équipe reçoit.** Pour chaque demande faite dans l'application ou sur le site, un e-mail arrive à l'adresse de l'équipe. Il porte le numéro, la date et l'heure, l'adresse de connexion, le nom, le CIP, l'origine, et une liste « À faire ». Répondre à cet e-mail écrit à la pharmacie. Cette liste est dans `elixir-commande/netlify/functions/_compte-suppression.js` :
+
+1. Demande faite depuis une session ouverte avec cette adresse : aucune autre vérification d'identité n'est nécessaire.
+2. Retirer l'adresse de la fiche cliente du logiciel de gestion, ET retirer le compte du site, ET retirer le compte de connexion : retirer l'adresse de la fiche seule ne ferme pas l'accès, et sans ce retrait la synchronisation recrée le compte.
+3. Retirer les appareils de notification et les alertes de retour en stock de cette adresse.
+4. Si c'est le dernier compte de l'officine, ou à la demande du titulaire : effacer aussi les favoris, l'historique des recherches, l'historique des notifications et les justificatifs encore gardés dans la base du site.
+5. Conserver les commandes, bons de livraison, factures et avoirs (obligations légales). Les habitudes de commande sont recalculées à partir des commandes conservées.
+6. Confirmer la suppression par e-mail à la pharmacie, au plus tard 30 jours après la demande, et garder la trace du traitement.
+7. Si la pharmacie annule : lui répondre et ne rien supprimer. Si elle refait sa demande dans les 30 jours, vous recevrez un rappel portant ce même numéro (au plus un par 24 heures).
+
+**Rappel.** Si la même adresse refait sa demande dans les 30 jours, l'équipe reçoit un e-mail de rappel : pas dans les 10 premières minutes qui suivent la demande (l'écran affiche seulement « déjà enregistrée »), puis un par 24 heures au plus. Il porte le numéro et la date de la première demande, l'adresse, le CIP et l'origine, et se termine par : « Si la première demande a été annulée ou n'est pas encore traitée, reprenez-la : la pharmacie voit à l'écran que sa demande est déjà enregistrée. Vous recevez au plus un rappel par 24 heures : si elle refait encore sa demande d'ici là, vous n'en serez pas prévenu. » Si ce rappel ne part pas, la pharmacie lit à l'écran que sa demande est déjà enregistrée mais que l'équipe n'a pas pu être prévenue (partie E), et son appareil reste connecté.
+
+**Ce que le code impose de savoir pour écrire la procédure.**
+
+1. **Empêcher la reconnexion.** Tant que l'adresse e-mail reste sur la fiche cliente, la synchronisation la remet dans la liste des comptes, et le prochain code recrée le compte de connexion (`pharmacy-sync-now.js`, `pharmacy-otp-send.js`). Retirer l'adresse de la fiche ne suffit pas : la synchronisation garde les anciennes adresses d'une officine restée cliente. À l'inverse, quand elle retire un compte, elle en recopie la ligne dans une sauvegarde datée, sans échéance : la procédure doit dire ce que devient cette copie.
 2. **Données rattachées à l'adresse e-mail** : appareils de notification (`push_abonnements`), compte de connexion, et alertes de retour en stock (`restock_alerts` : tenues par officine et par produit, avec l'adresse e-mail à avertir).
-3. **Données rattachées à l'officine, pas à l'adresse** : favoris (`ec_favoris`), recherches (`ec_search_patterns`), habitudes de commande (`pharmacy_patterns`), profil d'achat (`ec_pharmacy_segments`), historique des envois et événements de suivi (`push_envois`, `push_evenements`), justificatifs en attente, conversations de l'assistant du site. Elles sont partagées entre toutes les adresses de l'officine : c'est pourquoi le brouillon ne les efface qu'avec le dernier compte ou sur demande du titulaire. L'admin sait déjà effacer l'historique des notifications d'une pharmacie (`docs/notifications.md` § 8).
-4. **Données conservées** : commandes du site (`elixir_orders`), journal de transmission des commandes, et tout ce qui est dans le logiciel de gestion.
-5. **Traces** : qui a demandé, quand, qui a traité, ce qui a été effacé, date de l'e-mail de confirmation.
-6. **Accès par l'API** (hors application) **et commandes groupées** (visibles aussi dans l'application) : à inclure si l'officine en a.
-7. **Demandes d'ouverture de compte** reçues par le formulaire externe : hors du périmètre d'un compte, mais à traiter si la personne demande l'effacement.
+3. **Données rattachées à l'officine, pas à l'adresse** : favoris (`ec_favoris`), recherches (`ec_search_patterns`), habitudes de commande (`pharmacy_patterns`), profil d'achat (`ec_pharmacy_segments`), historique des envois et événements de suivi (`push_envois`, `push_evenements`), justificatifs en attente, conversations de l'assistant du site. Elles sont partagées entre toutes les adresses de l'officine : c'est pourquoi la page ne les efface qu'avec le dernier compte ou sur demande du titulaire. Depuis le 22/12/2026, les habitudes de commande et le profil d'achat ne sont plus dans la liste des données effacées : les deux textes disent qu'ils sont recalculés tant que des commandes sont conservées. L'administration sait déjà effacer l'historique des notifications d'une pharmacie (`docs/notifications.md` § 8).
+4. **La liste « À faire » ne dit pas tout.** Corrigé le 22/12/2026 pour les justificatifs encore gardés dans la base du site, qu'elle cite maintenant, et pour le profil d'achat, que la politique (point 9) ne promet plus d'effacer (partie D, D13). Reste : les conversations de l'assistant du site, dont ni la page ni la liste ne parlent (partie D, D14).
+5. **Données conservées** : commandes du site (`elixir_orders`), journal de transmission des commandes, et tout ce qui est dans le logiciel de gestion.
+6. **Demandes reçues par e-mail ou par téléphone.** Rien n'est automatique : ni numéro, ni accusé de réception. L'équipe doit vérifier la demande (réponse à l'adresse du compte, ou appel à l'officine), accuser réception et tenir le même délai.
+7. **Annulation.** La page promet d'annuler sur simple réponse. La marque de 30 jours reste alors dans la base. Corrigé le 22/12/2026 : une nouvelle demande de la même adresse, dans ce délai, arrive à l'équipe sous forme de rappel portant le même numéro (pas dans les 10 premières minutes qui suivent la demande, puis un par 24 heures au plus), et la liste « À faire » dit quoi faire (ligne 7). La pharmacie ne reçoit pas de nouvel accusé de réception : la procédure doit dire qui lui répond.
+8. **Traces** : qui a demandé, quand, qui a traité, ce qui a été effacé, date de l'e-mail de confirmation.
+9. **Accès par l'API** (hors application) **et commandes groupées** (visibles aussi dans l'application) : à inclure si l'officine en a.
+10. **Demandes d'ouverture de compte** reçues par le formulaire du site : hors du périmètre d'un compte, mais à traiter si la personne demande l'effacement.
+11. **Compte de relecture** : sa demande est fictive. Elle n'arrive jamais à l'équipe et ne demande aucun traitement.
+
+Décidé par la présidente le 22/12/2026 : la procédure sera écrite par l'équipe qualité de la société. Cette réponse ne dit pas qui traite les demandes : [À COMPLÉTER PAR ELIXIR : qui traite les demandes, où la trace est gardée et combien de temps, qui remplace cette personne en son absence]
 
 ---
 
 ## G. Points que seule la société peut trancher
 
+Les points déjà réglés par le code ont été retirés : offres désactivées au départ dans l'application, contenu du manifeste de confidentialité, « Devenir client » sans formulaire extérieur dans l'application, existence des liens et du parcours de suppression. Les autres sont renumérotés. Les renvois (C7, D13…) désignent les lignes des parties C et D. Cette liste regroupe les décisions principales ; elle ne reprend pas toutes les lignes. Une ligne des parties C et D qui n'est pas citée ici garde son marqueur et reste à confirmer (par exemple C2, C8, C9, C18, C20, C32, C37, C41, C53, D3, D4, D8, D20). Les points validés par la présidente le 22/12/2026 gardent leur numéro et portent la mention « Validé par la présidente le 22/12/2026 », limitée à ce qu'elle a validé.
+
+**Mise en ligne**
+
+1. Mettre en production le lot 8 et les deux pages. Seule la présidente le décide. Les deux adresses doivent afficher les deux pages avant toute soumission aux stores (aujourd'hui elles afficheraient l'écran de connexion, partie A), et la page de suppression doit fonctionner ce jour-là. La règle de Google vise l'application qui permet de créer un compte, ou qui dirige vers un parcours de création hors de l'application. Depuis le lot 8, l'application ne donne plus qu'un e-mail et un téléphone, sans formulaire. Il n'est pas établi que cela suffise à sortir de la règle : la page est traitée comme obligatoire. Décidé par la présidente le 22/12/2026 : l'envoi d'e-mails du site en production sera vérifié (la clé d'envoi doit être posée chez l'hébergeur). Ce n'est plus une décision : c'est une vérification à faire. Sans cet envoi, une demande de suppression est refusée (partie B, tableau 1).
+2. Adresses des deux pages sur le domaine « expepharma.com » (partie A).
+
 **Identité et responsabilités**
 
-1. Dénomination sociale exacte, forme, capital, siège, immatriculation, statut réglementaire et autorité de tutelle : identiques sur le Kbis, les fiches des stores et ces deux pages.
-2. Délégué à la protection des données : y en a-t-il un ? Sinon, qui répond aux demandes ?
-3. Les coordonnées publiques (pharmacien@elixirpharma.fr, 01 86 04 39 95) sont-elles celles à afficher pour les demandes sur les données, ou faut-il une adresse dédiée ?
+3. Identité de la société : identique sur le Kbis, les fiches des stores et les deux pages ; statut et numéro d'autorisation (C3, C4, D1). **Validé par la présidente le 22/12/2026 : le numéro d'autorisation 2024_192_5 (C4).** Restent ouverts : le statut de grossiste-répartiteur, à confirmer par le pharmacien responsable (C4), et l'identité sur les fiches des stores (sur l'App Store, le vendeur affiché ne sera pas ELIXIR PHARMA : voir la suite). La présidente a indiqué le 22/12/2026 que le compte Google Play est au nom de la société, de type Organisation, et que le compte Apple n'est pas celui de la société : il est tenu par le prestataire technique de la société (« le compte Apple du prestataire »). Décidé par la présidente le 22/12/2026 : le compte Apple du prestataire est aujourd'hui de type Individuel ; aucun nouveau compte n'est ouvert ; il sera demandé à Apple de convertir ce compte en compte Organisation au nom de la société PHICO SAS. La demande n'est pas encore envoyée, et Apple peut la refuser. PHICO SAS est une société distincte d'ELIXIR PHARMA. D'après le rapport d'identité de société fourni par la présidente : le prestataire en est l'un des associés ; la présidente d'ELIXIR PHARMA en est la présidente et l'autre associée ; son activité déclarée est le conseil de gestion. PHICO SAS a déjà un numéro D-U-N-S (D-U-N-S existant, à ranger dans le coffre : il n'est pas écrit dans ce dépôt, qui est public). Pour la demande à Apple, PHICO SAS utilisera le nom de domaine expepharma.com et une adresse e-mail sur ce domaine. Ce que cela change, d'après les règles et l'aide développeur d'Apple, lues en partie par résumé le 22/12/2026 (rien de ce qui suit n'est une citation ; pour le libellé exact, voir les pages d'Apple, partie H) :
+   - Nom du vendeur. Apple affiche comme vendeur de l'application le nom du titulaire du compte : le nom de la personne pour un compte Individuel, la raison sociale pour un compte Organisation. Après la conversion, si Apple l'accepte, le vendeur affiché sur l'App Store sera « PHICO » (raison sociale de la fiche D-U-N-S), et non « ELIXIR PHARMA ». Sur Google Play, ce sera ELIXIR PHARMA SAS. Il y aura donc deux noms selon le téléphone.
+   - Les deux textes ne changent pas : l'éditeur du service reste ELIXIR PHARMA (C3, D1) ; PHICO SAS n'apparaît que comme compte de publication chez Apple. [À VALIDER PAR ELIXIR : mentionner ou non PHICO SAS dans la politique de confidentialité et sur la fiche de l'App Store, puisque le nom du vendeur sera différent de celui de l'éditeur]
+   - Règle 5.1.1(ix) d'Apple : une application qui rend un service dans un domaine très réglementé (la santé en fait partie) doit être soumise par l'entité juridique qui rend le service, et non par un développeur individuel. Règle 5.2.1 : l'application est soumise par la personne ou l'entité qui détient les droits, ou qui les a reçus en licence. Avec un compte Organisation au nom de PHICO SAS, le risque de refus à la relecture diminue par rapport à un compte Individuel, mais il demeure : l'autorisation de grossiste-répartiteur est celle d'ELIXIR PHARMA, pas celle de PHICO SAS.
+   - Parade prévue : une lettre signée d'ELIXIR PHARMA, qui autorise PHICO SAS à publier l'application en son nom, jointe aux pièces de relecture avec le justificatif d'autorisation ; et une phrase, dans les notes de relecture en anglais, qui dit qui soumet l'application. [À COMPLÉTER PAR ELIXIR : la lettre d'autorisation signée] [À COMPLÉTER PAR ELIXIR : la phrase en anglais sur l'entité qui soumet ; elle reste à écrire, et il ne reste que 52 octets sur 4 000 dans les notes de relecture : il faut d'abord y libérer de la place]
+   - La conversion se demande à Apple par un formulaire (page de l'aide développeur sur la mise à jour des informations du compte) ; ce n'est pas un bouton. Apple n'annonce aucun délai. Apple écrit que le demandeur doit être fondateur ou cofondateur de l'organisation et fournir son numéro D-U-N-S ; des justificatifs peuvent être demandés. Les conditions d'un compte Organisation s'appliquent : une entité juridique, le pouvoir d'engager la société, une adresse e-mail de travail sur le nom de domaine de l'organisation, un site public rattaché à l'organisation.
+   - À vérifier avant d'envoyer la demande. [À COMPLÉTER PAR ELIXIR : les mentions légales du site expepharma.com nomment-elles PHICO SAS, avec le même nom et la même adresse que la fiche D-U-N-S ? Non vérifié : le site ne se lit pas sans navigateur] [À COMPLÉTER PAR ELIXIR : le demandeur est-il fondateur ou cofondateur de PHICO SAS ? Les statuts trancheront ; la présidente de PHICO SAS peut le confirmer, ou signer la demande] [À COMPLÉTER PAR ELIXIR : le site, l'e-mail et le téléphone sont absents de la fiche D-U-N-S ; les y faire ajouter si possible]
+   - Non trouvé chez Apple : ce que deviennent l'identifiant d'équipe (10 caractères), les clés et les certificats après la conversion ; et si le compte reste attaché à l'identifiant personnel de son titulaire. Pour un compte Organisation, le rôle de titulaire peut être transmis à une autre personne habilitée ; ce n'est pas confirmé pour un compte converti.
+   - Ordre : la conversion d'abord. La clé des notifications Apple (fichier .p8), l'identifiant d'équipe et la signature se créent après la conversion, par prudence, puisque leur sort n'est pas documenté. La clé des notifications se crée avec le rôle de titulaire ou d'administrateur du compte. Une fois la conversion acceptée, le statut de commerçant, la fiche de l'application et le contrat avec Apple seront au nom de PHICO SAS.
+   - Repli si Apple refuse la conversion : ouvrir un compte Organisation neuf, au nom de PHICO SAS ou au nom d'ELIXIR PHARMA (cette seconde solution est recommandée par l'équipe technique du point de vue de la règle 5.1.1(ix) ; la présidente ne l'a pas retenue).
+   - Calendrier : le chemin critique devient la conversion, dont le délai est inconnu.
+   - Côté Google, rien ne change.
+4. Délégué à la protection des données : y en a-t-il un ? Sinon, qui répond aux demandes (C6) ?
+5. Coordonnées affichées pour les demandes sur les données : les coordonnées générales, ou une adresse réservée (C5). **Validé par la présidente le 22/12/2026 : les coordonnées écrites dans le texte (C5).** Le point 4 (délégué à la protection des données) est une question distincte : il reste ouvert.
+6. Noms de la directrice de la publication et du pharmacien responsable sur la page (C52).
 
 **Justificatifs (ordonnances anonymisées)**
 
-4. Qualification écrite de ces documents par le pharmacien responsable et le conseil. Le masquage est fait par l'officine et n'est pas contrôlé ; le médicament, la posologie, la date et le prescripteur restent lisibles. La relecture réglementaire estime probable qu'il s'agisse encore de données de santé. La réponse commande : le fondement à écrire au point 4 de la politique, les déclarations aux stores, et la durée de conservation des copies jointes aux bons de commande.
-5. Durée de conservation des justificatifs dans le logiciel de gestion, et information donnée aux laboratoires destinataires.
+7. Qualification écrite de ces documents par le pharmacien responsable et le conseil (C7). La réponse commande le fondement (C14), les déclarations aux stores et la durée de conservation des copies jointes aux bons de commande.
+8. Durée de conservation des justificatifs dans le logiciel de gestion, et information donnée aux laboratoires destinataires (C44, D17).
 
 **Durées et suppression**
 
-6. Toutes les durées marquées [À COMPLÉTER] aux parties C (point 9) et D (point 5). Repère à faire confirmer : la relecture réglementaire cite une conservation d'au moins cinq ans pour les enregistrements de transactions d'un distributeur en gros (bonnes pratiques de distribution, chapitre 4.2) ; ce point n'a pas été contre-vérifié et le texte officiel n'a pas été relu pour ce document. La durée comptable est à donner par le conseil ou l'expert-comptable.
-7. Confirmer les durées « constatées » (12 mois, 90 jours, 60 jours, 2 jours), ou les faire changer dans le code avant publication.
-8. Fixer une durée pour les recherches, les habitudes de commande et les commandes gardées dans la base du site : le code n'en efface aucune.
-9. Délai annoncé pour la suppression d'un compte, et délai de l'accusé de réception.
-10. Mode de vérification de la demande (réponse à un e-mail, rappel de l'officine).
-11. Sort des données communes à l'officine (favoris, recherches, habitudes) quand une seule adresse est supprimée : garder la règle proposée (effacement avec le dernier compte ou sur demande du titulaire) ou une autre.
-12. L'adresse supprimée est-elle retirée de la fiche cliente, ou gardée comme contact avec un blocage de la connexion ?
-13. Qui traite les demandes, et où la trace est-elle gardée ?
-14. Formulaire public de suppression : en créer un, ou s'en tenir à l'e-mail et au téléphone ? Google demande une page qui fonctionne ; Apple demande que la demande parte de l'application.
+9. Durée imposée par la réglementation pharmaceutique, que les deux pages citent sans chiffre ; durées de 5 ans et de 10 ans reprises du site vitrine (C38, C39, D16). **Validé par la présidente le 22/12/2026 : les durées de 5 ans et de 10 ans (C39, D16).** Reste à compléter : la durée exacte imposée par la réglementation pharmaceutique (C38).
+10. Durées appliquées par le code (12 mois, 90 jours, 60 jours, 2 jours) : les confirmer, ou les faire changer avant la mise en ligne (C42, C43). **Validé par la présidente le 22/12/2026 : ces durées, telles que le code les applique (C43, et les 60 jours de C42).** La durée des alertes de retour en stock déjà envoyées n'est pas couverte : elle reste au point 11.
+11. Durées des données que le code n'efface jamais : recherches, habitudes de commande, commandes gardées dans la base du site, alertes de retour en stock déjà averties, journal de transmission des commandes, sauvegarde des comptes retirés (C40, C42, C46, D19).
+12. Délai de 30 jours pour confirmer la suppression, et accusé de réception envoyé par l'équipe pour une demande reçue par e-mail ou par téléphone (D7, D9). Le mot « aussitôt » a été retiré de la page le 22/12/2026. **Validé par la présidente le 22/12/2026 : le délai de 30 jours (D9).** Reste à confirmer : l'accusé de réception envoyé par l'équipe pour une demande reçue par e-mail ou par téléphone (D7).
+13. Mode de vérification d'une demande : aucune pour une demande faite depuis une session ; réponse ou appel pour une demande par e-mail ou par téléphone (D6). Comment reconnaître le titulaire de l'officine (D2).
+14. Sort des données communes à l'officine quand une seule adresse est supprimée : la règle écrite est l'effacement avec le dernier compte, ou sur demande du titulaire (D13).
+15. L'adresse supprimée est-elle retirée de la fiche cliente, ou gardée comme contact avec un blocage de la connexion (D11) ? Que deviennent les anciennes adresses que la synchronisation garde (C36) ?
+16. Qui traite les demandes, où la trace est gardée, combien de temps (C45, D18, partie F). Décidé par la présidente le 22/12/2026 : la procédure sera écrite par l'équipe qualité de la société ; elle reste à écrire avant la mise en ligne. Les trois questions de ce point restent à compléter.
+17. Pas de formulaire public de suppression : l'e-mail et le téléphone suffisent-ils (D5) ?
+18. Promesse d'annuler une demande sur simple réponse, et conduite à tenir ensuite (D10).
+19. Ce qui reste sur l'appareil après la déconnexion : textes corrigés le 22/12/2026, ils disent maintenant que la copie des favoris et les préférences restent sur l'appareil. Reste à décider : les y laisser, ou les faire effacer à la déconnexion (C21, D12).
+20. Liste des données effacées : la page, la politique et l'e-mail à l'équipe disent la même chose depuis le 22/12/2026 (D13) ; la procédure, à écrire par l'équipe qualité (point 16), doit la reprendre. Reste : sort des conversations de l'assistant, de l'accès par API et des commandes groupées (D14, D15).
 
 **Prestataires et transferts**
 
-15. Pour chaque prestataire du point 7 de la politique : pays d'hébergement, contrat de sous-traitance signé, garantie en cas de transfert hors de l'Union européenne. Pour Google (notifications sur Android) : conditions de traitement des données acceptées sur le compte de la société.
-16. Prestataire qui achemine l'e-mail du code de connexion : il n'apparaît pas dans le code.
-17. Hébergeur du logiciel de gestion et du portail de transmission des commandes.
-18. Autres destinataires hors application (transporteurs, expert-comptable).
-19. Registre des traitements à mettre à jour : jetons d'appareil, appareil photo, documents copiés sur le téléphone, Apple et Google comme destinataires.
+21. Pour chaque prestataire du point 7 de la politique : pays d'hébergement, contrat de sous-traitance signé, garantie en cas de transfert hors de l'Union européenne (C22, C33, C34). **Validé par la présidente le 22/12/2026 : la liste des prestataires et leurs pays, tels que la politique les écrit (C23, C33).** Restent ouverts : le contrat de sous-traitance et la garantie de transfert de chaque prestataire (C22, C34). Pour Google (notifications sur Android) : conditions de traitement des données acceptées sur le compte de la société.
+22. Prestataire qui achemine l'e-mail du code de connexion (C24).
+23. Hébergeurs du logiciel de gestion et du portail de transmission des commandes : les nommer ou non, et dans quel pays ils sont (C26, C35).
+24. Messagerie de l'équipe : la citer parmi les prestataires (C25).
+25. Avis de nouvelle commande : est-il en service, et vers quel service (C27) ?
+26. Formulaire « Devenir client » du site, hébergé par un tiers : rubriques, durée de conservation, contrat ; le garder ou non chez ce prestataire (C28).
+27. Photos de produits hébergées par des tiers : en dresser la liste, ou les rapatrier dans la base du site. Police de caractères appelée chez Google à l'ouverture de certains e-mails : la garder ou la retirer (C30).
+28. Autres destinataires hors application : transporteurs, expert-comptable, autorités de contrôle (C31).
+29. Registre des traitements à mettre à jour : jetons d'appareil, appareil photo, documents copiés sur le téléphone, demandes de suppression, Apple et Google comme destinataires.
 
 **Rédaction**
 
-20. Fondements proposés au point 4 de la politique, en particulier pour les notifications de suivi (accord ou intérêt légitime).
-21. La phrase « aucun outil de mesure d'audience fourni par un tiers » reste vraie pour ce qu'Elixir a choisi d'installer. Mais sur Android, la bibliothèque de lecture de code-barres de Google envoie à Google des informations techniques que Google lui-même décrit comme servant au diagnostic et à ses statistiques d'usage ; la page de Google n'indique aucun réglage pour l'empêcher. Le brouillon le dit aux points 3 et 7. Décider si cette mention convient, et la reprendre à l'identique dans la déclaration « Sécurité des données » de Google Play.
-22. Engagement « Elixir Pharma ne vend ni ne loue vos données » : à confirmer.
-23. Cette politique couvre l'application. Le site web propose en plus un assistant conversationnel, un import de fichier et un accès par API, qui font intervenir d'autres prestataires. Décider si la même page sert aussi au site ; dans ce cas, elle doit être complétée.
-24. Mentions légales et conditions générales de vente : aucune page n'existe sur le site aujourd'hui. À créer en même temps.
-25. Version anglaise de ces deux pages pour les relecteurs d'Apple et de Google : utile, à décider.
-
-**Ajouts de la contre-vérification (22/12/2026)**
-
-26. **Google exige très probablement la suppression de compte.** Sa règle vise aussi l'application qui « dirige l'utilisateur vers un parcours de création de compte hors de l'application ». Or l'écran de connexion propose le formulaire « Devenez client ». La page publique de la partie D n'est donc pas une simple précaution côté Google : elle doit fonctionner le jour de la soumission.
-27. **Étape de vérification de la demande** (partie D, point 2). Apple n'admet un parcours de confirmation par le service client que pour les secteurs très réglementés, parmi lesquels il cite la santé ; ailleurs, il interdit d'imposer un appel ou un e-mail. Rien ne garantit qu'Apple range l'application dans ces secteurs. Le plus sûr : la demande faite dans l'application, depuis une session ouverte, suffit à elle seule ; la vérification par message ou par appel ne sert que pour les demandes reçues hors de l'application.
-28. **Offres décochées par défaut.** La politique l'affirme (point 4) ; le code fait aujourd'hui l'inverse (partie B, tableau 2). À écrire avant la soumission, ou à corriger dans le texte.
-29. **Déclarations aux stores.** Les étiquettes de confidentialité d'Apple, le formulaire « Sécurité des données » de Google et le manifeste de confidentialité de l'application (rempli le 22/12/2026 d'après la fiche App Store, § 8) doivent dire la même chose que cette politique : adresse e-mail, commandes, recherches, identifiant d'appareil pour les notifications, fichiers et photos joints, données techniques. Le sort des justificatifs dépend du point 4 ci-dessus.
-30. **Formulaire « Devenez client »** : il est hébergé par un tiers (Asana) et s'ouvre hors de l'application. Rubriques demandées, durée de conservation des demandes, contrat avec ce prestataire : à compléter. Décider aussi s'il reste chez ce prestataire.
-31. **Avis de nouvelle commande** : le code peut envoyer le nom et l'adresse e-mail de l'officine et le montant de la commande à une adresse réglée sur le serveur. Est-ce en service ? Vers quel service ? Sinon, supprimer la ligne correspondante du point 7 de la politique.
-32. **Photos de produits hébergées par des tiers** : en dresser la liste, ou rapatrier ces photos dans la base du site pour ne plus avoir à les citer.
-33. **Profil d'achat des officines** (classement calculé à partir des commandes) : à quoi sert-il exactement, et qui le lit ? La politique le mentionne aux points 3 et 4 ; la formulation est à valider.
-34. **Aide au choix d'un fauteuil roulant** : elle demande une mesure, un poids ou une taille d'un patient, sans rien envoyer. Confirmer que ce menu est bien proposé aux officines, et en tenir compte dans les réponses « santé » des déclarations aux stores.
-35. **Journaux sans échéance** : journal de transmission des commandes, sauvegarde des comptes retirés par la synchronisation. Fixer une durée et l'écrire dans le code.
-36. **Mention d'Android et de Google dans une page ouverte depuis l'application iPhone.** C'est l'usage pour une politique commune aux deux boutiques, mais Apple demande de ne pas citer d'autres plateformes dans l'application ni dans sa fiche. À défaut de deux pages, garder ces mentions dans la seule page de politique, jamais dans la fiche ni dans les écrans de l'application.
-37. **Police de caractères appelée chez Google à l'ouverture de certains e-mails** (retour en stock, e-mail de secours) : la retirer des modèles, ou la mentionner.
+30. Fondements du point 4 de la politique, en particulier pour les notifications de suivi et pour les favoris (C13 à C16).
+31. Alerte « Offres et nouveautés » cochée au départ sur le site, alors que la page parle d'accord (C17).
+32. Phrase « aucun outil de mesure d'audience fourni par un tiers », face à la bibliothèque de lecture de code-barres de Google sur Android ; même formule à reprendre dans la déclaration « Sécurité des données » de Google Play (C11).
+33. Phrases que le texte ne contient plus : décisions automatisées, « ne vend ni ne loue vos données », avertissement en cas de changement de la page (C19, C51).
+34. Une seule page pour l'application et pour le site (C1). Corrigé le 22/12/2026 : le service d'intelligence artificielle de l'assistant et de l'import de fichier est cité aux points 7 et 8 ; reste ce que la page dit de l'accès par API (C29).
+35. Profil d'achat des officines : à quoi il sert, qui le lit (C10).
+36. Aide au choix d'un fauteuil roulant : confirmer que ce menu est proposé aux officines, et en tenir compte dans les réponses « santé » des stores (C12).
+37. Phrases du point 10 sur la protection des données : à vérifier une à une le jour de la mise en ligne (C47).
+38. Liste des droits, délai de réponse d'un mois, adresse de la CNIL (C48 à C50).
+39. Conditions générales de vente : aucune page n'existe. Les mentions légales sont maintenant à la fin de la page de politique (C54).
+40. Version anglaise des deux pages pour les relecteurs d'Apple et de Google (C56, D21).
+41. Mention de Google dans une page ouverte depuis l'application iPhone : une page commune, ou deux pages (C55). Corrigé le 22/12/2026 : les deux pages ne nomment plus aucun système de téléphone.
+42. Déclarations aux stores : les étiquettes de confidentialité d'Apple, le formulaire « Sécurité des données » de Google et le manifeste de confidentialité de l'application (neuf types déclarés, santé comprise) doivent dire la même chose que la politique. Le sort des justificatifs dépend du point 7.
+43. Textes courts de l'application et accusé de réception (partie E) : ils répètent les engagements des deux pages et se valident avec elles. Texte de l'e-mail de confirmation de suppression à écrire.
 
 ---
 
 ## H. Sources et limites
 
-**Règles des stores, pages officielles consultées le 22/12/2026** (aucune n'affiche de date de mise à jour, sauf mention) :
+**Sources de cette mise à jour (22/12/2026, soir).**
+
+- Les deux textes source, lus en entier : `elixir-commande/legal/confidentialite.md` et `elixir-commande/legal/supprimer-mon-compte.md`.
+- Le code du lot 8, lu dans l'arbre de travail : `netlify/functions/compte-suppression.js`, `_compte-suppression.js`, `scripts/pages-legales-plugin.mjs`, `scripts/test-pages-legales.mjs`, `legal/gabarit.html`, `src/compte/`, les changements de `src/App.jsx`, `netlify/functions/demo.js`, `docs/compte-demonstration.md`. Les deux textes, `src/compte/`, les deux fonctions de suppression et les passages de `src/App.jsx` sur la connexion et « Mon compte » ont été relus après les corrections de la revue du lot 8, puis de nouveau après le second recontrôle du même soir.
+- L'ancien brouillon de ce fichier, comparé ligne à ligne aux deux textes.
+- Les réponses de la présidente du 22/12/2026 au soir, reportées telles quelles : « OK » sur cinq points des deux textes (délai de 30 jours, durées de conservation, liste des prestataires et leurs pays, numéro d'autorisation, contact pour les données personnelles) ; procédure interne écrite par l'équipe qualité ; « OK » pour la vérification de l'envoi d'e-mails ; compte Google Play au nom de la société, compte Apple tenu par le prestataire technique. Sa réponse sur l'âge (18 ans) ne change rien dans ce fichier, qui ne parle pas de la classification par âge.
+- Les réponses de la présidente reçues plus tard le même soir, reportées telles quelles : le compte Apple du prestataire est de type Individuel ; il sera demandé à Apple de le convertir en compte Organisation au nom de PHICO SAS, sans ouvrir de nouveau compte ; PHICO SAS utilisera le nom de domaine expepharma.com et une adresse e-mail sur ce domaine. Ce qui est dit de PHICO SAS vient du rapport d'identité de société qu'elle a fourni ; ce rapport n'est pas dans le dépôt. Elle a aussi écrit : « Fiches validées par le pharmacien responsable ». Lecture retenue par l'équipe technique : la validation des 40 produits d'exemple du compte de relecture par le pharmacien responsable est déclarée faite le 22/12/2026 ; la trace écrite et datée reste à joindre au dossier. Cette phrase ne lève aucun marqueur de ce fichier : ni le statut de grossiste-répartiteur (C4), ni la qualification du justificatif (C7), ni aucun autre point à confirmer par le pharmacien responsable.
+- Une copie locale des mentions légales du site www.elixirpharma.fr, hors dépôt : c'est de là que viennent l'identité de la société, l'adresse de l'hébergeur, les durées de 10 ans et de 5 ans, la formule « délais d'archivage applicables » et la phrase sur les transferts. Le site en ligne n'a pas été consulté.
+
+**Règles des stores, pages officielles consultées le 22/12/2026 au matin** (non relues pour cette mise à jour ; aucune n'affiche de date de mise à jour, sauf mention) :
 
 - Apple, App Review Guidelines, 5.1.1(i), 5.1.1(v) et 5.1.1(ix) : https://developer.apple.com/app-store/review/guidelines/ — lien vers la politique sur la fiche et dans l'application ; contenu exigé (données, usages, tiers, conservation et suppression) ; suppression de compte dans l'application quand elle permet d'en créer (« If your app supports account creation, you must also offer account deletion within the app »).
 - Apple, même page, 4.5.4 : pas de notification de promotion sans accord explicite recueilli par une phrase affichée dans l'application, avec un moyen d'y renoncer ; les notifications ne doivent pas être nécessaires au fonctionnement.
-- Apple, même page, 2.3.10 : ni nom, ni icône, ni image d'une autre plateforme mobile dans l'application ou dans sa fiche (partie G, point 36).
+- Apple, même page, 2.3.10 : ni nom, ni icône, ni image d'une autre plateforme mobile dans l'application ou dans sa fiche (partie G, point 41).
+- Apple, même page, 5.1.1(ix) et 5.2.1, et règles d'Apple sur le nom de vendeur affiché et sur le transfert d'une application d'un compte à un autre : relues par résumé le 22/12/2026 au soir, pas mot pour mot. Ce que la partie G, point 3, en retient n'est pas une citation ; le libellé exact est à lire sur la page des règles avant d'envoyer la demande de conversion.
+- Apple, aide développeur, page sur la mise à jour des informations du compte (conversion d'un compte Individuel en compte Organisation) et conditions d'un compte Organisation : lues le 22/12/2026 au soir, en partie par résumé. Ce que la partie G, point 3, en retient n'est pas une citation ; l'adresse de la page n'a pas été notée ici. Non trouvé sur ces pages : le sort de l'identifiant d'équipe, des clés et des certificats après la conversion, et le délai de traitement.
 - Apple, « Offering account deletion in your app » : https://developer.apple.com/support/offering-account-deletion-in-your-app/ — traitement manuel admis si le délai est annoncé et la suppression confirmée ; dire ce qui est conservé par obligation légale ; parcours de confirmation par le service client admis dans les secteurs très réglementés seulement (5.1.1(ix) cite notamment la banque et la santé), les autres applications ne devant imposer ni appel ni e-mail.
 - Google Play, « User Data » : https://support.google.com/googleplay/android-developer/answer/10144311 — lien dans la Play Console et dans l'application ; adresse active, publique, non limitée à un pays, pas de PDF, contenu non modifiable ; titre « politique de confidentialité » ; société de la fiche nommée ; contact ; données, partage, sécurité, conservation et suppression.
 - Google Play, exigences de suppression de compte : https://support.google.com/googleplay/android-developer/answer/13327111 — parcours dans l'application et page web qui fonctionne et qui nomme l'application ou l'éditeur tels qu'ils figurent sur la fiche ; information sur les données conservées ; la règle vise aussi l'application qui « directs the user to an app account creation flow outside of the app » ; seuls les comptes « created and operated offline » en sortent ; étapes supplémentaires admises dans les secteurs très réglementés.
 - Google, données collectées par ML Kit : https://developers.google.com/ml-kit/android-data-disclosure (modifiée le 14/05/2025) — données recueillies « for diagnostics and usage analytics », chiffrées pendant le transport, non transmises à des tiers.
 - Google, données collectées par Firebase : https://firebase.google.com/docs/android/play-data-disclosure — messagerie : version de l'application ; identifiant propre à l'installation ; marque, modèle et système du téléphone.
-- Apple, « App privacy details » : https://developer.apple.com/app-store/app-privacy-details/ — définitions des types de données à déclarer (partie G, point 29).
-- CNIL, « Nous contacter » : https://www.cnil.fr/fr/saisir-la-cnil/nous-contacter — adresse postale reprise au point 12 de la politique.
+- Apple, « App privacy details » : https://developer.apple.com/app-store/app-privacy-details/ — définitions des types de données à déclarer (partie G, point 42).
+- CNIL, « Nous contacter » : https://www.cnil.fr/fr/saisir-la-cnil/nous-contacter — adresse postale (partie C, C50).
 
 Toutes ces règles sont **à revérifier le jour de la soumission**.
 
 **Ce qui n'a pas pu être vérifié :**
 
-- Apple n'écrit rien sur les comptes ouverts par l'éditeur : sa règle vise l'application qui « permet de créer un compte ». Les deux brouillons prévoient la suppression par prudence, comme la conception. Pour Google, voir la partie G, point 26 : la règle s'applique très probablement.
+- Rien n'est en ligne. Les deux pages n'ont pas été ouvertes dans un navigateur : aucun serveur n'a été lancé, aucune construction n'a été faite, aucun contrôle automatique n'a été relancé pour cette mise à jour.
+- Le lot 8 était encore en cours d'écriture pendant le relevé, et n'est pas commité. Les libellés de la partie E sont ceux du code relu ce soir, après les corrections de la revue et le second recontrôle ; ils sont à relire après le commit.
+- Aucun essai sur un vrai téléphone ni sur l'émulateur Android : ni le panneau « Mon compte », ni l'ouverture des deux pages dans l'application, ni les notifications, ni le lecteur.
+- Les lignes du tableau 1 qui ne portent pas la mention « lot 8 » viennent du relevé du matin. Ont été relues ce soir : la connexion, la déconnexion, les documents, le réglage de départ des notifications, les durées (60 jours, 90 jours, 2 jours, 12 mois), la synchronisation des comptes, l'avis de nouvelle commande, la police des e-mails, le manifeste de l'iPhone, la page affichée sans réseau. Les autres n'ont pas été relues.
+- Apple n'écrit rien sur les comptes ouverts par l'éditeur : sa règle vise l'application qui « permet de créer un compte ». La suppression est prévue par prudence. Pour Google, il n'est pas établi que la règle cesse de s'appliquer maintenant que l'application ne renvoie plus vers un formulaire extérieur (partie G, point 1).
 - Le libellé exact des champs d'App Store Connect et de la Play Console en français (partie A) : non relu à l'écran.
+- Le type du compte Apple du prestataire : Individuel, d'après la réponse de la présidente du 22/12/2026 ; il n'a pas été relu à l'écran. Le nom que ce compte affichera après la conversion (« PHICO », d'après la fiche D-U-N-S) et le nom exact affiché sur le compte Google Play : aucun des deux comptes n'a été consulté à l'écran (partie G, point 3).
+- La conversion du compte Apple : la demande n'est pas envoyée. Non vérifié : les mentions légales du site expepharma.com (le site ne se lit pas sans navigateur), la qualité de fondateur ou cofondateur du demandeur, le contenu de la fiche D-U-N-S de PHICO SAS, la réponse d'Apple et son délai.
+- L'envoi d'e-mails du site en production : la présidente a décidé le 22/12/2026 de le faire vérifier ; la vérification n'est pas faite, et aucun réglage du serveur n'a été lu (partie G, point 1).
 - Le réglage de la bibliothèque de lecture de code-barres (zoom automatique), qui ferait recueillir à Google quelques informations de plus selon sa page.
-- Le fait que le serveur soit réglé, ou non, pour envoyer un avis à chaque nouvelle commande, et le contenu du formulaire « Devenez client ».
-- Sur iPhone, la présence ou non des données de l'application dans la sauvegarde du téléphone.
-- Les pays d'hébergement, les contrats et les durées de conservation chez les prestataires : aucun fichier de configuration secret n'a été ouvert.
-- Le prestataire qui envoie l'e-mail du code de connexion.
+- Le fait que le serveur soit réglé, ou non, pour envoyer un avis à chaque nouvelle commande, et le contenu du formulaire « Devenir client » du site.
+- Sur iPhone, la présence ou non des données de l'application dans la sauvegarde du téléphone. Reste connu, non corrigé : rien, dans le code, ne les en exclut ; depuis le 22/12/2026, la politique ne promet plus cette exclusion (partie C, C21).
+- Les pays d'hébergement, les contrats, l'adhésion de chaque prestataire au cadre de transfert vers les États-Unis et les durées de conservation chez les prestataires : aucun fichier de configuration secret n'a été ouvert.
+- Le prestataire qui achemine l'e-mail du code de connexion.
 - Ce que le logiciel de gestion et les laboratoires gardent des justificatifs.
-- Les points du tableau 2 (partie B) : ils ne sont pas encore écrits, ou l'ont été le jour même sans essai sur un téléphone. Le fait que l'image d'un code-barres ne quitte pas le téléphone repose sur la conception et sur le fonctionnement de la bibliothèque, pas sur un essai.
+- Le fait que l'image d'un code-barres ne quitte pas le téléphone : il repose sur la conception et sur le fonctionnement de la bibliothèque, pas sur un essai.
 - Les échanges réels de l'application avec Google au premier lancement sur Android : aucune écoute du réseau n'a été faite. Les réglages qui les empêchent sont bien dans le manifeste.
 - Les autorisations de la version qui sera envoyée aux stores : lues sur une compilation d'essai pour Android et sur le fichier de réglages pour l'iPhone, pas sur les archives définitives.
-- Les textes de loi (règlement européen sur la protection des données, bonnes pratiques de distribution en gros, code de commerce) et la recommandation de la CNIL sur les applications mobiles : non relus pour ce travail ; les obligations citées viennent de la relecture réglementaire du 22/12/2026.
+- Les textes de loi (règlement européen sur la protection des données, loi du 6 janvier 1978, articles L. 110-4 et L. 123-22 du Code de commerce, bonnes pratiques de distribution en gros) et la recommandation de la CNIL sur les applications mobiles : non relus pour ce travail. Les obligations citées viennent de la relecture réglementaire du 22/12/2026 et des mentions légales du site vitrine.
 - Les phrases du point 10 de la politique sur la protection des données : elles décrivent ce que font les services du site, pas un contrôle de la base de données elle-même.

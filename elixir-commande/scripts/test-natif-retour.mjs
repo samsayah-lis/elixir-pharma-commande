@@ -36,9 +36,10 @@ console.log("✓ Retour annulé, historique, minimisation et écoute unique");
 
 const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
 const extrait = app.slice(app.indexOf("  // Ordre de superposition"), app.indexOf("  const [ribFile,"));
-const surfaces = ["showPharmacyPicker", "vueClient", "promoPopupOpen", "showMyOrders", "notifOuvert", "assistantOuvert", "cartOpen", "sidebarOpen"];
+const surfaces = ["showPharmacyPicker", "vueClient", "promoPopupOpen", "showMyOrders", "compteOuvert", "notifOuvert", "assistantOuvert", "cartOpen", "sidebarOpen"];
 const fermees = [], effets = [];
 const contexte = { APPLI: { pont: true }, isDesktop: false, activeTab: "expert", promoSections: [{ active: true }],
+  obStep: "email", setObStep() {}, setOnboardingError() {}, compteDisponible: true, fermerCompte: () => fermees.push("compteOuvert"),
   notif: { visible: true }, assistantDispo: true, reorderSuggestions: [{}], window: new Fenetre(),
   onboardingDone: true, showAdmin: false, actingFor: null, reconnexion: false, annulerReconnexion: () => fermees.push("reconnexion"),
   useRef: () => ({ current: null }), useEffect: fn => effets.push(fn) };
@@ -116,12 +117,43 @@ for (const fichier of ["../src/App.jsx", "../src/components/OrderEntry.jsx"]) {
 }
 console.log("✓ Scanner : import indisponible absorbé dans les deux points d’entrée");
 
-const debutLogout = app.slice(app.indexOf("  const handleLogout = () => {"), app.indexOf('    localStorage.removeItem("session_name");'));
+const nettoyageAppareil = app.slice(app.indexOf("  const deconnecterAppareil ="), app.indexOf("  const handleLogout ="));
+const debutLogout = app.slice(app.indexOf("  const handleLogout ="), app.indexOf('    setPharmacyName("");', app.indexOf("  const handleLogout =")));
 for (const APPLI of [null, { pont: true }]) {
   let nettoyages = 0;
-  vm.runInNewContext(debutLogout.replace('import("./natif/documents.js")', "chargerDocuments()") + "}; handleLogout();",
-    { APPLI, DEMO: false, oublierAppareilNotifications() {}, chargerDocuments: async () => ({ viderDocuments: async () => nettoyages++ }) });
+  vm.runInNewContext((nettoyageAppareil + debutLogout).replace('import("./natif/documents.js")', "chargerDocuments()") + "}; handleLogout();",
+    { APPLI, DEMO: false, fermetureCompte: { current: { envoi: false } }, localStorage: { removeItem() {} }, setCompteOuvert(v) { assert.equal(v, false); }, oublierAppareilNotifications() {}, chargerDocuments: async () => ({ viderDocuments: async () => nettoyages++ }) });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nettoyages, APPLI ? 1 : 0);
 }
-console.log("✓ Déconnexion : cache des documents vidé seulement avec le pont natif");
+// Demande de suppression en cours d'envoi : « Se déconnecter » attend la réponse, rien n'est nettoyé ni fermé.
+vm.runInNewContext((nettoyageAppareil + debutLogout) + "}; handleLogout();",
+  { APPLI: null, DEMO: false, fermetureCompte: { current: { envoi: true } }, localStorage: { removeItem() { assert.fail("nettoyage pendant l'envoi"); } },
+    setCompteOuvert() { assert.fail("panneau fermé pendant l'envoi"); }, oublierAppareilNotifications() { assert.fail("appareil oublié pendant l'envoi"); } });
+console.log("✓ Déconnexion : cache des documents vidé seulement avec le pont natif ; rien pendant l'envoi d'une demande");
+
+// Plusieurs Retours pendant l'envoi : chacun est consommé ; après l'envoi, une seule fermeture.
+{
+  const eff = [], vus = [];
+  let occupe = true;
+  const ctx = { ...contexte, window: new Fenetre(), useEffect: fn => eff.push(fn), fermerCompte: () => { if (occupe) return false; vus.push('compte'); } };
+  for (const nom of surfaces) ctx[nom] = nom === 'compteOuvert';
+  vm.runInNewContext(extrait, ctx); const net = eff.map(fn => fn());
+  for (let i = 0; i < 3; i++) { const e = new Event('elixir:retour', { cancelable: true }); ctx.window.dispatchEvent(e); assert(e.defaultPrevented); }
+  assert.deepEqual(vus, []); occupe = false;
+  const e = new Event('elixir:retour', { cancelable: true }); ctx.window.dispatchEvent(e); assert(e.defaultPrevented); assert.deepEqual(vus, ['compte']);
+  const suite = new Event('elixir:retour', { cancelable: true }); ctx.window.dispatchEvent(suite); assert.equal(suite.defaultPrevented, false);
+  net.forEach(fn => fn?.());
+}
+// Devenir client : Retour restaure l'étape e-mail, sans toucher à l'adresse.
+{
+  const eff = [], vus = [];
+  const ctx = { ...contexte, window: new Fenetre(), onboardingDone: false, obStep: 'new_client', useEffect: fn => eff.push(fn),
+    setObStep: v => vus.push(v), setOnboardingError: v => assert.equal(v, '') };
+  vm.runInNewContext(extrait, ctx); const net = eff.map(fn => fn());
+  const e = new Event('elixir:retour', { cancelable: true }); ctx.window.dispatchEvent(e); assert(e.defaultPrevented); assert.deepEqual(vus, ['email']);
+  const suite = new Event('elixir:retour', { cancelable: true }); ctx.window.dispatchEvent(suite); assert.equal(suite.defaultPrevented, false);
+  assert(extrait.includes('[obStep, compteOuvert'));
+  net.forEach(fn => fn?.());
+}
+console.log('✓ Retour : fermeture refusée pendant l’envoi et retour de Devenir client');

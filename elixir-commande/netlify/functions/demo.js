@@ -118,6 +118,7 @@ export function creerHandler(deps = {}) {
           return rep(200, { version: 1, genere_le: date.toISOString(), periode: { du: jours[0], au: jours[14], jours }, slides: OFFRES, reserves: [], perime: false, apercu: true, vedettes: { maj: date.toISOString(), repli: true, defilement: true, items: [] } });
         }
         case "livraison": return rep(200, { mode: "tournee", prochaine: prochaineLivraison("tournee", date) });
+        case "compte-suppression": return rep(200, { ok: true, exemple: true, numero: "SUP-EXEMPLE", le: date.toISOString(), accuse: false });
         case "favoris": {
           if (method === "POST") {
             if (!["ajouter", "retirer"].includes(b.action) || !Array.isArray(b.cips)) return rep(400, { error: "action inconnue" });

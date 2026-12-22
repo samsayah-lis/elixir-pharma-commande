@@ -79,11 +79,11 @@ comportement.
 | Notifications | Web Push ; sur iPhone, guide « écran d'accueil » ou « ouvrez Safari » | Parcours `natif` : permission du système, jeton d'appareil, mêmes 4 interrupteurs |
 | Guides d'installation, code QR « sur téléphone » | Affichés | Masqués (et aucune mention d'Android sur iPhone : Apple 2.3.10) |
 | Téléchargement d'un PDF | `blob:` + lien `download` | Fichier écrit par le plugin Filesystem, ouvert par FileViewer, partage possible |
-| Recherche et Saisie | Clavier | Bouton « Scanner » en plus |
+| Recherche et Saisie | Clavier | Icône « Scanner un code-barres » en plus |
 | Encoche, barre de gestes | Non gérées (en-tête, tiroir, panier collés aux bords) | `viewport-fit=cover` et marges `env(safe-area-inset-*)` |
 | Impression | `window.print()` | Bouton masqué ; « Copier le bon » et le PDF restent |
 | Administration et CRM (`/admin`, `#admin`, `#crm`) | Même page | Inaccessibles : retour à l'accueil des pharmacies |
-| Mon compte | Notifications | + Politique de confidentialité, + « Demander la suppression de mon compte et de mes données » |
+| Mon compte | Notifications, « Compte et confidentialité » (identité, lien légal, « Supprimer mon compte ») : **identique sur le site et dans l'appli** (lot 8) | Le lien légal s'ouvre dans la vue (pas de nouvel onglet) |
 | `confirm()`, `alert()`, choix de fichier, `tel:`, liens externes | Navigateur | Pris en charge par Capacitor (vérifié dans son code) |
 
 ## 4. Notifications natives
@@ -122,8 +122,8 @@ Ce lot touche le circuit des commandes : conception détaillée et accord de Zin
 | Démarche | Qui | Délai indicatif |
 |---|---|---|
 | Vérifier le numéro D-U-N-S (raison sociale et adresse identiques au Kbis) | Zineb | 0 à 30 jours |
-| Apple Developer Program au nom d'ELIXIR PHARMA SAS (99 USD par an) | Zineb, titulaire du compte | Quelques jours à plusieurs semaines |
-| Google Play Console « Organisation » (25 USD une fois) | Zineb, compte Google de la société | Quelques jours à 2 semaines |
+| Apple Developer Program au nom d'ELIXIR PHARMA SAS (99 USD par an) | Zineb, titulaire du compte | **Ouvert** (dit par Zineb le 22/12/2026) ; reste à confirmer : compte au nom de la société, identifiant d'équipe |
+| Google Play Console « Organisation » (25 USD une fois) | Zineb, compte Google de la société | **Ouvert** (dit par Zineb le 22/12/2026) ; reste à confirmer : type « Organisation » |
 | Statut de commerçant (DSA) : e-mail et téléphone publiés sur les fiches | Zineb | Avec les comptes |
 | Politique de confidentialité publique mise à jour pour l'appli | Zineb + pharmacien responsable | Avant la soumission |
 | Justificatif d'autorisation de l'établissement, pour les relecteurs | Pharmacien responsable | Avant la soumission |
@@ -391,11 +391,11 @@ Classement des réponses des fournisseurs (`netlify/functions/_push-natif.js`, t
 
 ### g. Ce qui manque encore avant une soumission
 
-1. **Compte de relecture** des stores (lot 7) : conçu (`docs/compte-demonstration.md`), rien n'est écrit ; accord
-   d'Elixir requis avant tout code.
-2. **Lien « Mentions légales et confidentialité »** sur l'écran de connexion et dans « Mon compte », et entrée
-   **« Supprimer mon compte »** (lot 8) : textes à valider par Elixir. Les fiches de `elixir-appli/stores/` les décrivent
-   au relecteur : ne rien soumettre avant.
+1. **Compte de relecture** des stores (lot 7) : **écrit et commité** (`de1397e`, `docs/compte-demonstration.md`).
+   Restent les variables Netlify `DEMO_*`, posées à la main par Elixir, et la validation des produits d'exemple par le
+   pharmacien responsable.
+2. **Lien « Mentions légales et confidentialité »**, **« Supprimer mon compte »** et les deux pages publiques (lot 8) :
+   **écrits** (section 12). Les deux textes de `legal/` sont à valider par Elixir avant toute mise en ligne.
 3. Message « retirez l'ancien appareil » quand la pharmacie garde l'ancienne appli web abonnée (deux notifications).
 4. Lien « Étiquettes promo » du menu : il sort de l'appli (site externe) ; à masquer ou à assumer.
 5. État des appareils natifs dans l'admin (ignorés, dernier refus du fournisseur).
@@ -407,3 +407,88 @@ Classement des réponses des fournisseurs (`netlify/functions/_push-natif.js`, t
 Une fois des appareils natifs enregistrés (`apns:` / `fcm:` dans `push_abonnements`), **ne jamais revenir à une version du
 site antérieure à ce code** : l'ancien `_push.js` prendrait ces lignes pour des adresses Web Push invalides et les
 supprimerait. Mise en service : code d'abord, variables APNs / FCM ensuite.
+
+De même pour le compte de relecture : **retirer la variable `DEMO_OUVERT` avant tout retour à une version antérieure**
+(`docs/compte-demonstration.md` § 9), pour fermer le compte de relecture avant que le code qui le sert ne disparaisse.
+
+Pages publiques (`/confidentialite/`, `/supprimer-mon-compte/`) : elles n'existent que dans les versions du site qui
+contiennent le lot 8. Sur une version antérieure, la règle de repli du site affiche à leur place l'écran de connexion,
+sans erreur. Donc : ne déclarer ces deux adresses dans App Store Connect et dans la Play Console qu'une fois le lot 8 en
+ligne ; ensuite ne plus revenir à une version antérieure ; ouvrir les deux adresses après chaque mise en ligne.
+
+## 12. Lot 8 : lien légal, « Supprimer mon compte », pages publiques (22/12/2026)
+
+Demandé par les deux boutiques : une politique de confidentialité joignable sans compte, et un moyen de demander la
+suppression du compte depuis l'appli **et** depuis une adresse publique. Le lot sert aussi le site : rien n'y est
+propre à l'appli, sauf la façon d'ouvrir les liens.
+
+### a. Ce qui est livré
+
+- **Deux pages publiques**, sans connexion ni script : `/confidentialite/` et `/supprimer-mon-compte/`. Leur texte vit
+  dans `legal/*.md` ; `scripts/pages-legales-plugin.mjs` les met en page au build avec `legal/gabarit.html` (clair et
+  sombre, tableaux en fiches sous 640 px). Les textes ne nomment aucun système de téléphone, pour rester acceptables
+  sur les deux boutiques.
+- **Lien « Mentions légales et confidentialité »** : sur l'écran de connexion (dans l'appli, pas à l'étape du code) et
+  dans « Mon compte ». Dans l'appli la page s'ouvre sur place, avec « ← Retour à la commande » ; sur le site, dans un
+  nouvel onglet.
+- **« Mon compte »** (`src/compte/`, chargé à la demande) : menu → « Compte et confidentialité » ; sur grand écran, le
+  bouton rond de l'en-tête. Absent pour un administrateur et pendant une saisie pour une pharmacie.
+- **« Supprimer mon compte »** : une case à cocher, puis « Envoyer ma demande de suppression ».
+  `netlify/functions/compte-suppression.js` **ne supprime rien** : elle envoie la demande à l'équipe (avec la liste « À
+  faire »), un accusé numéroté à la pharmacie, et note une marque sous une empreinte de l'adresse. La suppression est
+  une procédure manuelle, confirmée par e-mail au plus tard 30 jours après la demande.
+- **Sur l'appareil**, dès que la demande est enregistrée : session, panier, documents ouverts et appareil de
+  notification sont retirés ; le reçu reste affiché jusqu'à « Terminer » (ni Échap ni un clic à côté ne le referment).
+- **Compte de relecture** : la demande est un exemple (`SUP-EXEMPLE`), rien n'est envoyé ; le message est en français
+  et en anglais, puis le compte se referme comme une déconnexion.
+
+### b. Règles du serveur à connaître
+
+- Identité avant tout : rien n'est lu ni écrit sans session valide de pharmacie ; l'adresse vient de la session,
+  jamais du corps de la requête.
+- **Marque provisoire** écrite avant l'e-mail à l'équipe, **définitive** après. Un essai refait reprend le même
+  numéro : tout de suite après un échec connu, après 10 secondes si l'issue du précédent est inconnue.
+- **Demande refaite dans les 30 jours** : l'écran affiche « déjà enregistrée », et l'équipe reçoit un rappel portant le
+  même numéro — pas dans les 10 premières minutes, puis au plus un par 24 heures.
+- L'e-mail à l'équipe est la demande : s'il ne part pas, la réponse est un échec et l'appareil reste connecté.
+- Journal : une ligne par appel (issue, statut, motif, cause d'un échec d'envoi), jamais l'adresse ni le CIP.
+- **Accepté** : deux appels à la même milliseconde peuvent donner deux numéros et deux e-mails à l'équipe (lecture puis
+  écriture, sans verrou en base). La marque n'est jamais purgée : elle ne contient ni adresse ni CIP.
+
+### c. Vérifié
+
+- Tests : `test-compte-suppression`, `test-compte-front`, `test-pages-legales`, `test-natif-retour`, balayage et
+  contrat du compte de relecture ; lint, build et `verifie-zones` sans écart.
+- À l'écran, sur le banc d'essai : parcours complet, panne d'envoi (session gardée), demande déjà enregistrée, compte
+  de relecture, pages en clair et en sombre, téléphone et grand écran.
+- Simulateur iPhone et émulateur Android : lien légal ouvert dans l'appli, retour à la commande (lien et bouton Retour).
+- Deux revues contradictoires, corrections appliquées.
+
+### d. Pas vérifié
+
+- De vrais téléphones ; l'envoi réel des e-mails ; les pages une fois en ligne.
+- La suppression de bout en bout sur l'émulateur Android (seuls le menu, la page et Retour y ont été essayés).
+
+### e. Décisions de la présidente (22/12/2026) et ce qui reste à faire
+
+1. **Textes de `legal/`** : validés pour le délai de 30 jours, les durées de conservation, la liste des prestataires et
+   leurs pays, le numéro d'autorisation et le contact pour les données personnelles.
+2. **Procédure interne de suppression** (qui traite la demande, où, sous quel délai) : elle sera écrite par l'équipe
+   qualité, à qui la demande est adressée par e-mail. À avoir avant la mise en ligne : la liste « À faire » de l'e-mail
+   en est le résumé, pas le remplacement.
+3. **Envoi d'e-mails du site en production** : à vérifier (clé posée chez l'hébergeur). Sans lui, aucune demande ne peut
+   être enregistrée.
+4. **Âge** : 18 ans et plus sur les deux boutiques.
+5. **Catalogue d'exemple du compte de relecture** : validé par le pharmacien responsable.
+6. **Comptes développeur** : celui de Google est au nom de la société (Organisation). Celui d'Apple est tenu par le
+   prestataire technique, pas par la société : type du compte et voie retenue à décider
+   (`elixir-appli/stores/demarches-et-calendrier.md`, étape 3).
+
+### f. Restes connus
+
+- Sur le site seulement, une clé de préférence de l'assistant garde l'adresse dans le stockage du navigateur après la
+  déconnexion (antérieur au lot).
+- Un renouvellement de session déjà parti peut se terminer juste après une déconnexion (antérieur au lot).
+- Sur iPhone, rien n'exclut les données de l'appli de la sauvegarde du téléphone ; le texte le dit (« selon le
+  téléphone »). L'exclusion existe sur Android.
+- « ← Retour à la commande » recharge le site : un panneau ouvert avant de suivre « En savoir plus » est à rouvrir.

@@ -51,7 +51,7 @@ assert.match(notif, /\{appli && <p style=\{texteP\}>Les offres et nouveautés s�
 assert.match(notif, /categories.map\(\(c\) => \(\s*<Interrupteur/); // offres toujours activables après inscription
 assert.match(app, /gridTemplateColumns: APPLI \? "1fr" : "1fr 1fr", gap: 8, marginTop: 10/);
 const nouveau = app.slice(app.indexOf('{obStep === "new_client"'), app.indexOf('{obStep === "new_client"') + 2700);
-assert.match(nouveau, /<h1 style=\{obTitre\}>Pharmacie non reconnue<\/h1>/);
+assert.match(nouveau, /<h1 style=\{obTitre\}>\{ncDirect \? "Devenir client" : "Pharmacie non reconnue"\}<\/h1>/);
 assert.match(nouveau, /L'adresse <strong[^\n]*n'est pas encore dans notre base clients\./);
 assert.match(nouveau, /APPLI \? <div[^]*Pour ouvrir un compte, contactez Elixir Pharma :<br \/>[^]*href="mailto:pharmacien@elixirpharma.fr"[^]*href="tel:\+33186043995"[^]*<\/div> : <>[^]*Remplissez notre formulaire[^]*Accéder au formulaire →/);
 console.log("✓ Lot 5d : écrans 6 à 12, erreurs document et contingentement pur");

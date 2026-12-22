@@ -12,6 +12,7 @@ export const ROUTES = Object.freeze([
   "search-track",
   "restock-alert",
   "favoris",
+  "compte-suppression",
   "ml-recommend",
   "quota-liste",
   "quota-status",

@@ -35,6 +35,7 @@ import FocusFenetre from "./components/ui/FocusFenetre.jsx";
 import { PanneauAssistant, GroupeAide, CoucheAssistant } from "./components/assistant/Entree.jsx";
 import { authAssistant, etatAssistant } from "./assistant-client.js";
 // Notifications de l'appli installable (docs/notifications.md) : entrée du menu et chargement à la demande seulement ici
+import { GroupeCompte, PanneauCompte } from "./compte/entree.jsx";
 import { CarteNotifications, PanneauNotifications, EntreeMenuNotifications, demarrerNotifications, oublierAppareilNotifications } from "./notifications/entree.jsx";
 // Adresse de l'admin (/admin, appli « Elixir Admin » de l'iPhone) : quitter l'admin, revenir à l'admin (src/adresse-admin.js)
 import { CHEMIN_ADMIN, adresseHorsAdmin, quitterAdresseAdmin, APPLI_ADMIN } from "./adresse-admin.js";
@@ -926,15 +927,21 @@ function SitePharmacie() {
     if (reconnexion) { setReconnexion(false); setJetonVersion(v => v + 1); }
   }, [onboardingDone]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Onboarding flow: "email" | "confirm" | "new_client"
-  const [obStep, setObStep] = useState("email");
+  const [obStep, setObStepEtat] = useState("email");
+  const [ncDirect, setNcDirect] = useState(false);
+  // Les parcours de recherche protégés gardent setObStep : une adresse inconnue annule toujours l'accès direct.
+  const setObStep = etape => {
+    if (etape === "new_client") setNcDirect(false);
+    setObStepEtat(etape);
+  };
   const [emailInput, setEmailInput] = useState("");
   const [foundPharmacy, setFoundPharmacy] = useState(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
   const [codeRelecture, setCodeRelecture] = useState(false);
 
-  const handleLogout = () => {
-    if (DEMO) { void import("./demo/mode.js").then(m => m.sortir()); return; }
+  // Nettoyage sans état React : le reçu de suppression reste affiché jusqu'à sa fermeture.
+  const deconnecterAppareil = () => {
     if (APPLI?.pont) import("./natif/documents.js").then(m => m.viderDocuments()).catch(() => {});
     oublierAppareilNotifications();   // cet appareil ne reçoit plus les notifications de la pharmacie (preuve, sans jeton)
     localStorage.removeItem("session_name");
@@ -942,6 +949,12 @@ function SitePharmacie() {
     localStorage.removeItem("session_cip");
     localStorage.removeItem("pharmacy_token");
     localStorage.removeItem("pharmacy_refresh_token");
+  };
+  const handleLogout = () => {
+    if (fermetureCompte.current.envoi) return;   // demande de suppression en cours d'envoi : on attend sa réponse
+    setCompteOuvert(false);
+    if (DEMO) { void import("./demo/mode.js").then(m => m.sortir()); return; }
+    deconnecterAppareil();
     setPharmacyName("");
     setPharmacyEmail("");
     setPharmacyCip("");
@@ -956,6 +969,8 @@ function SitePharmacie() {
     setJustifInfo({});
     setCartOpen(false);
   };
+  // Demande de suppression enregistrée : la session ET le panier quittent l'appareil tout de suite ; le reçu, lui, reste affiché.
+  const enregistrerSuppression = () => { deconnecterAppareil(); setQuantities({}); setSpecialItems([]); setJustifInfo({}); };
 
   // ── Envoi d'une commande : session vérifiée AVANT tout envoi (correctif de sécurité du 19/10/2026) ──
   // order-save n'enregistre plus de commande sans jeton. Avant l'e-mail à Elixir, l'enregistrement et le relais PharmaML,
@@ -1101,7 +1116,22 @@ function SitePharmacie() {
     demarrerNotifications({ appel: appelAuthentifie, identite: identiteNotif, acting: !!actingFor }).then(e => { if (!annule) setNotif(e); });
     return () => { annule = true; };
   }, [identiteNotif]);   // eslint-disable-line react-hooks/exhaustive-deps -- actingFor est dans l'identité
-  const ouvrirNotifications = (section) => { setCartOpen(false); setAssistantOuvert(false); setSidebarOpen(false); setShowMyOrders(false); setNotifOuvert(section === "telephone" ? section : true); };
+  const [compteOuvert, setCompteOuvert] = useState(false);
+  const fermetureCompte = useRef({ envoi: false, termine: false });
+  const compteDisponible = onboardingDone && !!pharmacyEmail && !actingFor && !showAdmin && !APPLI_ADMIN;
+  const fermerCompte = () => {
+    if (fermetureCompte.current.envoi) return false;
+    setCompteOuvert(false);
+    if (fermetureCompte.current.termine) handleLogout();
+  };
+  const ouvrirCompte = () => {
+    if (!compteDisponible) return;
+    fermetureCompte.current = { envoi: false, termine: false };
+    setCartOpen(false); setAssistantOuvert(false); setSidebarOpen(false); setShowMyOrders(false); setNotifOuvert(false); setCompteOuvert(true);
+  };
+  const ouvrirNotifications = (section) => {
+    if (compteOuvert && (fermetureCompte.current.envoi || fermetureCompte.current.termine)) { fermerCompte(); return; }
+    setCompteOuvert(false); setCartOpen(false); setAssistantOuvert(false); setSidebarOpen(false); setShowMyOrders(false); setNotifOuvert(section === "telephone" ? section : true); };
   // lien direct ?notifications=1 (mailing, message d'Elixir) : panneau ouvert une fois la session prête ; paramètre retiré
   const lienNotif = useRef((() => { try { return new URLSearchParams(window.location.search).get("notifications") === "1"; } catch { return false; } })());
   useEffect(() => {
@@ -1131,18 +1161,18 @@ function SitePharmacie() {
   useEffect(() => {
     // Écran de connexion (rendu à la place de tout le reste) : les surfaces gardées ouvertes derrière lui (le panier, pendant
     // une reconnexion) ne sont pas à l'écran — Retour annule la reconnexion, ou laisse l'appli passer en arrière-plan.
-    retour.current = (!onboardingDone && !showAdmin && !actingFor) ? [[reconnexion, annulerReconnexion]]
+    retour.current = (!onboardingDone && !showAdmin && !actingFor) ? [[obStep === "new_client", () => { setObStep("email"); setOnboardingError(""); }], [reconnexion, annulerReconnexion]]
       : [[showPharmacyPicker, setShowPharmacyPicker], [vueClient, setVueClient],
       [promoPopupOpen && activeTab !== "accueil" && promoSections.some(p => p.active), setPromoPopupOpen], [showMyOrders, setShowMyOrders],
-      [notifOuvert && notif?.visible, setNotifOuvert], [assistantOuvert && assistantDispo, setAssistantOuvert],
+      [compteOuvert && compteDisponible, fermerCompte], [notifOuvert && notif?.visible, setNotifOuvert], [assistantOuvert && assistantDispo, setAssistantOuvert],
       [cartOpen, setCartOpen], [sidebarOpen && !isDesktop, setSidebarOpen]];
-  }, [showPharmacyPicker, vueClient, promoPopupOpen, showMyOrders, notifOuvert, assistantOuvert, cartOpen, sidebarOpen, isDesktop, activeTab, promoSections, notif, assistantDispo, onboardingDone, showAdmin, actingFor, reconnexion]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [obStep, compteOuvert, compteDisponible, showPharmacyPicker, vueClient, promoPopupOpen, showMyOrders, notifOuvert, assistantOuvert, cartOpen, sidebarOpen, isDesktop, activeTab, promoSections, notif, assistantDispo, onboardingDone, showAdmin, actingFor, reconnexion]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!APPLI?.pont) return;
     const fermer = e => {
       if (e.defaultPrevented) return;
       const surface = retour.current?.find(([ouverte]) => ouverte);
-      if (surface) { e.preventDefault(); surface[0] = false; surface[1](false); }
+      if (surface) { e.preventDefault(); surface[0] = surface[1](false) === false; }
     };
     window.addEventListener("elixir:retour", fermer);
     return () => window.removeEventListener("elixir:retour", fermer);
@@ -2404,6 +2434,7 @@ function SitePharmacie() {
   const obFooter = (
     <>
       <div style={{ fontSize:12, lineHeight:1.5, color:T.inkMute, textAlign:"center", marginTop:20, paddingTop:16, borderTop:`1px solid ${T.lineSoft}` }}>Elixir Pharma · pharmacien@elixirpharma.fr · <span style={{ whiteSpace:"nowrap" }}>01 86 04 39 95</span></div>
+      {(!APPLI || obStep !== "otp") && <a href="/confidentialite/" target={APPLI ? undefined : "_blank"} rel={APPLI ? undefined : "noopener"} style={{ fontSize:12, color:T.inkMute, textDecoration:"underline", minHeight:44, display:"flex", alignItems:"center", justifyContent:"center" }}>Mentions légales et confidentialité</a>}
     </>
   );
 
@@ -2450,6 +2481,7 @@ function SitePharmacie() {
           />
           {obErreur}
           <button className="ex-btn-petrole" onClick={handleEmailLookup} style={obBtn}>Continuer →</button>
+          {!reconnexion && <button onClick={() => { setOnboardingError(""); setObStep("new_client"); setNcDirect(true); }} style={{ ...obLien, marginTop:8 }}>Pas encore client ? Devenir client</button>}
           {reconnexion && <button onClick={annulerReconnexion} style={{ ...obLien, marginTop:8 }}>← Revenir au catalogue sans me reconnecter</button>}
           {/* équipe Elixir (jeton admin dans ce navigateur, ou appli « Elixir Admin » sans barre d'adresse : APPLI_ADMIN) : retour
               à l'admin, page rechargée sur /admin (manifeste et adresse de l'admin) */}
@@ -2518,10 +2550,10 @@ function SitePharmacie() {
       {obStep === "new_client" && (
         <div style={obCard}>
           {obLogo}
-          <h1 style={obTitre}>Pharmacie non reconnue</h1>
-          <div style={{ ...obTexte, marginBottom:24 }}>
+          <h1 style={obTitre}>{ncDirect ? "Devenir client" : "Pharmacie non reconnue"}</h1>
+          {!ncDirect && <div style={{ ...obTexte, marginBottom:24 }}>
             L'adresse <strong style={{ color:T.ink, fontWeight:600, overflowWrap:"anywhere" }}>{emailInput}</strong> n'est pas encore dans notre base clients.
-          </div>
+          </div>}
           <div style={{ background:T.mint, borderRadius:R.m, padding:"22px 20px", marginBottom:16, textAlign:"center" }}>
             <div style={{ width:52, height:52, borderRadius:R.pill, background:T.paper, color:T.teal, display:"flex", alignItems:"center", justifyContent:"center", margin:"0 auto 12px" }}>
               <Icone nom="document" taille={26} />
@@ -2684,7 +2716,9 @@ function SitePharmacie() {
         {/* Assistant Elixir : groupe « AIDE » sous « OUTILS » (ouvre le panneau, ce n'est pas un onglet du catalogue) */}
         {assistantDispo && <GroupeAide isDesktop={false} infos={assistant.infos} onOuvrir={() => ouvrirAssistant()} />}
         {/* Notifications de l'appli : groupe « MON COMPTE » (accessible aussi sur mobile par le menu ☰) */}
-        {notif?.visible && <EntreeMenuNotifications isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}
+        {(compteDisponible || notif?.visible) && <GroupeCompte isDesktop={isDesktop} onOuvrir={compteDisponible ? ouvrirCompte : null}>
+          {notif?.visible && <EntreeMenuNotifications sansTitre isDesktop={isDesktop} onOuvrir={() => ouvrirNotifications()} />}
+        </GroupeCompte>}
         </nav>
       </aside>}
 
@@ -2760,6 +2794,7 @@ function SitePharmacie() {
               {!APPLI && (hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l'administration Elixir" aria-label="Administration Elixir" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="cadenas" taille={15} /></button>}
               {!actingFor && hasAdminToken && <button className="ex-icone-entete ex-icone-pastille" onClick={() => setShowPharmacyPicker(true)} title="Commander à la place d'une pharmacie (saisie Elixir)" aria-label="Commander pour une pharmacie" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="crayon" taille={15} /></button>}
               {/* zone de toucher élargie (ex-cible) seulement sans bouton voisin (cadenas, crayon : 2 px d'écart, elle le chevaucherait) */}
+              {isDesktop && !actingFor && compteDisponible && <button className={`ex-icone-entete ex-icone-pastille ex-compte-entete${hasAdminToken || APPLI_ADMIN ? "" : " ex-cible"}`} onClick={ouvrirCompte} title="Mon compte" aria-label="Mon compte" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="compte" taille={16} /></button>}
               {!actingFor && <button className={hasAdminToken || APPLI_ADMIN ? "ex-icone-entete ex-icone-pastille" : "ex-icone-entete ex-icone-pastille ex-cible"} onClick={handleLogout} title="Se déconnecter" aria-label="Se déconnecter" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="deconnexion" taille={16} /></button>}
             </div>
             {!isMobile && <button className="ex-icone-entete" data-hors-appli="" onClick={handlePrint} title="Imprimer" aria-label="Imprimer" style={btnEntete}><Icone nom="imprimer" /></button>}
@@ -3785,6 +3820,9 @@ function SitePharmacie() {
           </>)}
         </ContexteQuota.Provider>
         </main>
+
+        {compteOuvert && !actingFor && compteDisponible && <PanneauCompte appel={(u, o) => appelAuthentifie(u, { ...o, ...delai(20000) })} nom={pharmacyName} email={pharmacyEmail} cip={pharmacyCip} mobile={isMobile}
+          fermeture={fermetureCompte} onEnregistre={enregistrerSuppression} onReconnecter={() => { fermerCompte(); demanderReconnexion(); }} onClose={fermerCompte} onNotifications={notif?.visible ? () => ouvrirNotifications() : null} />}
 
         {/* ── Notifications — fenêtre (chargée à la demande) ; saisie Elixir : lecture seule ── */}
         {notifOuvert && notif?.visible && (

@@ -343,7 +343,7 @@ const FICHIERS_DEMO = {
   },
   "netlify/functions/demo.js": {
     "avant": null,
-    "apres": "4c73a2e63844"
+    "apres": "243f2fe0d8eb"
   },
   "netlify/functions/pharmacy-otp-send.js": {
     "avant": "6c84a99a2e4a",
@@ -455,7 +455,8 @@ const FICHIERS_AUTORISES = {
 // Ligne de menu non commandable (docs/stock-limite.md) : _stock-limite.js impose max: 0 avant tout stock ;
 // _accueil-selection.js et _accueil-vedettes.js excluent les CIP marqués des offres, même en précommande.
 // Ces trois fonctions sont déjà admises ci-dessous ; order-save.js et stock-limite.js restent inchangés.
-const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|_prix-odoo|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_?stock-limite|_stock-vendable|_portail-pml|_sonde-pml|pml-sonde-cron|_retour-stock|pml-retour-cron|_recherche|mes-commandes|livraison|favoris|_renouveler|_activite-odoo|ml-calcul-background)\.js$/;
+// lot 8 : demande de suppression de compte
+const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|_prix-odoo|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_?stock-limite|_stock-vendable|_portail-pml|_sonde-pml|pml-sonde-cron|_retour-stock|pml-retour-cron|_recherche|mes-commandes|livraison|favoris|_?compte-suppression|_renouveler|_activite-odoo|ml-calcul-background)\.js$/;
 // clé → écart de nombre d'appels admis, par lot (ajoutés tant que la référence ne contient pas le lot : LOTS)
 const CLES_AUTORISEES = {
   demoFront: {

@@ -26,10 +26,10 @@ export const CarteNotifications = aLaDemande("CarteNotifications");
 export const PanneauNotifications = aLaDemande("PanneauNotifications", SecoursPanneau);
 
 // Barre latérale : groupe « MON COMPTE » sous « AIDE » (même dessin que GroupeAide)
-export function EntreeMenuNotifications({ isDesktop, onOuvrir }) {
+export function EntreeMenuNotifications({ isDesktop, onOuvrir, sansTitre = false }) {
   return (
     <div style={{ marginBottom: 6 }}>
-      <div style={{ padding: "12px 22px 6px", fontSize: 11, letterSpacing: "0.14em", color: T.inkMute, fontWeight: 700 }}>MON COMPTE</div>
+      {!sansTitre && <div style={{ padding: "12px 22px 6px", fontSize: 11, letterSpacing: "0.14em", color: T.inkMute, fontWeight: 700 }}>MON COMPTE</div>}
       <button type="button" className="ex-menu" onClick={onOuvrir} style={{ display: "flex", alignItems: "center", gap: 10, width: "calc(100% - 20px)", margin: "1px 10px",
         border: "none", borderRadius: isDesktop ? R.pill : 22, color: T.inkSoft, padding: isDesktop ? "8px 12px" : "10px 12px", minHeight: isDesktop ? 0 : 44,
         cursor: "pointer", fontSize: isDesktop ? 13 : 14, fontWeight: 500, lineHeight: 1.3, fontFamily: "inherit" }}>

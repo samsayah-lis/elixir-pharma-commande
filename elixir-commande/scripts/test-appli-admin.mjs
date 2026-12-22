@@ -233,7 +233,7 @@ eq("App.jsx : connexion des pharmacies → « Ouvrir l'administration Elixir » 
   APP.includes("{!APPLI && !reconnexion && (hasAdminToken || APPLI_ADMIN) && <button onClick={() => window.location.assign(CHEMIN_ADMIN)}"), true);
 eq("App.jsx : en-tête du catalogue → cadenas « Administration Elixir » (jeton admin ou appli, aussi pendant une saisie)",
   APP.includes('{!APPLI && (hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l\'administration Elixir" aria-label="Administration Elixir"'), true);
-eq("App.jsx : déconnexion sans zone élargie quand le cadenas est voisin", APP.includes('className={hasAdminToken || APPLI_ADMIN ? "ex-icone-entete ex-icone-pastille" : "ex-icone-entete ex-icone-pastille ex-cible"} onClick={handleLogout}'), true);
+eq("App.jsx : déconnexion sans zone élargie seulement pour un accès équipe", APP.includes('className={hasAdminToken || APPLI_ADMIN ? "ex-icone-entete ex-icone-pastille" : "ex-icone-entete ex-icone-pastille ex-cible"} onClick={handleLogout}'), true);
 eq("App.jsx : OUVERT_EN_APPLI_ADMIN n'est plus lu directement (APPLI_ADMIN le comprend)", APP.includes("OUVERT_EN_APPLI_ADMIN"), false);
 // textes « Session admin expirée » : l'adresse /admin, plus « #admin » (impossible à taper dans l'appli sans barre d'adresse)
 const NOTIF = lire("src/notifications/Notifications.jsx");

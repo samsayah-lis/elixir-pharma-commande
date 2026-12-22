@@ -183,7 +183,7 @@ Ceinture en plus : refus explicite du préfixe `elxdemo.` en tête de `verifySup
 5. Porte et front partent **dans la même mise en ligne**. Puis variables posées, essais sur vrais iPhone et Android.
 6. Parcours quotidien, planche des codes, notes de relecture, fiches des stores.
 
-Règle de retour arrière à ajouter à `docs/appli-stores.md` § 11.h : retirer `DEMO_OUVERT` avant tout retour à une
+Règle de retour arrière (reprise dans `docs/appli-stores.md` § 11.h) : retirer `DEMO_OUVERT` avant tout retour à une
 version antérieure du site.
 
 ## 10. Décisions d'Elixir
@@ -235,6 +235,10 @@ avant correction. Consignes et comptes rendus : hors dépôt (dossier de travail
 | 7b | `src/demo/jeu.js`, `src/demo/routes.js`, `demo.js`, `_demo-etat.js`, `_demo-notif.js`, `_demo-pdf.js`, `_push-charge.js` | `test-demo-fonction`, `test-demo-catalogue`, `test-demo-contrat` |
 | 7c | `_demo-porte.js`, branche dans `pharmacy-otp-send.js` et `pharmacy-otp-verify.js` | `test-demo-porte` |
 | 7d | `src/demo/actif.js`, `mode.js`, `etat-local.js`, `main.jsx`, `App.jsx`, banc local | `test-demo-front` |
+| 8a | Route `compte-suppression` : demande fictive sans envoi ni écriture | `test-compte-suppression`, `test-demo-contrat` |
+
+Supprimer mon compte (« Mon compte », lot 8) : demande d'exemple, rien n'est envoyé ni supprimé ; le relecteur est
+seulement déconnecté, et peut se reconnecter avec la même adresse.
 
 Écarts assumés :
 
