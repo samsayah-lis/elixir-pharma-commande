@@ -61,6 +61,13 @@ const DOSSIERS = ["netlify/functions"];
 // contient pas ce lot ; la règle panier de la Péremption courte (21/10/2026, attente : "peremptionPanier",
 // LOTS.peremptionPanier), appliquée après le lot 0. Un écart sans « attente » suit les correctifs de sécurité.
 const ECARTS_AUTORISES = [
+  // Lot 7d : seules les branches de connexion ci-dessous changent ; circuit de commande intact.
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "    if (!email || !email.includes(\"@\")) { setOnboardingError(\"Veuillez saisir une adresse e-mail valide.\"); return; }\n    setOnboardingError(\"\");\n", "apres": "    if (!email || !email.includes(\"@\")) { setOnboardingError(\"Veuillez saisir une adresse e-mail valide.\"); return; }\n    const relecture = estAdresseRelecture(email);\n    setCodeRelecture(relecture);\n    if (relecture && !APPLI && !import.meta.env.DEV) {\n      setOnboardingError(\"Ce compte s'utilise dans l'application Elixir Pharma. / This account is for the Elixir Pharma app.\"); return;\n    }\n    setOnboardingError(\"\");\n"},
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "    // Mode OTP : envoi d'un code à 6 chiffres (email vérifié) au lieu du simple lookup.\n    if (authMode === \"otp\") {\n      try {\n", "apres": "    // Mode OTP : envoi d'un code à 6 chiffres (email vérifié) au lieu du simple lookup.\n    if (relecture || authMode === \"otp\") {\n      try {\n"},
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "        const json = await res.json();\n        if (json.success) { setOtpInput(\"\"); setObStep(\"otp\"); }\n        else if (json.unknown) { setObStep(\"new_client\"); }\n", "apres": "        const json = await res.json();\n        if (json.demo || relecture) {\n          if (json.demo && json.etape === \"code\") { setCodeRelecture(true); setOtpInput(\"\"); setObStep(\"otp\"); }\n          else { setOnboardingError(json.error || \"Compte de relecture indisponible. / Review account unavailable.\"); setObStep(\"email\"); }\n        }\n        else if (json.success) { setOtpInput(\"\"); setObStep(\"otp\"); }\n        else if (json.unknown) { setObStep(\"new_client\"); }\n"},
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "      const json = await res.json();\n      if (json.found && json.pharmacy) {\n        setFoundPharmacy(json.pharmacy);\n", "apres": "      const json = await res.json();\n      if (json.demo) {\n        if (json.etape === \"code\") { setCodeRelecture(true); setOtpInput(\"\"); setObStep(\"otp\"); }\n        else { setOnboardingError(json.error || \"Compte de relecture indisponible. / Review account unavailable.\"); setObStep(\"email\"); }\n      } else if (json.found && json.pharmacy) {\n        setFoundPharmacy(json.pharmacy);\n"},
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "    const code = otpInput.trim();\n    if (code.length < 6) { setOnboardingError(\"Saisissez le code à 6 chiffres reçu par e-mail.\"); return; }\n    setOnboardingError(\"\"); setOtpBusy(true);\n", "apres": "    const code = otpInput.trim();\n    if (code.length < 6) { setOnboardingError(codeRelecture ? \"Saisissez le code d’accès à 6 chiffres. / Enter the 6-digit access code.\" : \"Saisissez le code à 6 chiffres reçu par e-mail.\"); return; }\n    setOnboardingError(\"\"); setOtpBusy(true);\n"},
+  {"zone": "identification de la pharmacie", "attente": "demoFront", "lot": "compte de relecture 7d", "motif": "porte distincte, code de relecture et refus de session normale", "avant": "      const json = await res.json();\n      if (!json.success) { setOnboardingError(json.error || \"Code invalide ou expiré.\"); setOtpBusy(false); return; }\n", "apres": "      const json = await res.json();\n      if (json.demo) {\n        if (json.jeton_demo) await (await import(\"./demo/mode.js\")).entrer(json.jeton_demo, email);\n        else setOnboardingError(json.error || \"Code de relecture invalide. / Invalid review code.\");\n        return;\n      }\n      if (estAdresseRelecture(email) || codeRelecture) { setOnboardingError(\"Compte de relecture indisponible. / Review account unavailable.\"); return; }\n      if (!json.success) { setOnboardingError(json.error || \"Code invalide ou expiré.\"); setOtpBusy(false); return; }\n"},
   // Correctif de sécurité du 19/10/2026 (order-save, quota-status et group-order exigent un jeton) : envoi de la commande
   // et contingentement passent par appelAuthentifie ; la session est vérifiée avant tout envoi. À retirer dès que master les contient.
   { zone: "panier calculé, contingentement, signature du catalogue, adresse ↔ menu", lot: "sécurité 19/10/2026", motif: "quota-status exige un jeton : appel par appelAuthentifie (jeton pharmacie, ou admin en saisie, renouvelé s'il a expiré)",
@@ -248,6 +255,8 @@ const ECARTS_AUTORISES = [
 // repéré par un fichier propre au lot. Ainsi la vérification passe contre master (local, d'avant les correctifs) comme
 // contre origin/master (correctifs en ligne, assistant pas encore fusionné). À vider dès que la référence contient le lot.
 const LOTS = {
+  demoFront: { nom: "compte de relecture (front, lot 7d)", repere: "src/demo/actif.js" },
+  demoServeur: { nom: "compte de relecture (lots 7a–7c)", repere: "netlify/functions/demo.js" },
   deconnexionAdmin: { nom: "déconnexion volontaire de l’administration", repere: "src/admin-session.js" },
   crmEcrans: { nom: "CRM (écrans)", repere: "src/crm/CrmApp.jsx" },
   securite: { nom: "correctifs de sécurité du 19/10/2026", repere: "scripts/test-securite-2.mjs" },
@@ -285,6 +294,66 @@ const LOTS = {
 // pharmacy-lookup exigent un jeton ; le site renouvelle le jeton pharmacie expiré : une lecture de plus).
 // Valeur : motif (correctifs de sécurité : modification affichée, admise) ou { empreinte, motif } (Assistant Elixir :
 // modification figée par son empreinte sha256 à 12 caractères — toute autre modification reste signalée).
+// Lots 7a–7c déjà présents : couples exacts avant/après, aucune modification serveur dans le lot 7d.
+const FICHIERS_DEMO = {
+  "netlify/functions/_api-http.js": {
+    "avant": "9468d6d0d736",
+    "apres": "f00b716919f5"
+  },
+  "netlify/functions/_chat-perimetre.js": {
+    "avant": "602ff244a844",
+    "apres": "af219261056a"
+  },
+  "netlify/functions/_crm-acces.js": {
+    "avant": "981abb898dad",
+    "apres": "03e23742b3ea"
+  },
+  "netlify/functions/_demo-etat.js": {
+    "avant": null,
+    "apres": "eaead1758fc8"
+  },
+  "netlify/functions/_demo-jeton.js": {
+    "avant": null,
+    "apres": "647684431928"
+  },
+  "netlify/functions/_demo-notif.js": {
+    "avant": null,
+    "apres": "575e6484b195"
+  },
+  "netlify/functions/_demo-pdf.js": {
+    "avant": null,
+    "apres": "6f4cf4f3678a"
+  },
+  "netlify/functions/_demo-porte.js": {
+    "avant": null,
+    "apres": "2dad92367ff2"
+  },
+  "netlify/functions/_push-charge.js": {
+    "avant": null,
+    "apres": "46eba31d32dc"
+  },
+  // référence = master : l'état « avant » est celui de master (les notifications natives du chantier appli s'y ajoutent)
+  "netlify/functions/_push.js": {
+    "avant": "1e77311c652c",
+    "apres": "e36e4e6f9232"
+  },
+  "netlify/functions/auth.js": {
+    "avant": "958bcea72e5b",
+    "apres": "4f2dda4b47a3"
+  },
+  "netlify/functions/demo.js": {
+    "avant": null,
+    "apres": "4c73a2e63844"
+  },
+  "netlify/functions/pharmacy-otp-send.js": {
+    "avant": "6c84a99a2e4a",
+    "apres": "b3ae0934604c"
+  },
+  "netlify/functions/pharmacy-otp-verify.js": {
+    "avant": "9933dde23656",
+    "apres": "3611c2e78b80"
+  }
+};
 const FICHIERS_AUTORISES = {
   "netlify/functions/order-update.js": { empreinte: "588e77bae15a", motif: "Retour en stock (docs/retour-stock.md) : réglages, aperçu admin et nettoyage des avis ; moteur du relais inchangé hors export et configuration" },
   "netlify/functions/odoo-price-sync.js": { empreinte: "29e664620846", motif: "barème général lu dans Odoo (08/12/2026) : bornes lues par l’API, calcul pur partagé et refus des prix non calculables" },
@@ -389,6 +458,23 @@ const FICHIERS_AUTORISES = {
 const AJOUTS_AUTORISES = /^netlify\/functions\/(_crm-[a-z-]+|crm(-login|-(indicateurs|annuaire)-(background|cron))?|_chat-[a-z-]+|chat(-[a-z]+)*|accueil-offres(-refresh)?|_accueil-[a-z-]+|restock-notify(-cron)?|_restock|_push(-[a-z-]+)?|push-(abonnement|admin|envoi-background|menage|evenement|programmes)|peremption(-cron)?|_peremption|_prix-odoo|products-sections|quota-liste|api-(v1|admin|compte|cron|prix-background)|api-(commandes-cron|envoi-background)|_api-[a-z-]+|_?promo-limites|_?stock-limite|_stock-vendable|_portail-pml|_sonde-pml|pml-sonde-cron|_retour-stock|pml-retour-cron|_recherche|mes-commandes|livraison|favoris|_renouveler|_activite-odoo|ml-calcul-background)\.js$/;
 // clé → écart de nombre d'appels admis, par lot (ajoutés tant que la référence ne contient pas le lot : LOTS)
 const CLES_AUTORISEES = {
+  demoFront: {
+    "localStorage.getItem(\"pharmacy_token\"": 2,
+    "localStorage.getItem(\"session_cip\"": 1,
+    "localStorage.getItem(\"session_email\"": 1,
+    "localStorage.getItem(CLE": 1,
+    "localStorage.setItem(CLE, etat": 1,
+    "localStorage.removeItem(CLE": 1,
+    "localStorage.getItem(k": 1,
+    "localStorage.setItem(k, v": 1,
+    "localStorage.setItem(\"cart_quantities\", JSON.stringify(panier": 1,
+    "localStorage.setItem(\"session_name\", OFFICINE.name": 2,
+    "localStorage.setItem(\"session_cip\", OFFICINE.cip": 2,
+    "localStorage.setItem(\"session_email\", [\"apple\", \"google\"].some(m => email === m + SUFFIXE_RELECTURE": 1,
+    "localStorage.setItem(\"pharmacy_token\", jeton": 1,
+    "localStorage.setItem(\"pharmacy_refresh_token\", jeton": 1,
+    "localStorage.setItem(\"session_email\", email": 1
+  },
   // Déconnexion confirmée : seuls les deux jetons admin sont effacés ; session pharmacie et configuration conservées.
   deconnexionAdmin: { 'localStorage.removeItem("admin_token"': 1, 'localStorage.removeItem("admin_refresh_token"': 1 },
   // Session autonome et vues par identifiant utilisateur ; code chargé uniquement à l'ouverture du CRM.
@@ -519,6 +605,14 @@ const assistant = { ajoutes: 0, modifies: 0 };
 const verifieFichier = (chemin, silencieux) => {
   const a = enRef(chemin), b = enCours(chemin);
   if (a == null && b == null) return true;
+  const demo = FICHIERS_DEMO[chemin];
+  if (demo && enAttente("demoServeur") && a !== b) {
+    if ((a == null ? null : empreinte(a)) === demo.avant && b != null && empreinte(b) === demo.apres) {
+      assistant[a == null ? "ajoutes" : "modifies"]++;
+      console.log(`  ~ ${chemin} : lot de relecture 7a–7c, empreinte vérifiée`); return true;
+    }
+    ko(`${chemin} : écart hors des empreintes admises des lots 7a–7c`); return false;
+  }
   if (a == null && AJOUTS_AUTORISES.test(chemin)) { assistant.ajoutes++; return true; }
   // fonctions de l'assistant déjà en ligne : ce sont les siennes, pas des fonctions protégées par la refonte
   if (a != null && b != null && a !== b && AJOUTS_AUTORISES.test(chemin)) { assistant.modifies++; console.log(`  ~ ${chemin} : modifié (fonction ${/accueil/.test(chemin) ? "de la page d'accueil" : /restock/.test(chemin) ? "des alertes retour" : /push/.test(chemin) ? "des notifications" : /peremption/.test(chemin) ? "de la Péremption courte" : /products-sections/.test(chemin) ? "des sections du catalogue" : /(^|\/)_?api-/.test(chemin) ? "de l'API des pharmacies" : "de l'Assistant Elixir"})`); return true; }

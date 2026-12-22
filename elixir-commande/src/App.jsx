@@ -1,3 +1,4 @@
+import { DEMO, modeDemo, estAdresseRelecture } from "./demo/actif.js";
 import { APPLI } from "./natif/detection.js";
 import { useAlertesRetour } from "./alertes-retour.js";
 import { cipsRupture } from "./stock-limite.js";
@@ -898,6 +899,7 @@ function SitePharmacie() {
     if (LABO_SECTIONS.some(k => merged[k]?.products?.some(p => cleLabo(p.labo)))) {
       merged.laboratoires = { label: "Laboratoires", columns: [], products: [], specialView: "laboratoires" };
     }
+    if (DEMO) return Object.fromEntries(Object.entries(merged).filter(([k]) => modeDemo.rubriques.includes(k)));
     return merged;
   }, [dbProducts, promoSections, campaigns, pharmacyEmail, configLoaded, gpAllowed, actingFor]);
 
@@ -929,8 +931,10 @@ function SitePharmacie() {
   const [foundPharmacy, setFoundPharmacy] = useState(null);
   const [otpInput, setOtpInput] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
+  const [codeRelecture, setCodeRelecture] = useState(false);
 
   const handleLogout = () => {
+    if (DEMO) { void import("./demo/mode.js").then(m => m.sortir()); return; }
     if (APPLI?.pont) import("./natif/documents.js").then(m => m.viderDocuments()).catch(() => {});
     oublierAppareilNotifications();   // cet appareil ne reçoit plus les notifications de la pharmacie (preuve, sans jeton)
     localStorage.removeItem("session_name");
@@ -1920,17 +1924,26 @@ function SitePharmacie() {
   const handleEmailLookup = async () => {
     const email = emailInput.trim().toLowerCase();
     if (!email || !email.includes("@")) { setOnboardingError("Veuillez saisir une adresse e-mail valide."); return; }
+    const relecture = estAdresseRelecture(email);
+    setCodeRelecture(relecture);
+    if (relecture && !APPLI && !import.meta.env.DEV) {
+      setOnboardingError("Ce compte s'utilise dans l'application Elixir Pharma. / This account is for the Elixir Pharma app."); return;
+    }
     setOnboardingError("");
     setObStep("loading");
     // Mode OTP : envoi d'un code à 6 chiffres (email vérifié) au lieu du simple lookup.
-    if (authMode === "otp") {
+    if (relecture || authMode === "otp") {
       try {
         const res = await fetch("/.netlify/functions/pharmacy-otp-send", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email }),
         });
         const json = await res.json();
-        if (json.success) { setOtpInput(""); setObStep("otp"); }
+        if (json.demo || relecture) {
+          if (json.demo && json.etape === "code") { setCodeRelecture(true); setOtpInput(""); setObStep("otp"); }
+          else { setOnboardingError(json.error || "Compte de relecture indisponible. / Review account unavailable."); setObStep("email"); }
+        }
+        else if (json.success) { setOtpInput(""); setObStep("otp"); }
         else if (json.unknown) { setObStep("new_client"); }
         else { setOnboardingError(json.error || "Envoi du code impossible."); setObStep("email"); }
       } catch (err) {
@@ -1945,7 +1958,10 @@ function SitePharmacie() {
         body: JSON.stringify({ email }),
       });
       const json = await res.json();
-      if (json.found && json.pharmacy) {
+      if (json.demo) {
+        if (json.etape === "code") { setCodeRelecture(true); setOtpInput(""); setObStep("otp"); }
+        else { setOnboardingError(json.error || "Compte de relecture indisponible. / Review account unavailable."); setObStep("email"); }
+      } else if (json.found && json.pharmacy) {
         setFoundPharmacy(json.pharmacy);
         setObStep("confirm");
       } else {
@@ -1976,7 +1992,7 @@ function SitePharmacie() {
   const handleVerifyOtp = async () => {
     const email = emailInput.trim().toLowerCase();
     const code = otpInput.trim();
-    if (code.length < 6) { setOnboardingError("Saisissez le code à 6 chiffres reçu par e-mail."); return; }
+    if (code.length < 6) { setOnboardingError(codeRelecture ? "Saisissez le code d’accès à 6 chiffres. / Enter the 6-digit access code." : "Saisissez le code à 6 chiffres reçu par e-mail."); return; }
     setOnboardingError(""); setOtpBusy(true);
     try {
       const res = await fetch("/.netlify/functions/pharmacy-otp-verify", {
@@ -1984,6 +2000,12 @@ function SitePharmacie() {
         body: JSON.stringify({ email, token: code }),
       });
       const json = await res.json();
+      if (json.demo) {
+        if (json.jeton_demo) await (await import("./demo/mode.js")).entrer(json.jeton_demo, email);
+        else setOnboardingError(json.error || "Code de relecture invalide. / Invalid review code.");
+        return;
+      }
+      if (estAdresseRelecture(email) || codeRelecture) { setOnboardingError("Compte de relecture indisponible. / Review account unavailable."); return; }
       if (!json.success) { setOnboardingError(json.error || "Code invalide ou expiré."); setOtpBusy(false); return; }
       localStorage.setItem("pharmacy_token", json.token || "");
       if (json.refresh_token) localStorage.setItem("pharmacy_refresh_token", json.refresh_token);
@@ -2471,9 +2493,9 @@ function SitePharmacie() {
           {obLogo}
           <h1 style={obTitre}>Vérification</h1>
           <div style={{ ...obTexte, marginBottom:24 }}>
-            Un code à 6 chiffres a été envoyé à<br /><strong style={{ color:T.ink, fontWeight:600, overflowWrap:"anywhere" }}>{emailInput.trim().toLowerCase()}</strong>
+            {codeRelecture ? "Compte de relecture : saisissez le code d'accès à 6 chiffres des notes de relecture. / Review account: enter the 6-digit access code from the review notes." : <>Un code à 6 chiffres a été envoyé à<br /><strong style={{ color:T.ink, fontWeight:600, overflowWrap:"anywhere" }}>{emailInput.trim().toLowerCase()}</strong></>}
           </div>
-          <label htmlFor="ident-code" style={obLabel}>Code reçu par e-mail</label>
+          <label htmlFor="ident-code" style={obLabel}>{codeRelecture ? "Code d'accès / Access code" : "Code reçu par e-mail"}</label>
           <input
             id="ident-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otpInput}
             onChange={e => { setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6)); setOnboardingError(""); }}
@@ -3780,7 +3802,7 @@ function SitePharmacie() {
             onReconnecter={actingFor ? null : demanderReconnexion}
             pharmacyName={pharmacyName}
             onClose={() => setShowMyOrders(false)}
-            extra={<span data-hors-appli="" style={{ display: "contents" }}><React.Suspense fallback={null}><LienApi appel={appelAuthentifie} pour={actingFor?.odoo_id} qui={actingFor ? `a${actingFor.odoo_id}` : pharmacyEmail} /></React.Suspense></span>}
+            extra={!DEMO && <span data-hors-appli="" style={{ display: "contents" }}><React.Suspense fallback={null}><LienApi appel={appelAuthentifie} pour={actingFor?.odoo_id} qui={actingFor ? `a${actingFor.odoo_id}` : pharmacyEmail} /></React.Suspense></span>}
             // Assistant Elixir : « Une question sur cette commande ? » — seule la référence du site part (revérifiée par le serveur)
             onQuestion={assistantDispo ? (order) => ouvrirAssistant(order.ctx || { commande_site_id: String(order.id), date: order.date }) : undefined}
             auth={authAssistant(actingFor)}
@@ -3983,7 +4005,7 @@ function SitePharmacie() {
                       )}
                       {/* Sur justificatif labo : attestation, renouvellement, ordonnance anonymisée */}
                       {/* ligne péremption (stock court d'Elixir) : jamais sur justificatif ; bloc sur la première autre ligne du CIP */}
-                      {!estPeremption(item) && needsJustif(item, justifProducts, cartTotalsByCip) && cartItems.findIndex(j => j.cip === item.cip && !estPeremption(j)) === n && (
+                      {!DEMO && !estPeremption(item) && needsJustif(item, justifProducts, cartTotalsByCip) && cartItems.findIndex(j => j.cip === item.cip && !estPeremption(j)) === n && (
                         <JustifCartBlock rule={justifProducts[item.cip]} info={justifInfo[item.cip]} onChange={(patch) => updateJustif(item.cip, patch)}
                           auth={actingFor ? { token: localStorage.getItem("admin_token"), odooId: actingFor.odoo_id } : { getToken: freshPharmacyToken }} />
                       )}
@@ -4036,7 +4058,7 @@ function SitePharmacie() {
                     <div style={{ fontWeight: 700, color: T.ink }}>{pharmacyName}</div>
                     <div style={{ color: T.inkSoft, marginTop: 2, overflowWrap: "anywhere" }}>{pharmacyEmail}</div>
                     <div style={{ display: "flex", alignItems: "center", gap: 4, color: isClient ? T.ok : T.warn, marginTop: 4, fontSize: 11, fontWeight: 700 }}>
-                      <Icone nom={isClient ? "coche" : "document"} taille={12} epaisseur={2.4} />{isClient ? "Client existant" : "Nouveau client – RIB joint"}
+                      <Icone nom={isClient ? "coche" : "document"} taille={12} epaisseur={2.4} />{DEMO ? "Compte de relecture" : isClient ? "Client existant" : "Nouveau client – RIB joint"}
                     </div>
                   </div>
 
@@ -4084,10 +4106,11 @@ function SitePharmacie() {
                         : { background: undefined, color: undefined, cursor: sendStatus === "sending" ? "progress" : "pointer" }),
                     }}>
                     {sendStatus === "sending" ? <><Icone nom="horloge" />Envoi en cours…</> :
-                     sendStatus === "success" ? <><Icone nom="coche" epaisseur={2.4} />Commande envoyée&nbsp;!</> :
+                     sendStatus === "success" ? <><Icone nom="coche" epaisseur={2.4} />{DEMO ? "Exemple enregistré" : <>Commande envoyée&nbsp;!</>}</> :
                      sendStatus === "error" ? <><Icone nom="alerte" />Erreur – Réessayez</> :
                      <><Icone nom="envoyer" />Envoyer la commande</>}
                   </button>
+                  {DEMO && sendStatus === "success" && <div role="status" style={{ marginTop: 6, fontSize: 12, fontWeight: 600, color: T.inkSoft, textAlign: "center" }}>Commande d'exemple : rien n'a été transmis.</div>}
 
                   {/* secondaires à filet, côte à côte */}
                   <div style={{ display: "grid", gridTemplateColumns: APPLI ? "1fr" : "1fr 1fr", gap: 8, marginTop: 10 }}>

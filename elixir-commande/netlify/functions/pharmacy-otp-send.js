@@ -16,6 +16,9 @@ import { getCors } from "./cors.js";
 import { rateLimit, limiteDurable, effacerCompteur, cleIp, noterDemandeur } from "./rate-limit.js";
 import { findElixirPharmacy } from "./_pharmacies.js";
 
+// Compte de relecture : docs/compte-demonstration.md § 2.
+const SUFFIXE_RELECTURE = "@relecture.elixirpharma.fr";
+
 const PAR_IP = 10, PAR_ADRESSE_ET_IP = 5, FENETRE = 3600;   // par heure
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -36,6 +39,18 @@ export const handler = async (event) => {
   const email = (typeof body?.email === "string" ? body.email : "").trim().toLowerCase();
   if (!email || !email.includes("@") || email.length > 254) {
     return { statusCode: 400, headers: cors, body: JSON.stringify({ error: "Email invalide" }) };
+  }
+
+  if (email.endsWith(SUFFIXE_RELECTURE)) {
+    try {
+      const { porteDemo } = await import("./_demo-porte.js");
+      const { statusCode, corps } = await porteDemo("envoi", { event, email });
+      return { statusCode, headers: cors, body: JSON.stringify(corps) };
+    } catch (e) {
+      console.error("[relecture] porte indisponible :", e?.message);
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ success: false, demo: true, ferme: true,
+        error: "Compte de relecture momentanément fermé. / Review account temporarily closed." }) };
+    }
   }
 
   // 0. Limite durable, avant toute recherche (sinon le nombre d'essais dirait aussi quelque chose)

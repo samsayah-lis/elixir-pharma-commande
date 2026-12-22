@@ -23,9 +23,11 @@
 // Code compatible Node 18 (NODE_VERSION du build) : pas de toSorted, Object.groupBy, Promise.withResolvers.
 import crypto from "node:crypto";
 import webpush from "web-push";
+import { charge, etiquette } from "./_push-charge.js";
+export { charge, creerLimiteur } from "./_push-charge.js";
 import { canalDe, configNatif, envoyerNatif, creerSessions } from "./_push-natif.js";
 import {
-  CATEGORIES_DEFAUT, IDS_CATEGORIES, fusionnerReglages, raisonOuverture, lienValide, texteNet, couper, RE_CIP, cipPropre, HOTES_PUSH,
+  CATEGORIES_DEFAUT, IDS_CATEGORIES, fusionnerReglages, raisonOuverture, texteNet, couper, RE_CIP, cipPropre, HOTES_PUSH,
   plafondDe, TYPES_MESSAGE, PROGRAMME_RETARD_MAX_MS,
 } from "../../src/notifications/regles.js";
 
@@ -81,19 +83,6 @@ export async function lancerEnvoi(base, id, { secret = process.env.CRON_SECRET, 
 export const json = (cors, statusCode, corps, cache = "no-store") =>
   ({ statusCode, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": cache }, body: JSON.stringify(corps) });
 export const jetonDe = (event) => String(event?.headers?.authorization || event?.headers?.Authorization || "").replace(/^Bearer\s+/i, "").trim();
-// Limite de débit par instance (comme limiteDebit de chat.js) : cle → [max, fenêtre en s]
-export function creerLimiteur() {
-  const compteurs = new Map();
-  return (cle, max, fenetreS, t = Date.now()) => {
-    let e = compteurs.get(cle);
-    if (!e || t > e.fin) {
-      if (compteurs.size > 5000) for (const [k, v] of compteurs) if (t > v.fin) compteurs.delete(k);
-      e = { n: 0, fin: t + fenetreS * 1000 };
-      compteurs.set(cle, e);
-    }
-    return ++e.n <= max ? 0 : Math.max(1, Math.ceil((e.fin - t) / 1000));   // 0 : admis ; sinon secondes à attendre
-  };
-}
 export const empreinte = (v) => crypto.createHash("sha256").update(String(v)).digest("hex").slice(0, 32);
 
 // ── base64url ──
@@ -200,21 +189,6 @@ export const appareilPublic = (r, endpointActuel = null) => ({
   en_echec: (r.failures || 0) >= ECHECS_EN_ALERTE, ...(endpointActuel != null ? { actuel: r.endpoint === endpointActuel } : {}),
 });
 
-// ── Charge utile (lue par public/sw.js) ──
-// { v, categorie, titre, corps, url (chemin du site), tag, id, ts } ; ≤ 3 000 octets (limite des services push : 4 Ko chiffrés)
-// Option serveur réservée aux alertes admin : seul le chemin exact /admin est ajouté.
-export function charge({ categorie = null, titre, corps, url, tag, id } = {}, ts = Date.now(), { admin = false } = {}) {
-  const c = { v: 1, categorie: categorie || null, titre: couper(texteNet(titre), 80) || "Elixir Pharma", corps: couper(texteNet(corps), 240),
-    url: admin === true && url === "/admin" ? "/admin" : lienValide(url) || "/" };
-  const t = etiquette(tag, 64);
-  if (t) c.tag = t;
-  if (id) c.id = String(id).slice(0, 64);
-  c.ts = ts;
-  const texte = JSON.stringify(c);
-  if (Buffer.byteLength(texte) > 3000) throw new Error("notification trop longue");
-  return texte;
-}
-const etiquette = (v, n) => String(v ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, n) || null;
 // en-tête Topic : le service push remplace un message encore non livré de même sujet ([A-Za-z0-9_-], 32 au plus)
 export const sujetDe = (tag) => etiquette(tag, 32);
 

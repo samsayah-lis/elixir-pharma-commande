@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { DEMO } from "../demo/actif.js";
 import { T, R, tone, ui, fmtEur } from "../theme.js";
 import { Icone } from "../icons.jsx";
 import { Chargement } from "./ui/EtatVide.jsx";
@@ -56,7 +57,7 @@ export default function CrossSellBanner({ cartCips = [], onAdd, catalogue }) {
         <Icone nom="ampoule" taille={18} style={{ color: T.teal, marginTop: 1 }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13, color: T.ink }}>Produits complémentaires</div>
-          <div style={{ fontSize: 11, color: T.inkMute, marginTop: 1 }}>Basé sur les commandes d'autres pharmacies</div>
+          <div style={{ fontSize: 11, color: T.inkMute, marginTop: 1 }}>{DEMO ? "Suggestions d'exemple" : "Basé sur les commandes d'autres pharmacies"}</div>
         </div>
       </div>
       {loading && recs.length === 0 ? (

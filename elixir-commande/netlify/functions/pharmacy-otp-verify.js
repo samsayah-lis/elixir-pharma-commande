@@ -15,6 +15,9 @@
 import { getCors } from "./cors.js";
 import { rateLimit, limiteDurable, cleIp, estDemandeur } from "./rate-limit.js";
 
+// Compte de relecture : docs/compte-demonstration.md § 2.
+const SUFFIXE_RELECTURE = "@relecture.elixirpharma.fr";
+
 const ESSAIS_ADRESSE = 5, ESSAIS_IP = 20, FENETRE = 900;   // 15 min
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -33,6 +36,18 @@ export const handler = async (event) => {
   const email = (typeof body?.email === "string" ? body.email : "").trim().toLowerCase();
   const otp = String(body?.token || body?.otp || "").trim();
   if (!email || !otp || email.length > 254) return { statusCode: 400, headers: cors, body: JSON.stringify({ error: "Email et code requis" }) };
+
+  if (email.endsWith(SUFFIXE_RELECTURE)) {
+    try {
+      const { porteDemo } = await import("./_demo-porte.js");
+      const { statusCode, corps } = await porteDemo("verification", { event, email, code: typeof (body?.token || body?.otp) === "string" ? otp : null });   // texte seulement ; espaces autour admis, comme pour une pharmacie
+      return { statusCode, headers: cors, body: JSON.stringify(corps) };
+    } catch (e) {
+      console.error("[relecture] porte indisponible :", e?.message);
+      return { statusCode: 200, headers: cors, body: JSON.stringify({ success: false, demo: true, ferme: true,
+        error: "Compte de relecture momentanément fermé. / Review account temporarily closed." }) };
+    }
+  }
 
   // Codes erronés : limite durable, avant la vérification
   let liberer = async () => {};

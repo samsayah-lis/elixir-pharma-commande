@@ -1,6 +1,6 @@
 # Compte de relecture des stores (lot 7) — conception
 
-État : **conception du 22/12/2026, soumise à l'accord d'Elixir. Aucun code n'est écrit.**
+État : conception du 22/12/2026, **validée par Elixir le 22/12/2026** ; écriture en cours sur la branche `appli-stores` (§ 13 : état du code et écarts par rapport à la conception). Rien n'est en ligne.
 Elle remplace `docs/appli-stores.md` § 10.e (qui prévoyait un utilisateur Supabase marqué : abandonné, voir § 12).
 
 Méthode : cinq lectures du code (connexion, 100 fonctions Netlify, front, dossier des stores), trois conceptions
@@ -51,7 +51,19 @@ Le circuit de commande (`order-save`, `submit-order`, `send-email`, `_relais`, P
 - **Entrée depuis un état déconnecté seulement** : si une session existe (pharmacie, admin, reconnexion en cours), le
   ménage de la déconnexion est fait d'abord (oubli de l'appareil pour les notifications, documents du cache), attendu
   3 s au plus, puis purge et rechargement.
-- **Fermer** = retirer `DEMO_OUVERT` (ou changer le secret) **puis redéployer** ; cela évince aussi les relecteurs.
+- **Fermer** = retirer `DEMO_OUVERT` **puis redéployer** ; cela évince aussi les relecteurs. Le jeton est sans état :
+  une porte rouverte avec le même secret, ou un code remis à son ancienne valeur, rend valables les jetons déjà émis.
+  **Pour évincer définitivement, changer `DEMO_JETON_SECRET`.**
+- **Ouvrir** = `DEMO_OUVERT=1` (exactement le chiffre 1). Absent, vide ou `0` : fermé volontairement, sans trace. Toute
+  autre valeur (« true », une espace en trop…) : fermé aussi, avec une ligne « porte mal configurée » dans les journaux.
+- **Journal de la porte** (ni adresse, ni code, ni jeton) : `{ demo: "entree", magasin, jour }` à chaque entrée,
+  `{ demo: "refus", jour }` quand une connexion atteint dix codes faux, « porte indisponible » si la porte casse.
+- **Portée réelle de la limite** : dix codes faux par quart d'heure, par connexion (IPv4, ou préfixe IPv6 /64) et par
+  instance de la fonction. Un tiers qui dispose de milliers d'adresses retrouve un code à six chiffres en quelques
+  heures : le code n'est pas une barrière (§ 11), et ce qu'il ouvre ne contient que le catalogue inventé. Une connexion
+  bloquée n'est jamais oubliée avant la fin de son quart d'heure. Pour écarter un tiers : retirer `DEMO_OUVERT`.
+- **Secret** : tiré au hasard, jamais tapé à la main (`openssl rand -base64 32`). Un secret de moins de 32 caractères
+  ou trop pauvre (moins de 12 caractères différents) laisse la porte fermée (« mal configurée »).
 
 ## 3. Ce que le relecteur voit
 
@@ -82,9 +94,19 @@ Le circuit de commande (`order-save`, `submit-order`, `send-email`, `_relais`, P
 - **Notifications** : activation normale (autorisation du téléphone) ; `demo.js` rend un appareil synthétique dans
   `statut` et `abonner` (sinon le site désinscrit l'appareil juste après l'activation) ; le bouton d'essai appelle
   `envoyerNatif` directement — vraie notification APNs / FCM, texte fixe, endpoint `apns:` ou `fcm:` seulement, rien
-  d'écrit. Plafonds : 3 par 10 minutes par IP et un plafond global journalier (200) qui ne ferme que ce bouton.
+  d'écrit. Plafonds : 3 par 10 minutes par IP, 5 par jour et par appareil, 200 par jour au total (ce dernier ne ferme
+  que ce bouton) ; un envoi qui n'aboutit pas n'est pas compté. L'essai n'exige aucune preuve de possession de
+  l'appareil : il faut connaître le jeton complet d'un téléphone où l'appli est installée, pour un texte fixe et anodin.
 - **Identifiant de l'officine** : `DEMO01`, volontairement non numérique. `_relais.js:452` et `RE_CIP` refusent ce qui
   n'est pas un CIP à chiffres : même en cas d'erreur, rien ne peut partir vers PharmaML.
+
+### État gardé sur le téléphone
+
+Commande envoyée, favoris, alertes « M'avertir du retour » et réglages de notification du relecteur ne sont stockés
+nulle part chez Elixir. Le site joint à chaque appel l'en-tête `X-Demo-Etat` (liste fermée : codes du jeu, quantités,
+horodatages ; aucun texte libre) ; `demo.js` le valide, écarte ce qui n'est pas conforme, et rend l'état complet après
+chaque écriture. Le site le range tel quel. Les écritures partent une à la fois (deux écritures simultanées
+s'écraseraient). L'état n'est pas signé : il ne contient que les données d'exemple du relecteur lui-même.
 
 ## 4. Catalogue sans médicament
 
@@ -105,6 +127,7 @@ Le circuit de commande (`order-save`, `submit-order`, `send-email`, `_relais`, P
 | CRM, statistiques, quotas, suggestions | aucune écriture : rien n'atteint les tables lues par ces calculs |
 | Notifications vers de vraies pharmacies | `demo.js` n'écrit ni ne lit `push_abonnements` |
 | Données d'une vraie pharmacie | `demo.js` n'importe ni `auth.js`, ni `odoo.js`, ni `_relais.js` ; purge du stockage à chaque démarrage |
+| Fonctions d'administration et du CRM | `demo.js` répond 403 `hors_demo` ; les vraies refusent le jeton |
 | Fonction ajoutée demain | le jeton y est refusé d'office ; un test échoue si `src/` cite une fonction non classée |
 
 Ceinture en plus : refus explicite du préfixe `elxdemo.` en tête de `verifySupabaseToken` (`auth.js`), `lireUtilisateur`
@@ -200,3 +223,34 @@ version antérieure du site.
   un client pour toute fonction non protégée ; une trentaine de fonctions réelles à modifier, pollution des statistiques.
 - **Démonstration entièrement dans le front** : ne prouve rien du serveur, notification locale donc nouveau greffon et
   nouveau binaire, jeu embarqué dans le bundle de toutes les pharmacies.
+
+## 13. État du code (22/12/2026) et écarts par rapport à la conception
+
+Écrit par lots, chacun relu, testé, puis attaqué par des relecteurs indépendants dont les constats ont été reproduits
+avant correction. Consignes et comptes rendus : hors dépôt (dossier de travail du chantier).
+
+| Lot | Contenu | Tests |
+|---|---|---|
+| 7a | `_demo-jeton.js`, ceinture (`auth.js`, `_chat-perimetre.js`, `_crm-acces.js`), `estHoteSite` | `test-demo-jeton`, `test-demo-balayage` (toutes les fonctions du site, jeton de démonstration ≡ jeton invalide) |
+| 7b | `src/demo/jeu.js`, `src/demo/routes.js`, `demo.js`, `_demo-etat.js`, `_demo-notif.js`, `_demo-pdf.js`, `_push-charge.js` | `test-demo-fonction`, `test-demo-catalogue`, `test-demo-contrat` |
+| 7c | `_demo-porte.js`, branche dans `pharmacy-otp-send.js` et `pharmacy-otp-verify.js` | `test-demo-porte` |
+| 7d | `src/demo/actif.js`, `mode.js`, `etat-local.js`, `main.jsx`, `App.jsx`, banc local | `test-demo-front` |
+
+Écarts assumés :
+
+- **`_push.js`** : `charge()` et `creerLimiteur()` déplacées telles quelles dans `_push-charge.js` (réexportées), pour que
+  `demo.js` n'embarque ni `_push.js` ni la bibliothèque Web Push.
+- **Écritures publiques existantes**, relevées par le balayage et sans lien avec le jeton : `send-email` envoie un
+  e-mail interne « identité non vérifiée » sans session ; `search-track` enregistre une recherche pour un identifiant
+  quelconque ; `submit-order` et `api-v1` journalisent les appels refusés ; plusieurs fonctions planifiées répondent à
+  un appel direct. Le mode relecture ne les appelle jamais (tout passe par `demo`). Hors chantier, à connaître.
+- **Catalogue** : 40 produits inventés, marque « Exemple & Cie », cinq rubriques (« Atelier toilette », « Carnet du
+  visage », « Coin des petits », « Rituel du sourire », « Objets du quotidien »). Par prudence : aucun dentifrice,
+  aucun produit appliqué sur la peau d'un enfant, aucun nom à lecture cosmétique ou médicale. **Liste à valider par
+  écrit par le pharmacien responsable avant toute soumission.**
+- **Revue finale (22/12)** : aucune régression trouvée pour les vraies pharmacies ; corrigés : éviction de la table
+  des essais, journal de la porte, file d'écritures limitée aux quatre routes qui modifient l'état (favoris, alertes,
+  commande, notifications) avec abandon et délai de 20 s, corps des requêtes sur les anciens moteurs Android, session
+  réelle jamais gardée sous l'identité de relecture, libellés sur téléphone, classement de l'accueil marqué « aperçu ».
+- **Restes** : parcours de contrôle quotidien, planche des trois codes d'exemple, notes de relecture et fiches des
+  stores (lot 6) ; essais sur de vrais téléphones (notification d'essai, PDF, lecteur de code-barres).

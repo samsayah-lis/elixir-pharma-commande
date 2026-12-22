@@ -13,6 +13,7 @@ const SITE_HOSTS = ["elixir-commande.expepharma.com", "commandes-elixir.netlify.
 // cle_production_hors_site pour une clé elx_live_) et y tient le journal comme ailleurs.
 const APERCU = /^[a-z0-9-]+--commandes-elixir\.netlify\.app$/;
 const hote = (event) => String(event?.headers?.host || event?.headers?.Host || "").toLowerCase();
+export const estHoteSite = (event) => SITE_HOSTS.includes(hote(event));
 export const estApercu = (event) => APERCU.test(hote(event));
 // Adresse du client vue par Netlify (en-tête posé par Netlify, que le client ne peut pas écrire) → texte, ou null si absent.
 // Jamais X-Forwarded-For : un contrôle de sécurité (réseaux autorisés, débits) ne se fie pas à une donnée du client.

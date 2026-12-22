@@ -12,6 +12,7 @@ export async function verifierCrm(event, deps = {}) {
   const erreur = (s, message) => ({ error: reponseCrm(event, s, { error: message }) });
   if (event.httpMethod === "OPTIONS") return { error: reponseCrm(event, 200) };
   const token = (event.headers?.authorization || event.headers?.Authorization || "").match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (token?.startsWith("elxdemo.")) return erreur(401, "Jeton absent ou invalide."); // Ceinture : docs/compte-demonstration.md
   if (!token) return erreur(401, "Jeton absent ou invalide.");
   try {
     const url = deps.url ?? process.env.SUPABASE_URL, cle = deps.authCle ?? process.env.SUPABASE_KEY;

@@ -39,6 +39,7 @@ export function depsParDefaut(deps = {}) {
 // Supabase Auth lent ou injoignable : erreur passagère (503), jamais une déconnexion de la pharmacie
 export const erreurVerification = () => Object.assign(new Error("vérification du compte impossible"), { status: 503, code: "verification" });
 async function lireUtilisateur(jeton) {
+  if (typeof jeton === "string" && jeton.startsWith("elxdemo.")) return null; // Ceinture : docs/compte-demonstration.md
   if (!SUPABASE_URL || !jeton) return null;
   let r;
   try {

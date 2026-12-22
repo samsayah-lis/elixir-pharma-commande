@@ -1,3 +1,4 @@
+import { DEMO } from "../demo/actif.js";
 import { APPLI } from "../natif/detection.js";
 import React, { useState } from "react";
 import MesCommandesToutes from "./MesCommandesToutes.jsx";
@@ -109,11 +110,13 @@ export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, 
                       {pluriel(items.length, "ligne")} · {items.length} réf.
                       {order.source === "justificatif" && <span style={{ display:"inline-flex", alignItems:"center", gap:4, color:T.teal }}>· <Icone nom="document" taille={12} />sur commande laboratoire</span>}
                     </div>
+                    {/* compte de relecture : le libellé d'exemple sur sa ligne (trop long pour la pastille sur téléphone) */}
+                    {DEMO && <div style={{ fontSize:12, color:T.inkSoft, marginTop:3 }}>{order.libelle || "Commande d’exemple — non transmise"}</div>}
                   </div>
                   <div style={{ textAlign:"right", flexShrink:0 }}>
                     <div className="num" style={{ fontWeight:700, fontSize:16, color:T.ink }}>{order.totalHt ? fmtEur(parseFloat(order.totalHt)) : "—"}</div>
                     <span style={{ ...ui.badge(statut.ton), marginTop:4, padding:"2px 8px 2px 6px" }}>
-                      <Icone nom={statut.icone} taille={12} epaisseur={2.4} />{statut.libelle}
+                      <Icone nom={statut.icone} taille={12} epaisseur={2.4} />{DEMO ? "Exemple" : statut.libelle}
                     </span>
                   </div>
                 </div>

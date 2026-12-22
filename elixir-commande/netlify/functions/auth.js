@@ -14,6 +14,7 @@ const ADMIN_EMAILS = ADMIN_EMAIL.split(",").map(e => e.trim().toLowerCase()).con
 const indisponible = (detail) => Object.assign(new Error("Connexion momentanément indisponible : réessayez dans un instant."),
   { status: 503, indisponible: true, detail: String(detail || "").slice(0, 200) });
 async function verifySupabaseToken(token) {
+  if (typeof token === "string" && token.startsWith("elxdemo.")) return null; // Ceinture : docs/compte-demonstration.md
   if (!token) return null;
   let res;
   try {

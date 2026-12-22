@@ -2,6 +2,7 @@ import './styles/tokens.css'   // jetons de la charte, Inter locale, focus, règ
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import { DEMO } from './demo/actif.js'
 import { APPLI, plugin } from './natif/detection.js'
 import { Icone, CroixElixir } from './icons.jsx'
 import { installeAntiCopie } from './anticopie.js'
@@ -70,7 +71,22 @@ const demarre = () => ReactDOM.createRoot(document.getElementById('root')).rende
 // Aperçus Netlify (netlify.toml, contextes deploy-preview / branch-deploy) : mode « essai à blanc »,
 // aucun envoi réel. Condition fausse dans le build de production : le module n'y est pas inclus.
 // Si le garde-fou ne s'installe pas, l'aperçu ne démarre pas (sinon une commande partirait vraiment).
-if (import.meta.env.VITE_ESSAI_A_BLANC === "1") {
+if (DEMO) {
+  import('./demo/mode.js').then(async m => {
+    if (!await m.installe()) return;
+    demarre(); apresDemarrage();
+    import('./nouvelle-version.js').then(m => m.demarrer()).catch(() => {});
+  }).catch(e => {
+    console.error("[relecture]", e);
+    const racine = document.getElementById('root');
+    racine.textContent = "Compte de relecture indisponible : rechargez. / Review mode unavailable: please reload.";
+    const bouton = document.createElement('button');
+    bouton.textContent = "Recharger / Reload";
+    bouton.onclick = () => window.location.reload();
+    racine.appendChild(bouton);
+    try { plugin("SplashScreen")?.hide()?.catch(() => {}); } catch { /* pont absent */ }
+  });
+} else if (import.meta.env.VITE_ESSAI_A_BLANC === "1") {
   import('./dev/essai-a-blanc.js')
     .then((m) => {
       m.installe(); demarre(); apresDemarrage();

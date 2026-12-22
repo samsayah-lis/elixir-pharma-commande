@@ -120,7 +120,7 @@ const debutLogout = app.slice(app.indexOf("  const handleLogout = () => {"), app
 for (const APPLI of [null, { pont: true }]) {
   let nettoyages = 0;
   vm.runInNewContext(debutLogout.replace('import("./natif/documents.js")', "chargerDocuments()") + "}; handleLogout();",
-    { APPLI, oublierAppareilNotifications() {}, chargerDocuments: async () => ({ viderDocuments: async () => nettoyages++ }) });
+    { APPLI, DEMO: false, oublierAppareilNotifications() {}, chargerDocuments: async () => ({ viderDocuments: async () => nettoyages++ }) });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(nettoyages, APPLI ? 1 : 0);
 }

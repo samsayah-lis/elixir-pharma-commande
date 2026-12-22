@@ -48,7 +48,9 @@ import { repondreCrm } from "./crm-banc.mjs";
 import { preparer, chercher } from "../../netlify/functions/_recherche.js";
 import { messageRecherche } from "../../netlify/functions/odoo-catalog.js";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { porteDemo } from "../../netlify/functions/_demo-porte.js";
+import { estAdresseRelecture } from "../../src/demo/actif.js";
 import { basename, resolve } from "node:path";
 import { DOSSIER_FIXTURES, DOSSIER_GET, DOSSIER_POST, DOSSIER_ENVOIS, decoupe, nomFixture } from "./commun.mjs";
 import { reponseFictive, FICHIERS_FICTIFS, accueilFictif, BONS_FICTIFS, idBonFictif } from "../../src/dev/reponses-fictives.js";
@@ -63,6 +65,20 @@ import { mondePeremption, repondrePeremption, cataloguePeremption } from "./pere
 import { repondreSections } from "./sections-banc.mjs";
 import { repondreQuota, modeQuota, razQuota, retardQuota } from "./quota-banc.mjs";
 import { repondreApi } from "./api-banc.mjs";
+
+// Variables propres au banc : aucune variable de production, aucun envoi natif réel.
+const depsDemo = {
+  env: { DEMO_OUVERT: "1", DEMO_CODE_APPLE: "111111", DEMO_CODE_GOOGLE: "222222", DEMO_JETON_SECRET: randomBytes(32).toString("base64url") },
+  hoteAutorise: () => true, essais: new Map(), journal: () => {},
+  natif: async () => ({ ok: true }),
+  limite: { memoire: () => 0, durable: async () => ({ refus: null }) },
+};
+// Le handler importe un minuteur serveur : ne pas le charger lors de vite build.
+let handlerDemo;
+async function demoBanc(event) {
+  handlerDemo ||= import("../../netlify/functions/demo.js").then(m => m.creerHandler(depsDemo));
+  return (await handlerDemo)(event);
+}
 
 // Photos envoyées à product-upload-image sur le banc (hors git, comme toutes les données du banc)
 const DOSSIER_PHOTOS = resolve(DOSSIER_FIXTURES, "_photos", "products");
@@ -885,6 +901,13 @@ export default function bancEssai() {
         try {
           if (latence) await new Promise(r => setTimeout(r, latence));
           if (methode === "OPTIONS") { res.statusCode = 204; return res.end(); }
+          if (decoupe(url).fn === "demo") {
+            const r = await demoBanc({ httpMethod: methode, headers: req.headers,
+              queryStringParameters: decoupe(url).query, body: await litCorps(req) });
+            res.statusCode = r.statusCode;
+            for (const [k, v] of Object.entries(r.headers || {})) res.setHeader(k, v);
+            return res.end(r.isBase64Encoded ? Buffer.from(r.body, "base64") : r.body);
+          }
           if (methode === "GET" || methode === "HEAD") {
             const { fn: f, query: q } = decoupe(url);
             if (f === "chat-fichier") return envoieFichier(res, await fichierFictif(q), log);
@@ -914,6 +937,11 @@ export default function bancEssai() {
           const { fn } = decoupe(url);
           const brut = await litCorps(req);
           let corps; try { corps = brut ? JSON.parse(brut) : null; } catch { corps = brut; }
+          if (["pharmacy-otp-send", "pharmacy-otp-verify"].includes(fn) && estAdresseRelecture(corps?.email)) {
+            const r = await porteDemo(fn === "pharmacy-otp-send" ? "envoi" : "verification",
+              { event: { httpMethod: methode, headers: req.headers }, email: corps.email, code: corps.token }, depsDemo);
+            return envoie(r.statusCode, r.corps, "porte de relecture (vrai code)");
+          }
           const gp = await repondreGp({ fn, methode, corps });
           if (gp) return envoie(gp.statut, gp.corps, gp.source);
           const crm = await repondreCrm({ fn, methode, corps: brut, entetes: req.headers });
