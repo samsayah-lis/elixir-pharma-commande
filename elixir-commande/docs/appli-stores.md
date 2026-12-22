@@ -480,8 +480,10 @@ propre à l'appli, sauf la façon d'ouvrir les liens.
    être enregistrée.
 4. **Âge** : 18 ans et plus sur les deux boutiques.
 5. **Catalogue d'exemple du compte de relecture** : validé par le pharmacien responsable.
-6. **Comptes développeur** : celui de Google est au nom de la société (Organisation). Celui d'Apple est tenu par le
-   prestataire technique, pas par la société : type du compte et voie retenue à décider
+6. **Comptes développeur** : celui de Google est au nom de la société (Organisation). Celui d'Apple est aujourd'hui un
+   compte Individuel tenu par le prestataire technique ; décision : le faire convertir en compte Organisation au nom de
+   PHICO SAS. La demande de conversion est déposée et à l'étude chez Apple (dit par la présidente le 22/12/2026). La clé
+   de notification Apple et la signature se font après la conversion
    (`elixir-appli/stores/demarches-et-calendrier.md`, étape 3).
 
 ### f. Restes connus
@@ -492,3 +494,35 @@ propre à l'appli, sauf la façon d'ouvrir les liens.
 - Sur iPhone, rien n'exclut les données de l'appli de la sauvegarde du téléphone ; le texte le dit (« selon le
   téléphone »). L'exclusion existe sur Android.
 - « ← Retour à la commande » recharge le site : un panneau ouvert avant de suivre « En savoir plus » est à rouvrir.
+
+## 13. Android : version fabriquée avec Firebase, et étude du lot 9 (22/12/2026)
+
+### a. Version Android
+
+- Projet Firebase créé par la société ; `google-services.json` posé dans `elixir-appli/android/app/` (jamais commité).
+- `./gradlew bundleRelease assembleDebug` réussit. Le fichier `app-release.aab` n'est **pas signé** : la clé d'envoi
+  (keystore) reste à créer par la société, avec son mot de passe, et à ranger au coffre.
+- Version d'essai installée dans le téléphone virtuel : Firebase s'initialise sans erreur, l'écran de connexion du
+  site s'affiche. Pas vérifié : l'enregistrement réel d'un appareil aux notifications (il faut le site en ligne avec ce
+  code, la table des appareils et la clé du compte de service chez l'hébergeur), ni un vrai téléphone.
+- `npm run verifie` signale le fichier Firebase comme « fichier interdit » : c'est voulu sur le poste qui fabrique ;
+  le contrôle doit être vert dans le dépôt.
+
+### b. Lot 9, restauration de la session sur un nouveau téléphone : étude seulement, aucun code
+
+- L'exigence de Google existe (« Zero-Tap Sign-In restoration », avril 2027) : toute appli avec connexion doit
+  rétablir la session sur un nouveau téléphone Android sans action de l'utilisateur. La voie attendue est l'API
+  Restore Credentials ; la sauvegarde des jetons, Block Store (trop tard) et les passkeys seuls ne suffisent pas. Une
+  dispense existe pour certains secteurs réglementés, appliquée par Google : ne pas compter dessus.
+- Elle n'est pas exigée pour la première version : le lot sort de la version 1 et vise une version livrée mi-mars 2027.
+- Conception retenue après trois propositions et deux critiques : clé de restauration vérifiée par le serveur (WebAuthn),
+  plugin Android séparé qui ne voit aucun jeton, une fonction serveur fermée par défaut
+  (`RESTAURATION_MODE = off | identite | session`, absent = off), deux tables privées, jamais de clé pour une adresse
+  d'administration ni pour le compte de relecture, restauration fermée dès une demande de suppression de compte.
+- Bloquant avant tout code : l'ouverture d'une session sans code e-mail côté fournisseur d'authentification n'a jamais
+  été essayée et doit l'être hors production ; il n'existe pas d'environnement d'essai du serveur ; le téléphone virtuel
+  actuel n'a pas le Play Store, que les essais de restauration demandent.
+- Décisions attendues de la présidente : principe d'une session rouverte sans code, sauvegarde en nuage de la clé
+  (oblige à retoucher la politique de confidentialité), tables nouvelles en production, domaine auquel les clés sont
+  liées (irréversible), durée de vie d'une clé, compte d'essai déclaré à Google, ce que « pharmacie bloquée » veut dire
+  pour la restauration.
