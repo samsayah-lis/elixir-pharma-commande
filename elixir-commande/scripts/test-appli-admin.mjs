@@ -29,7 +29,7 @@ function pageDe(html) {
   const scripts = [...tete.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter((m) => !/\bsrc=|type="module"/.test(m[1] || ""));
   return { tete, scripts, enLigne: scripts[0] };
 }
-function executer(html, adresse, { replaceStateEchoue = false } = {}) {
+function executer(html, adresse, { replaceStateEchoue = false, appli = false } = {}) {
   const { tete, enLigne } = pageDe(html);
   const avant = tete.slice(0, enLigne.index);
   const metas = [...avant.matchAll(/<meta name="([^"]+)" content="([^"]*)"\s*\/?>/g)].map((m) => ({ name: m[1], content: m[2] }));
@@ -37,6 +37,9 @@ function executer(html, adresse, { replaceStateEchoue = false } = {}) {
   let cur = new URL(adresse, ORIGINE);
   const remplacements = [];
   const contexte = {
+    navigator: { userAgent: appli ? "iPhone ElixirAppli/1" : "Navigateur" },
+    setTimeout: (f, ms) => { if (ms !== 6000) throw new Error("Délai inattendu"); f(); },
+    window: {},
     location: { get pathname() { return cur.pathname; }, get search() { return cur.search; }, get hash() { return cur.hash; }, get href() { return cur.href; } },
     history: { state: { garde: 1 }, replaceState(etat, titre, url) { if (replaceStateEchoue) throw new Error("SecurityError"); remplacements.push({ etat, url }); cur = new URL(url, cur); } },
     document: {
@@ -88,6 +91,14 @@ function verifierPage(nom, html) {
     // accord avec src/adresse-admin.js : la fenêtre obtenue est « sur l'admin » exactement quand le manifeste est celui de l'admin
     eq(`${nom} ${adresse} : accord avec surAdresseAdmin`, surAdresseAdmin(ORIGINE + r.adresse), manifeste === ADMIN);
   }
+  for (const adresse of ["/", "/admin", "/admin/", "/?menu=otc#admin", "/autre?x=1#admin"]) {
+    const r = executer(html, adresse, { appli: true });
+    const attendue = "/" + new URL(adresse, ORIGINE).search;
+    eq(`${nom} appli ${adresse} : pharmacies seulement, paramètres gardés, pont absent toléré`,
+      [r.erreur, r.manifestes, r.titre, r.adresse, surAdresseAdmin(ORIGINE + r.adresse)], [null, [PHARMA], "Elixir", attendue, false]);
+  }
+  const natifRefuse = executer(html, "/admin", { appli: true, replaceStateEchoue: true });
+  eq(`${nom} appli : historique refusé sans erreur`, [natifRefuse.erreur, natifRefuse.manifestes], [null, [PHARMA]]);
   const r = executer(html, "/admin", { replaceStateEchoue: true });
   eq(`${nom} : historique refusé → manifeste de l'admin quand même, aucune erreur`, [r.erreur, r.manifestes, r.adresse], [null, [ADMIN], "/admin"]);
 }
@@ -209,13 +220,19 @@ const APP = lire("src/App.jsx");
 eq("App.jsx : plus aucun « # » vidé à la main (quitter l'admin passe par quitterAdresseAdmin)", APP.includes('window.location.hash = ""'), false);
 eq("App.jsx : « Retour au catalogue » / croix et Ctrl+Maj+A → quitterAdresseAdmin", (APP.match(/quitterAdresseAdmin\(\(\) => setShowAdmin\(false\)\)/g) || []).length, 2);
 eq("App.jsx : retour arrière vers /admin#admin (popstate) rouvre l'admin", APP.includes('window.addEventListener("popstate", onHash);') && APP.includes('window.removeEventListener("popstate", onHash);'), true);
-eq("App.jsx : admin toujours affiché sur #admin", APP.includes('useState(() => window.location.hash === "#admin")'), true);
+const initialAdmin = APP.match(/const \[showAdmin, setShowAdmin\] = useState\(\(\) => ([^;]+)\);/)?.[1];
+for (const APPLI of [null, { pont: true, plateforme: "ios" }, { pont: false, plateforme: "android" }]) {
+  for (const hash of ["#admin", "", "#crm"]) {
+    eq(`App.jsx : état initial admin (${APPLI ? "appli" : "navigateur"}, ${hash})`,
+      vm.runInNewContext(initialAdmin, { APPLI, window: { location: { hash } } }), !APPLI && hash === "#admin");
+  }
+}
 eq("App.jsx : « Commander pour une pharmacie » quitte /admin pour « / »", APP.includes('history.replaceState(null, "", adresseHorsAdmin(window.location))'), true);
 eq("App.jsx : « Réinitialiser et recharger » → connexion de l'admin (/admin)", APP.includes('localStorage.removeItem("admin_token"); window.location.replace(CHEMIN_ADMIN);'), true);
 eq("App.jsx : connexion des pharmacies → « Ouvrir l'administration Elixir » (jeton admin ou appli « Elixir Admin », APPLI_ADMIN)",
-  APP.includes("{!reconnexion && (hasAdminToken || APPLI_ADMIN) && <button onClick={() => window.location.assign(CHEMIN_ADMIN)}"), true);
+  APP.includes("{!APPLI && !reconnexion && (hasAdminToken || APPLI_ADMIN) && <button onClick={() => window.location.assign(CHEMIN_ADMIN)}"), true);
 eq("App.jsx : en-tête du catalogue → cadenas « Administration Elixir » (jeton admin ou appli, aussi pendant une saisie)",
-  APP.includes('{(hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l\'administration Elixir" aria-label="Administration Elixir"'), true);
+  APP.includes('{!APPLI && (hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l\'administration Elixir" aria-label="Administration Elixir"'), true);
 eq("App.jsx : déconnexion sans zone élargie quand le cadenas est voisin", APP.includes('className={hasAdminToken || APPLI_ADMIN ? "ex-icone-entete ex-icone-pastille" : "ex-icone-entete ex-icone-pastille ex-cible"} onClick={handleLogout}'), true);
 eq("App.jsx : OUVERT_EN_APPLI_ADMIN n'est plus lu directement (APPLI_ADMIN le comprend)", APP.includes("OUVERT_EN_APPLI_ADMIN"), false);
 // textes « Session admin expirée » : l'adresse /admin, plus « #admin » (impossible à taper dans l'appli sans barre d'adresse)

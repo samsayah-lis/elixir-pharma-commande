@@ -559,3 +559,92 @@ Erreurs : `405 methode`, `413 trop_long`, `400 json|requete`, `401 horodatage|si
 Limites par instance : 120 requêtes/minute/IP avant signature, 30 requêtes signées/heure globalement ;
 `429 quota` fournit `Retry-After` en secondes. Aucun mécanisme d'idempotence : rejouer peut notifier à nouveau.
 Le journal contient uniquement `evt: "push_alerte_admin"`, `code`, `envoyes`, `echecs` ; aucune donnée de message ou d'appareil.
+
+## Appareils de l'appli native
+
+Le serveur accepte aussi `abonner` avec `natif: { canal, jeton, auth }` (APNs sur iPhone, FCM sur Android).
+Aucune migration : dans `push_abonnements`, `endpoint` vaut `apns:<jeton hexadécimal en minuscules>` ou
+`fcm:<jeton>`, `p256dh` vaut `natif`, `auth` est le secret de 16 octets en base64url tiré par l'appli.
+La plateforme est imposée (`ios` / `android`) et `installe` vaut vrai. Identité, plafond de 10 appareils,
+catégories, retrait et preuve de possession restent communs au Web Push. `renouveler` refuse le natif :
+l'appli authentifiée refait `abonner`. Le statut normal expose seulement `natif: { apns, fcm }` ; les réponses
+minimales d'indisponibilité restent inchangées. Le GET public ne change pas.
+
+Variables des fonctions, contexte Production uniquement :
+
+| Canal | Variables |
+|---|---|
+| APNs | `APNS_KEY_P8` (PEM PKCS#8 P-256), `APNS_KEY_ID`, `APNS_TEAM_ID` (10 caractères chacun) ; `APNS_TOPIC` facultatif, défaut `fr.elixirpharma.commande` |
+| FCM | `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` (PEM PKCS#8 RSA) |
+
+Les PEM admettent les vrais sauts de ligne et les `\n` littéraux. Ne jamais déposer de clé ni de JSON de compte
+de service dans le dépôt. Mesurer l'ensemble des variables avant activation : limite globale de 4 Ko des fonctions.
+Les JWT APNs sont réutilisés 50 minutes, les accès OAuth FCM jusqu'à 60 secondes avant expiration.
+APNs utilise HTTP/2, trois connexions au plus par hôte et par lot, avec délai par requête et fermeture en fin de lot.
+Production d'abord ; un seul essai au bac à sable après `BadDeviceToken`.
+
+| Fournisseur / réponse | Traitement |
+|---|---|
+| APNs production ou FCM 200 | Envoyé |
+| APNs production 410 | Retrait de l'appareil |
+| APNs production 400 `BadDeviceToken` | Un essai au bac à sable : 200 = envoyé ; 410 ou 400 `BadDeviceToken` = retrait ; toute autre réponse ou exception (même plafond de connexions atteint) = échec de cet appareil uniquement |
+| APNs production 400 `DeviceTokenNotForTopic` | Configuration ambiguë, non passagère |
+| APNs production autres 400, 403 | Configuration certaine, non passagère |
+| APNs production 429 `TooManyProviderTokenUpdates`, 5xx | Configuration ambiguë et passagère |
+| FCM 404 `UNREGISTERED` | Retrait de l'appareil |
+| FCM 403 `SENDER_ID_MISMATCH`, 400 `INVALID_ARGUMENT` | Configuration ambiguë, non passagère |
+| FCM 401, autres 403 | Configuration certaine, non passagère |
+| FCM 429, 5xx | Configuration ambiguë et passagère |
+| OAuth Google 400/401/403, clé illisible | Configuration certaine, non passagère |
+| OAuth Google 408/429/5xx, délai, réseau | Configuration certaine et passagère |
+| APNs production : plafond de trois connexions épuisé | Configuration certaine et passagère |
+| APNs production / FCM : délai ou erreur réseau à l'envoi | Échec de cet appareil et passager (sans `configuration`) |
+| Autres réponses APNs / FCM | Échec de cet appareil |
+
+Une configuration **certaine** arrête le canal immédiatement. Une configuration **ambiguë** ignore la ligne,
+sans augmenter `failures` ni la retirer : le canal ne s'arrête qu'au **troisième résultat ambigu sans succès
+entre-temps**, dans l'ordre de réception des résultats du lot. Un succès remet le compteur à zéro. Les requêtes
+déjà parties se terminent. Un canal non configuré conserve ses lignes.
+
+`ignores` compte les lignes ignorées ; `passagers` compte toutes les lignes touchées par une panne passagère,
+y compris les échecs d'appareil liés au réseau. `configurations` compte les lignes ignorées pour configuration
+certaine non passagère. Si aucun envoi ne réussit et que `passagers > 0`, l'événement est à rejouer. Si rien
+n'a pu être tenté et que `configurations > 0`, `notifierPharmacie` rend la valeur existante `raison: "configuration"` :
+l'outil entrepôt reçoit un 503 rejouable, y compris pour un refus durable nécessitant une correction humaine.
+Si toutes les lignes sont ignorées, la ligne `push_envois` de `notifierPharmacie` ne consomme pas le plafond.
+Les différés sont reportés de dix minutes ; **tous** les cas passagers (y compris configuration, schéma et erreur)
+sont bornés à douze heures depuis la première échéance fixe, reconstituée depuis `recu_le` et le prochain matin
+pour les événements reçus hors heures. La clôture en `erreur` intervient au passage autorisé suivant l'expiration.
+Aucun nouveau résultat entrepôt, statut SQL ou colonne n'est introduit.
+
+Une annonce conserve ses statuts existants ; si des appareils sont ignorés, son champ `erreur`, déjà affiché
+par l'administration, indique le total non joint, le nombre ignoré et le nombre touché par une panne passagère.
+Le filet des dix échecs sans succès depuis trente jours reste réservé au Web Push : un échec natif ordinaire
+augmente `failures` mais ne supprime jamais l'appareil.
+
+La première requête APNs part seule ; toute réponse autre qu'un 403 ouvre la concurrence, dans la limite
+HTTP/2 annoncée et au maximum vingt flux. Un premier 403 est partagé avec la file sans émettre ses requêtes.
+La file appartient à l'hôte : une connexion perdue fait échouer les seuls travaux actifs ; les travaux jamais
+émis repartent sur une connexion neuve. Un GOAWAY laisse finir les flux acceptés et transfère la file. Un flux
+`REFUSED_STREAM` est rejoué une fois, sur la nouvelle connexion si l'ancienne est arrêtée. Un délai actif sans
+aucune réponse reçue condamne la session muette. Chaque travail conserve son délai initial, file et rejeu compris.
+Trois connexions par hôte et par lot au maximum ; leur épuisement au bac à sable reste isolé de la production.
+Toutes les files, minuteries et connexions sont fermées en fin de lot.
+Un nouvel abonnement natif sans catégories explicites exclut `offres`, y compris lors d'une reprise par une autre
+identité. La même identité conserve ses choix ; les catégories fournies explicitement sont respectées.
+
+Téléphone hors ligne, les notifications natives en attente peuvent s'écraser entre elles : APNs ne garde
+qu'une notification par regroupement et FCM limite le nombre de clés de regroupement par appareil. Le Web Push
+existant ne fait pas ce regroupement natif. L'e-mail reste la voie de référence pour les retours en stock et les
+confirmations de commande.
+
+Les règles communes de ménage (inactivité, compte retiré) continuent de s'appliquer.
+`test` répond 503 `natif_indisponible` si le canal manque ou est mal configuré. L'état admin expose seulement
+`ok` et des défauts sans valeur de secret. Journaux natifs : canal, statut, raison contrôlée ; jamais de jeton.
+
+Mise en service : **code d'abord, variables ensuite**, puis essais sur appareils pilotes. Sans variable native,
+les lignes natives restent intactes et le Web Push conserve son fonctionnement. Ce déploiement devient le
+plancher de retour arrière : **une fois des appareils natifs enregistrés, ne JAMAIS revenir à une version du site
+antérieure à ce code**. Son ancien `_push.js` traiterait `apns:` / `fcm:` comme des adresses invalides et
+supprimerait ces lignes. Aucun SQL à passer. Le parcours de l'appli (lot 4) reste à brancher.
+Tests hors ligne : `node scripts/test-push-natif.mjs` (clés éphémères en mémoire, fournisseurs simulés).

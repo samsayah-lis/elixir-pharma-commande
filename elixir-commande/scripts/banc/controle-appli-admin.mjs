@@ -218,6 +218,22 @@ try {
     vrai("7. aucun défilement horizontal de la page", await js("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
     await capture("admin-notifications-consigne-iphone", 'section[aria-labelledby="notif-appareils"]');
   }
+  // 8. Coquille native : même sans pont, aucune entrée vers l'admin ou le CRM.
+  const ua = await js("navigator.userAgent");
+  await cdp("Emulation.setUserAgentOverride", { userAgent: ua + " ElixirAppli/1" });
+  for (const chemin of ["/admin", "/admin/", "/#admin", "/#crm"]) {
+    const e = await ouvrir(chemin, { stockage: vierge });
+    eq(`8. appli ${chemin} : pharmacies seules`, [e.admin, e.connexionPharmacie, e.lienAdmin, e.cadenas, e.manifestes],
+      [false, true, false, false, ["/manifest.webmanifest"]]);
+    eq("8. mode natif posé", await js("document.documentElement.getAttribute('data-natif')"), /Android/.test(ua) ? "android" : "ios");
+    await js(`location.hash = "#admin"; document.dispatchEvent(new KeyboardEvent("keydown", { key: "A", ctrlKey: true, shiftKey: true, bubbles: true })); true`);
+    await pause(300);
+    eq("8. hash et raccourci sans admin", (await etat()).admin, false);
+    await js('location.hash = "#crm"; true');
+    await pause(300);
+    eq("8. hash CRM : connexion pharmacie conservée", (await etat()).connexionPharmacie, true);
+  }
+  await cdp("Emulation.setUserAgentOverride", { userAgent: ua });
 } catch (err) {
   ko++; console.log("✗ arrêt :", err.message);
 } finally {

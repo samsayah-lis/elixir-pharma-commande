@@ -5,6 +5,7 @@
 // <Icone nom="panier" />  ·  <Icone nom="favori" plein taille={16} />  ·  <CroixElixir taille={28} />
 
 const TRACES = {
+  scanner: <path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M7 8v8M10 8v8M14 8v8M17 8v8" />,
   recherche: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4" /></>,
   panier: <><path d="M3 4h2l2.2 11h10.6L20 7.5H6.2" /><circle cx="9" cy="19.5" r="1.4" /><circle cx="17" cy="19.5" r="1.4" /></>,
   // 02/12/2026 — Zineb : best-sellers, distincts des favoris.

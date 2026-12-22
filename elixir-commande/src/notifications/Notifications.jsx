@@ -4,6 +4,7 @@
 // pharmacie » : lecture seule (appareils de la pharmacie servie), jamais d'abonnement de l'appareil d'Elixir.
 // Textes : vouvoiement, français ; jamais de promesse que l'e-mail ne tient plus (« les informations importantes
 // continuent d'arriver par e-mail »).
+import { APPLI } from "../natif/detection.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { T, R, ui, tone } from "../theme.js";
 import { Icone } from "../icons.jsx";
@@ -35,14 +36,19 @@ const MESSAGES = {
   erreur: "Une erreur est survenue\u00a0: réessayez dans un instant.",
 };
 // Test parti : le plus souvent, rien ne s'affiche parce que le SYSTÈME bloque le navigateur (autorisation du site accordée)
-function testEnvoye(a) {
+function testEnvoye(a, appli = false) {
+  if (appli) return "Notification envoyée : elle arrive en général en quelques secondes. Rien reçu ? Vérifiez que le mode Ne pas déranger ou Concentration est coupé et que les notifications d’Elixir Pharma sont autorisées dans les Réglages du téléphone.";
   const debut = "Notification envoyée\u00a0: elle arrive en général en quelques secondes. Rien reçu\u00a0? Vérifiez que le mode Ne pas déranger ou Concentration est coupé, ";
   if (a.ios) return `${debut}et que les notifications d'Elixir sont autorisées (Réglages → Notifications → Elixir).`;
   if (a.mobile) return `${debut}et que l'application ${a.installe ? "Elixir" : a.navigateur === "navigateur" ? "de votre navigateur" : a.navigateur} a le droit d'afficher des notifications dans les réglages du téléphone (Réglages → Applications → ${a.installe ? "Elixir" : a.navigateur === "navigateur" ? "votre navigateur" : a.navigateur} → Notifications).`;
   const nav = a.navigateur === "navigateur" ? "votre navigateur" : a.navigateur;
   return `${debut}et que les notifications de ${nav} sont autorisées par l'ordinateur (Mac\u00a0: Réglages Système → Notifications → ${nav}\u00a0; Windows\u00a0: Paramètres → Système → Notifications). Le navigateur doit rester ouvert.`;
 }
-const messageDe = (r, mobile = true) => {
+const REFUS_NATIF = "Les notifications sont bloquées pour Elixir Pharma. Ouvrez les Réglages du téléphone, puis Notifications, puis Elixir Pharma, et autorisez-les.";
+const messageDe = (r, mobile = true, appli = false) => {
+  if (appli && r.etat === "echec") return "L'activation n'a pas abouti sur cet appareil. Réessayez ; si cela persiste, vérifiez que les notifications sont autorisées pour Elixir Pharma dans les Réglages du téléphone.";
+  if (appli && r.etat === "sans_reponse") return "Vous n'avez pas encore répondu : touchez à nouveau « Activer les notifications » puis « Autoriser ».";
+  if (appli && r.etat === "refuse") return REFUS_NATIF;
   const m = r.etat === "echec" && r.brave ? MESSAGES.brave : MESSAGES[r.etat] || MESSAGES.erreur;
   return typeof m === "function" ? m(mobile) : m;
 };
@@ -202,6 +208,7 @@ export function CarteNotifications({ appel, identite, etat, mobile = false, onOu
   const api = useMemo(() => C.apiPharmacie(appel), [appel]);
   const env = C.navigateur().env();
   const a = analyser(env);
+  const appli = !!(env.appli || env.natif);
   const p = etat?.parcours || "activer";
   const plafond = etat?.statut?.plafond_offres_7j ?? PLAFOND_DEFAUT;
   const plafondInfos = etat?.statut?.plafond_infos_7j ?? PLAFOND_INFOS_DEFAUT;
@@ -231,12 +238,12 @@ export function CarteNotifications({ appel, identite, etat, mobile = false, onOu
     setOccupe(false);
     if (r.etat === "abonne") { setActive(true); onEtat?.((e) => (e ? { ...e, parcours: "abonne" } : e)); return; }
     if (["autre_identite", "trop_d_appareils", "refuse"].includes(r.etat)) { onOuvrir(); return; }
-    setMessage({ ton: r.etat === "sans_reponse" ? "warn" : "danger", texte: messageDe(r, a.mobile) });
+    setMessage({ ton: r.etat === "sans_reponse" ? "warn" : "danger", texte: messageDe(r, a.mobile, appli) });
   };
   const essayer = async () => {
     setTest({ occupe: true });
     const r = await C.envoyerTest({ api });
-    setTest({ ton: r.etat === "ok" ? "ok" : "danger", texte: r.etat === "ok" ? (r.apercu ? "Aperçu\u00a0: aucune notification n'est envoyée." : testEnvoye(a)) : messageDe(r, a.mobile) });
+    setTest({ ton: r.etat === "ok" ? "ok" : "danger", texte: r.etat === "ok" ? (r.apercu ? "Aperçu\u00a0: aucune notification n'est envoyée." : testEnvoye(a, appli)) : messageDe(r, a.mobile, appli) });
   };
   if (reporte) {
     return (
@@ -248,7 +255,7 @@ export function CarteNotifications({ appel, identite, etat, mobile = false, onOu
     );
   }
   const titre = a.ios ? `Recevez nos alertes sur votre ${a.ipad ? "iPad" : "iPhone"}` : a.mobile ? "Recevez nos alertes sur votre téléphone" : "Recevez nos alertes sur votre téléphone ou sur cet ordinateur";
-  const texte = p === "installer_ios" ? `Sur ${a.ipad ? "iPad" : "iPhone"}, les alertes arrivent par l'application Elixir\u00a0: ajoutez-la à votre écran d'accueil, c'est gratuit et cela prend 30 secondes.`
+  const texte = appli ? "Vos produits attendus dès leur retour en stock, le suivi de vos commandes et réclamations, nos informations : vous êtes prévenu sur votre téléphone, même quand l’application est fermée." : p === "installer_ios" ? `Sur ${a.ipad ? "iPad" : "iPhone"}, les alertes arrivent par l'application Elixir\u00a0: ajoutez-la à votre écran d'accueil, c'est gratuit et cela prend 30 secondes.`
     : p === "ouvrir_safari" ? "Cette page est ouverte dans une autre application. Copiez le lien, puis ouvrez Safari, touchez la barre d'adresse et collez-le\u00a0: vous pourrez y installer l'application Elixir."
     : a.mobile ? (dejaJoints ? `${dejaJoints > 1 ? `${dejaJoints} appareils de votre pharmacie reçoivent` : "Un appareil de votre pharmacie reçoit"} déjà nos alertes\u00a0: les recevoir aussi sur ce téléphone\u00a0?`
       : "Vos produits attendus dès leur retour en stock, le suivi de vos commandes et réclamations, nos informations et nos offres\u00a0: vous êtes prévenu sur votre téléphone, même quand le site est fermé.")
@@ -265,7 +272,7 @@ export function CarteNotifications({ appel, identite, etat, mobile = false, onOu
           {active ? (
             <>
               <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.5, color: T.inkSoft, display: "flex", gap: 6, alignItems: "center" }}>
-                <Icone nom="coche" taille={16} style={{ color: T.ok, flexShrink: 0 }} />{a.mobile ? "Vous recevrez nos alertes, même quand le site est fermé." : "Vous recevrez nos alertes, même onglet fermé, tant que le navigateur est ouvert."}
+                <Icone nom="coche" taille={16} style={{ color: T.ok, flexShrink: 0 }} />{appli ? "Vous recevrez nos alertes, même quand l’application est fermée." : a.mobile ? "Vous recevrez nos alertes, même quand le site est fermé." : "Vous recevrez nos alertes, même onglet fermé, tant que le navigateur est ouvert."}
               </p>
               <div style={ligneBoutons}>
                 <Bouton principal icone="envoyer" onClick={essayer} disabled={test?.occupe} style={styleBouton}>{test?.occupe ? "Envoi…" : "Envoyer une notification de test"}</Bouton>
@@ -277,18 +284,18 @@ export function CarteNotifications({ appel, identite, etat, mobile = false, onOu
             <>
               <p style={{ margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.5, color: T.inkSoft }}>{texte}</p>
               <div style={ligneBoutons}>
-                {p === "activer" && a.mobile && <Bouton principal icone="cloche" onClick={activer} disabled={occupe} style={styleBouton}>{occupe ? "Activation…" : "Activer les notifications"}</Bouton>}
-                {p === "activer" && !a.mobile && <>
+                {p === "activer" && (appli || a.mobile) && <Bouton principal icone="cloche" onClick={activer} disabled={occupe} style={styleBouton}>{occupe ? "Activation…" : "Activer les notifications"}</Bouton>}
+                {p === "activer" && !appli && !a.mobile && <>
                   <Bouton principal onClick={() => onOuvrir("telephone")} style={styleBouton}><PictoTelephone />Sur mon téléphone</Bouton>
                   <Bouton icone="cloche" onClick={activer} disabled={occupe} style={styleBouton}>{occupe ? "Activation…" : "Activer sur cet ordinateur"}</Bouton>
                 </>}
-                {p === "installer_ios" && <Bouton principal onClick={() => onOuvrir()} style={styleBouton}>Voir comment faire</Bouton>}
-                {p === "ouvrir_safari" && <CopierLien principal style={styleBouton} apres="Lien copié&nbsp;: ouvrez Safari, touchez la barre d'adresse, collez le lien et ouvrez-le." />}
+                {!appli && p === "installer_ios" && <Bouton principal onClick={() => onOuvrir()} style={styleBouton}>Voir comment faire</Bouton>}
+                {!appli && p === "ouvrir_safari" && <CopierLien principal style={styleBouton} apres="Lien copié&nbsp;: ouvrez Safari, touchez la barre d'adresse, collez le lien et ouvrez-le." />}
                 <Bouton onClick={plusTard} style={styleBouton}>Plus tard</Bouton>
               </div>
               {message && <Message ton={message.ton}>{message.texte}</Message>}
               <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: T.inkMute }}>
-                {inclus ? `Vous choisissez ce que vous recevez. L'activation inclut ${inclus}, désactivables à tout moment dans «\u00a0Notifications\u00a0».`
+                {appli ? "Les offres et nouveautés s’activent ensuite, d’un interrupteur, dans « Notifications »." : inclus ? `Vous choisissez ce que vous recevez. L'activation inclut ${inclus}, désactivables à tout moment dans «\u00a0Notifications\u00a0».`
                   : "Vous choisissez ce que vous recevez, à tout moment dans «\u00a0Notifications\u00a0»."}
               </p>
             </>
@@ -305,6 +312,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
   const api = useMemo(() => C.apiPharmacie(appel), [appel]);
   const env = C.navigateur().env();
   const a = analyser(env);
+  const appli = !!(env.appli || env.natif);
   const [vue, setVue] = useState({ chargement: true });
   const [message, setMessage] = useState(null);   // { ton, texte } sous la zone d'action
   const [occupe, setOccupe] = useState(false);
@@ -327,6 +335,10 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     try {
       const { sub } = await C.abonnementLocal();
       const r = await api.appeler("statut", sub ? { endpoint: sub.endpoint } : {});
+      // Canal natif : réglé dès que le statut est lu, même si le panneau vient d'être refermé ; jamais fermé sur une sortie
+      // anticipée (panneau refermé, 401, réseau) — sinon « Activer » de la carte d'accueil répondrait « indisponible »
+      // jusqu'au prochain lancement.
+      if (r.statut === 200) { const n = C.navigateur(); await n.canalPret?.(r.corps.natif?.[n.canal] === true); }
       if (!vivant.current) return;
       if (r.statut === 401) { setVue({ erreur: "reconnexion" }); return; }
       if (r.statut !== 200) { setVue({ erreur: r.statut === 403 ? r.corps.error || "erreur" : "indisponible" }); return; }
@@ -339,7 +351,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     } catch { if (vivant.current) setVue({ erreur: "indisponible" }); }
   }, [acting, api, appel]);
   useEffect(() => { charger(); }, [charger]);
-  const enTete = section === "telephone" && !a.mobile;
+  const enTete = !appli && section === "telephone" && !a.mobile;
   useEffect(() => { if (enTete && !vue.chargement) titreTelephone.current?.focus(); }, [enTete, vue.chargement]);
 
   const apresActivation = (r) => {
@@ -347,7 +359,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     if (r.etat === "autre_identite") { setDe(r.de || null); setVue((v) => ({ ...v, autreIdentite: true })); return; }
     if (r.etat === "refuse") { setVue((v) => ({ ...v, parcours: "refuse" })); return; }
     if (r.etat === "reconnexion") { setVue({ erreur: "reconnexion" }); return; }
-    setMessage({ ton: r.etat === "sans_reponse" ? "warn" : "danger", texte: messageDe(r, a.mobile) });
+    setMessage({ ton: r.etat === "sans_reponse" ? "warn" : "danger", texte: messageDe(r, a.mobile, appli) });
   };
   const agir = (fn) => async () => { setOccupe(true); setMessage(null); try { await fn(); } finally { if (vivant.current) setOccupe(false); } };
   const activer = agir(async () => apresActivation(await C.activer({ api })));
@@ -356,7 +368,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     const r = await C.envoyerTest({ api });
     if (r.etat === "expire") await charger();   // abonnement retiré et désinscrit : « Activer » en prendra un nouveau
     setMessage({ ton: r.etat === "ok" ? "ok" : r.etat === "quota" ? "warn" : "danger",
-      texte: r.etat === "ok" ? (r.apercu ? "Aperçu\u00a0: aucune notification n'est envoyée." : testEnvoye(a)) : r.etat === "envoi" ? `La notification n'a pas pu partir${r.detail ? ` (${r.detail})` : ""}\u00a0: réessayez dans un instant.` : messageDe(r, a.mobile) });
+      texte: r.etat === "ok" ? (r.apercu ? "Aperçu\u00a0: aucune notification n'est envoyée." : testEnvoye(a, appli)) : r.etat === "envoi" ? `La notification n'a pas pu partir${r.detail ? ` (${r.detail})` : ""}\u00a0: réessayez dans un instant.` : messageDe(r, a.mobile, appli) });
   });
   const desactiver = agir(async () => {
     const r = await C.desactiver({ api });
@@ -365,8 +377,9 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     await charger();
     setMessage({ ton: "info", texte: "Notifications désactivées sur cet appareil." });
   });
+  const nomAppareil = (d) => appli ? (d.actuel ? libelleAppareil(C.navigateur().env()) : d.plateforme === "ordinateur" ? "Ordinateur de la pharmacie" : "Téléphone de la pharmacie") : d.appareil;
   const retirer = (d) => {
-    if (!window.confirm(`Retirer «\u00a0${d.appareil}\u00a0»\u00a0? Il ne recevra plus les notifications de la pharmacie (il pourra les réactiver).`)) return;
+    if (!window.confirm(`Retirer «\u00a0${nomAppareil(d)}\u00a0»\u00a0? Il ne recevra plus les notifications de la pharmacie (il pourra les réactiver).`)) return;
     agir(async () => { const r = await C.retirerAppareil({ api, id: d.id }); if (!r.ok) setMessage({ ton: "danger", texte: MESSAGES.indisponible }); await charger(); })();
   };
   const changer = async (cat, actif) => {
@@ -377,7 +390,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
     if (!vivant.current) return;
     if (!r.ok) {
       setVue((v) => ({ ...v, statut: { ...v.statut, appareil: { ...v.statut.appareil, categories: avant } } }));
-      setMessage({ ton: "danger", texte: messageDe({ etat: r.etat || "indisponible" }, a.mobile) });
+      setMessage({ ton: "danger", texte: messageDe({ etat: r.etat || "indisponible" }, a.mobile, appli) });
     }
   };
 
@@ -388,7 +401,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
   const pleinEcran = mobile;
   const sb = mobile ? pleineLargeur : undefined;   // boutons du panneau sur téléphone
   const ligne = { display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12, ...(mobile ? { flexDirection: "column" } : {}) };
-  const telephone = !a.mobile && vue.statut?.disponible ? <SurTelephone titreRef={titreTelephone} /> : null;
+  const telephone = !appli && !a.mobile && vue.statut?.disponible ? <SurTelephone titreRef={titreTelephone} /> : null;
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="notif-titre" style={{ ...ui.overlay, zIndex: 400, padding: pleinEcran ? 0 : 16 }} onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: T.paper, color: T.ink, borderRadius: pleinEcran ? 0 : R.l, width: "100%", maxWidth: pleinEcran ? "none" : 600,
@@ -406,7 +419,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
             : vue.acting ? <VueSaisie vue={vue} pharmacyName={pharmacyName} />
             : vue.erreur ? (
               <Carte>
-                <Message ton={vue.erreur === "reconnexion" ? "warn" : "danger"}>{messageDe({ etat: vue.erreur in MESSAGES ? vue.erreur : "indisponible" }, a.mobile)}</Message>
+                <Message ton={vue.erreur === "reconnexion" ? "warn" : "danger"}>{messageDe({ etat: vue.erreur in MESSAGES ? vue.erreur : "indisponible" }, a.mobile, appli)}</Message>
                 <div style={ligne}>
                   {vue.erreur === "reconnexion" && onReconnecter && <Bouton principal onClick={() => { onClose(); onReconnecter(); }} style={sb}>Se reconnecter</Bouton>}
                   {vue.erreur !== "reconnexion" && <Bouton onClick={charger} icone="actualiser" style={sb}>Réessayer</Bouton>}
@@ -428,7 +441,7 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
                 ) : vue.parcours === "abonne" ? (
                   <Carte>
                     <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, fontWeight: 600, color: T.ok }}>
-                      <Icone nom="coche" taille={18} style={{ flexShrink: 0 }} />Notifications activées sur cet appareil ({vue.statut.appareil.appareil})
+                      <Icone nom="coche" taille={18} style={{ flexShrink: 0 }} />Notifications activées sur cet appareil ({appli ? libelleAppareil(env) : vue.statut.appareil.appareil})
                     </div>
                     <div style={{ marginTop: 12 }}>
                       {categories.map((c) => (
@@ -444,15 +457,16 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
                   <Carte titre={a.mobile ? "Recevez nos alertes sur ce téléphone" : "Recevez nos alertes sur cet ordinateur"}>
                     <p style={texteP}>Vous recevrez&nbsp;:</p>
                     <ul style={{ margin: "8px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
-                      {categories.map((c) => (
+                      {categories.filter(c => !appli || c.id !== "offres").map((c) => (
                         <li key={c.id} style={{ display: "flex", gap: 8, fontSize: 13.5, lineHeight: 1.45 }}>
                           <Icone nom="coche" taille={16} style={{ color: T.teal, marginTop: 2, flexShrink: 0 }} />
                           <span><strong>{c.libelle}</strong> — {c.aide}</span>
                         </li>
                       ))}
                     </ul>
+                    {appli && <p style={texteP}>Les offres et nouveautés s’activent ensuite, d’un interrupteur, dans « Notifications ».</p>}
                     <Bouton principal icone="cloche" onClick={activer} disabled={occupe} style={{ marginTop: 14, ...sb }}>{occupe ? "Activation…" : a.mobile ? "Activer les notifications" : "Activer sur cet ordinateur"}</Bouton>
-                    {!a.mobile && <p style={{ ...texteP, fontSize: 12.5, color: T.inkMute, marginTop: 10 }}>Sur ordinateur, le navigateur doit rester ouvert pour les recevoir (la fenêtre du site peut être fermée).</p>}
+                    {!appli && !a.mobile && <p style={{ ...texteP, fontSize: 12.5, color: T.inkMute, marginTop: 10 }}>Sur ordinateur, le navigateur doit rester ouvert pour les recevoir (la fenêtre du site peut être fermée).</p>}
                   </Carte>
                 ) : vue.parcours === "installer_ios" ? (
                   <Carte titre={`Installer l'application Elixir sur votre ${libelle}`}><GuideIphone appareil={libelle} a={a} /></Carte>
@@ -467,26 +481,26 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
                   </Carte>
                 ) : vue.parcours === "refuse" ? (
                   <Carte titre="Notifications bloquées">
-                    <p style={texteP}>Les notifications sont bloquées pour ce site sur cet appareil. Pour les autoriser&nbsp;:</p>
-                    <p style={{ ...texteP, marginTop: 8, fontWeight: 600 }}>{a.ios ? "Réglages → Notifications → Elixir → Autoriser les notifications."
+                    <p style={texteP}>{appli ? REFUS_NATIF : <>Les notifications sont bloquées pour ce site sur cet appareil. Pour les autoriser&nbsp;:</>}</p>
+                    {!appli && <p style={{ ...texteP, marginTop: 8, fontWeight: 600 }}>{a.ios ? "Réglages → Notifications → Elixir → Autoriser les notifications."
                       : a.android ? "Touchez l'icône à gauche de l'adresse (cadenas ou réglages) → Autorisations → Notifications → Autoriser. Application installée\u00a0: appui long sur l'icône Elixir → Infos sur l'appli → Notifications."
-                      : "Cliquez sur l'icône à gauche de l'adresse (cadenas ou réglages) → Notifications → Autoriser, puis rechargez la page."}</p>
+                      : "Cliquez sur l'icône à gauche de l'adresse (cadenas ou réglages) → Notifications → Autoriser, puis rechargez la page."}</p>}
                     <Bouton onClick={charger} icone="actualiser" style={{ marginTop: 12, ...sb }}>J'ai changé le réglage</Bouton>
                   </Carte>
                 ) : (
-                  <Carte titre="Navigateur non compatible">
-                    <p style={texteP}>Ce navigateur ne permet pas les notifications. Sur Android, utilisez Chrome&nbsp;; sur ordinateur, Chrome, Edge, Firefox ou Safari.</p>
+                  <Carte titre={appli ? "Notifications indisponibles" : "Navigateur non compatible"}>
+                    <p style={texteP}>{appli ? "Les notifications ne sont pas encore disponibles dans cette version de l'application." : <>Ce navigateur ne permet pas les notifications. Sur Android, utilisez Chrome&nbsp;; sur ordinateur, Chrome, Edge, Firefox ou Safari.</>}</p>
                   </Carte>
                 )}
                 {message && <Message ton={message.ton}>{message.texte}</Message>}
                 {!enTete && telephone}
-                <Appareils appareils={vue.statut?.appareils || []} onRetirer={retirer} onDesactiver={vue.parcours === "abonne" ? desactiver : null} occupe={occupe} />
+                <Appareils appareils={(vue.statut?.appareils || []).map((d) => ({ ...d, appareil: nomAppareil(d) }))} onRetirer={retirer} onDesactiver={vue.parcours === "abonne" ? desactiver : null} occupe={occupe} />
               </>
             )}
           {!vue.chargement && !vue.acting && (
             <>
               <p style={{ margin: "16px 4px 0", fontSize: 12.5, lineHeight: 1.5, color: T.inkSoft }}>{PIED}</p>
-              <VosDonnees />
+              <VosDonnees appli={appli} />
             </>
           )}
         </div>
@@ -497,17 +511,17 @@ export function PanneauNotifications({ appel, acting = null, pharmacyName, mobil
 const texteP = { margin: 0, fontSize: 14, lineHeight: 1.5, color: T.ink };
 
 // Information sur les données (RGPD, art. 13) : ce qui est enregistré, pourquoi, combien de temps, à qui écrire
-function VosDonnees() {
+function VosDonnees({ appli = false }) {
   return (
     <details style={{ margin: "10px 4px 0", fontSize: 12.5, lineHeight: 1.5, color: T.inkSoft }}>
       <summary style={{ cursor: "pointer", fontWeight: 600, color: T.ink, minHeight: 32, display: "flex", alignItems: "center" }}>Vos données</summary>
       <p style={{ margin: "6px 0 0" }}>
-        Pour chaque appareil activé, Elixir Pharma enregistre&nbsp;: l'adresse technique et les clés de chiffrement fournies par le navigateur (Google, Apple, Mozilla ou Microsoft),
-        l'e-mail de votre compte et le CIP de la pharmacie, le type d'appareil (par exemple «&nbsp;iPhone · application&nbsp;»), les alertes choisies et les dates d'activation,
+        Pour chaque appareil activé, Elixir Pharma enregistre&nbsp;: {appli ? "le jeton de notification fourni par le téléphone et un secret propre à cet appareil," : "l'adresse technique et les clés de chiffrement fournies par le navigateur (Google, Apple, Mozilla ou Microsoft),"}{" "}
+        l'e-mail de votre compte et le CIP de la pharmacie, le type d'appareil (par exemple «&nbsp;{appli && APPLI?.plateforme === "android" ? "Android · application" : "iPhone · application"}&nbsp;»), les alertes choisies et les dates d'activation,
         de dernière visite et de dernier envoi. Elles servent uniquement à vous envoyer ces notifications et ne sont jamais transmises à d'autres fins.
       </p>
       <p style={{ margin: "6px 0 0" }}>
-        Elles sont supprimées quand vous désactivez les notifications, vous déconnectez ou retirez l'appareil, et automatiquement après 12 mois sans visite du site
+        Elles sont supprimées quand vous désactivez les notifications, vous déconnectez ou retirez l'appareil, et automatiquement après 12 mois sans {appli ? "utilisation de l’application" : "visite du site"}{" "}
         sur cet appareil. Pour toute question ou demande (accès, effacement)&nbsp;: <span className="ex-selectionnable">{CONTACT}</span>.
       </p>
     </details>

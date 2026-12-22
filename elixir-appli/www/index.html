@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#0f2d3d">
+  <title>Chargement · Elixir Pharma</title>
+  <style>
+    :root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #0f2d3d; background: #0f2d3d; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
+    header { color: #ffffff; padding: calc(24px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) 24px calc(20px + env(safe-area-inset-left, 0px)); }
+    .marque { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 18px; font-weight: 700; letter-spacing: .08em; }
+    .marque svg { width: 52px; height: 52px; flex-shrink: 0; }
+    main { flex: 1; background: #f6f3ec; padding: 40px calc(20px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px)); }
+    .contenu { max-width: 480px; margin: 0 auto; }
+    h1 { font-size: clamp(26px, 6vw, 32px); line-height: 1.2; margin: 0 0 20px; }
+    p { line-height: 1.6; margin: 0 0 24px; }
+    button { min-height: 52px; width: 100%; padding: 12px 20px; border: 0; border-radius: 8px; background: #0f2d3d; color: #ffffff; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { cursor: wait; }
+    button:focus-visible, a:focus-visible { outline: 3px solid #0f2d3d; outline-offset: 4px; }
+    .contact { margin-top: 32px; }
+    a { color: #0f2d3d; display: inline-flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; max-width: 100%; }
+    .mention { font-size: 14px; margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <header><div class="marque"><svg aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <rect width="100" height="100" rx="22" fill="#0f2d3d"/>
+  <path transform="translate(14 14) scale(.0757) translate(-505 -28)" fill="none" stroke="#e7c98a" stroke-width="100" d="M1155.5 220V148A84.5 84.5 0 0 0 1071 63.5H890.5A84.5 84.5 0 0 0 806 148V244.5A84.5 84.5 0 0 1 721.5 329H625.5A84.5 84.5 0 0 0 541 413.5V594.5A84.5 84.5 0 0 0 625.5 679H896.5A84.5 84.5 0 0 0 981 594.5V413.5A84.5 84.5 0 0 1 1065.5 329H1336.5A84.5 84.5 0 0 1 1421 413.5V594.5A84.5 84.5 0 0 1 1336.5 679H1240.5A84.5 84.5 0 0 0 1156 763.5V859.5A84.5 84.5 0 0 1 1071.5 944H890.5A84.5 84.5 0 0 1 806 859.5V787"/>
+</svg><span>ELIXIR PHARMA</span></div></header>
+  <main><div class="contenu">
+    <h1>Chargement…</h1>
+  </div></main>
+  <script>
+    try { window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen && window.Capacitor.Plugins.SplashScreen.hide(); } catch (e) {}
+  </script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { APPLI } from "../natif/detection.js";
 import React, { useState, useEffect, useContext } from "react";
 
 import { applyTiers, TierBadge, jaugePaliers } from "../tiers.jsx";
@@ -11,6 +12,8 @@ import CipCell from "./ui/CipCell.jsx";
 import EtatVide, { ActionEtat, Squelette } from "./ui/EtatVide.jsx";
 import { Quota, ContexteQuota, tiersQuota } from "./quota/entree.jsx";
 
+const BoutonScanner = React.lazy(() => import("./natif/BoutonScanner.jsx").catch(() => ({ default: () => null })));
+
 // Affichage seulement (refonte charte, lot 5) : format français de src/theme.js — « 1 234,50 € », « −14,7 % ».
 // Rien de ce qui part (panier, search-track, restock-alert) ne passe par ces deux fonctions.
 const fmt = (n) => n != null ? fmtEur(parseFloat(n)) : "–";
@@ -23,7 +26,7 @@ const fmtPct = (n) => n > 0 ? fmtPctFr(n, { vide: "" }) : "";
 // (src/styles/tokens.css, « Saisie de commande ») : sous 768 px, la ligne passe en pile par @media — le composant
 // ne reçoit pas isMobile. Atomes en bas de fichier.
 
-export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, onAddToCart, regleQuantite, panierSaisie, arrondiQuantite, fetchAuth = fetch, initialQuery, justifProducts = {}, icone, couleur, requete, integre = false, limiteLigne, onResultats }) {
+export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, onAddToCart, regleQuantite, panierSaisie, arrondiQuantite, fetchAuth = fetch, initialQuery, justifProducts = {}, icone, couleur, requete, integre = false, limiteLigne, onResultats, onMessage }) {
   const [queryInterne, setQuery] = useState(initialQuery || "");
   const query = requete !== undefined ? requete : queryInterne;
   const cq = useContext(ContexteQuota);   // contingentement : paliers au-delà du reste retirés de la jauge et du badge
@@ -204,11 +207,13 @@ export default function OrderEntry({ pharmacyCip, pharmacyName, pharmacyEmail, o
         <input value={query} onChange={e => setQuery(e.target.value)}
           placeholder="Saisissez un code CIP (ex : 3400930…) ou un nom de produit…" autoFocus
           aria-label="Rechercher un produit par code CIP, EAN ou nom" className="ex-saisie-recherche"
-          style={{ width: "100%", height: 48, padding: `0 ${query ? 52 : 20}px 0 50px`, fontSize: 15, color: T.ink, background: T.surface,
+          style={{ width: "100%", height: 48, padding: `0 ${APPLI?.pont ? (query ? 96 : 52) : query ? 52 : 20}px 0 50px`, fontSize: 15, color: T.ink, background: T.surface,
             border: `1px solid ${T.lineField}`, borderRadius: R.pill, boxShadow: T.shadow1, boxSizing: "border-box", fontFamily: "inherit" }} />
         {query && <button className="ex-btn-discret ex-cible" onClick={() => setQuery("")} aria-label="Effacer la recherche" title="Effacer la recherche"
-          style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", width: 32, height: 32, padding: 0, border: "none",
+          style={{ position: "absolute", right: APPLI?.pont ? 52 : 8, top: "50%", transform: "translateY(-50%)", width: 32, height: 32, padding: 0, border: "none",
             borderRadius: R.pill, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Icone nom="fermer" taille={16} /></button>}
+        {APPLI?.pont && <React.Suspense fallback={null}><BoutonScanner onCode={code => setQuery(code)} onMessage={onMessage}
+          style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", color: T.ink }} /></React.Suspense>}
       </div>}
 
       {integre && (

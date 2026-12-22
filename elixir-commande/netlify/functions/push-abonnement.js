@@ -20,6 +20,7 @@
 // « Commander pour une pharmacie ») → 403 admin : l'appareil d'Elixir n'est jamais abonné au nom d'une pharmacie. Ouverture (admin) : « fermee » →
 // 403 fermee, « pilote » hors liste → 403 hors_pilote (statut répond 200 avec disponible: false et la raison). Désabonnement
 // toujours possible. Aucune réponse ne contient endpoint, p256dh, auth ni la clé privée. Hôte d'aperçu : réponses fictives.
+import { canalDe, endpointNet, validerNatif, configNatif } from "./_push-natif.js";
 import { getCors } from "./cors.js";
 import { verifierJeton } from "./auth.js";
 import { cleIp } from "./rate-limit.js";
@@ -38,7 +39,7 @@ const DOUZE_HEURES = 12 * 3600e3;
 // Hôte d'aperçu (fonctions branchées sur la production) : rien n'est lu, écrit ni envoyé
 function apercu(cors, action) {
   if (action === "statut") return json(cors, 200, { disponible: true, raison: null, cle_publique: null, plafond_offres_7j: PLAFOND_DEFAUT, plafond_infos_7j: PLAFOND_INFOS_DEFAUT,
-    categories_disponibles: categoriesAffichees(PLAFOND_DEFAUT, PLAFOND_INFOS_DEFAUT), appareil: null, autre_identite: false, appareils: [], apercu: true });
+    categories_disponibles: categoriesAffichees(PLAFOND_DEFAUT, PLAFOND_INFOS_DEFAUT), appareil: null, autre_identite: false, appareils: [], natif: { apns: false, fcm: false }, apercu: true });
   if (action === "oublier") return json(cors, 200, { success: true, role: null, apercu: true });
   return json(cors, 200, { success: true, apercu: true });
 }
@@ -48,6 +49,8 @@ export function creerHandler(deps = {}) {
   let stockDefaut = null;
   const stockDe = () => deps.stock || (stockDefaut ||= creerStockPush());
   const config = () => (deps.config ? deps.config() : configPush());
+  const configurationNative = () => deps.natif || configNatif();
+  const drapeauxNatifs = () => { const n = configurationNative(); return { apns: n.apns.ok, fcm: n.fcm.ok }; };
   const verifier = deps.verifierJeton || verifierJeton;
   const limite = deps.limite || creerLimiteur();
   const maintenant = deps.maintenant || (() => new Date());
@@ -86,7 +89,7 @@ export function creerHandler(deps = {}) {
     const conf = config();
     const stock = stockDe();
     const iso = () => maintenant().toISOString();
-    const endpoint = typeof body.endpoint === "string" && body.endpoint.length <= 1024 ? body.endpoint : null;
+    const endpoint = typeof body.endpoint === "string" && body.endpoint.length <= 1024 ? endpointNet(body.endpoint) : null;
     // service push hors liste : hôte seulement (jamais le chemin ni le jeton), journal + admin (État du service)
     const noterHote = async (hote) => {
       if (!hote) return;
@@ -104,6 +107,8 @@ export function creerHandler(deps = {}) {
       }
       if (action === "renouveler") {
         const anc = body.ancien && typeof body.ancien === "object" ? body.ancien : {};
+        if (canalDe(anc.endpoint) !== "webpush" || canalDe(body.abonnement?.endpoint) !== "webpush" || body.natif || body.abonnement?.natif)
+          return json(cors, 200, { success: false });
         const r = typeof anc.endpoint === "string" && anc.endpoint.length <= 1024 ? await stock.abonnements.parEndpoint(anc.endpoint) : null;
         if (!r || !memeSecret(r.auth, anc.auth)) return json(cors, 200, { success: false });
         const v = validerAbonnement(body.abonnement, { hotesEssai: deps.hotesEssai });
@@ -146,13 +151,15 @@ export function creerHandler(deps = {}) {
             await stock.abonnements.modifier(actuelle.id, { last_seen_at: iso() }).catch(() => {});
           return json(cors, 200, { disponible: !raison, raison, cle_publique: conf.cle_publique, plafond_offres_7j: reglages.plafond_offres_7j,
             plafond_infos_7j: reglages.plafond_infos_7j, categories_disponibles: categoriesAffichees(reglages.plafond_offres_7j, reglages.plafond_infos_7j),
-            appareil: actuelle ? appareilPublic(actuelle) : null,
+            appareil: actuelle ? appareilPublic(actuelle) : null, natif: drapeauxNatifs(),
             autre_identite: autre, appareils: lignes.map((l) => appareilPublic(l, endpoint)) });
         }
         case "abonner": {
           if (raison) return json(cors, 403, { error: raison });
-          const v = validerAbonnement(body.abonnement, { hotesEssai: deps.hotesEssai });
-          if (!v.ok) { await noterHote(v.hote); return json(cors, 400, { error: "abonnement", message: v.erreur }); }
+          const estNatif = body.natif !== undefined;
+          const v = estNatif ? validerNatif(body.natif) : validerAbonnement(body.abonnement, { hotesEssai: deps.hotesEssai });
+          if (!v.ok) { await noterHote(v.hote); return json(cors, 400, { error: "abonnement", ...(!estNatif ? { message: v.erreur } : {}) }); }
+          if (estNatif && !configurationNative()[canalDe(v.endpoint)].ok) return json(cors, 503, { error: "natif_indisponible" });
           const existante = await stock.abonnements.parEndpoint(v.endpoint);
           if (existante && !meme(existante) && body.remplacer !== true)
             return json(cors, 409, { error: "autre_identite", de: existante.role === "admin" ? "Elixir (admin)" : "une autre pharmacie" });
@@ -160,12 +167,12 @@ export function creerHandler(deps = {}) {
             const lignes = await stock.abonnements.deIdentite({ role: "pharmacie", cip });
             if (lignes.length >= MAX_APPAREILS) return json(cors, 409, { error: "trop_d_appareils" });
           }
-          const cats = filtrerCategories(body.categories) ?? (meme(existante) ? existante.categories : CATEGORIES_DEFAUT);
+          const cats = filtrerCategories(body.categories) ?? (meme(existante) ? existante.categories : estNatif ? CATEGORIES_DEFAUT.filter((c) => c !== "offres") : CATEGORIES_DEFAUT);
           const ap = body.appareil && typeof body.appareil === "object" ? body.appareil : {};
           const r = await stock.abonnements.enregistrer({
             endpoint: v.endpoint, p256dh: v.p256dh, auth: v.auth, role: "pharmacie", pharmacy_cip: cip,
             pharmacie_nom: await stock.nomPharmacie(email), compte_email: email, categories: cats,
-            appareil: libelleNet(ap.libelle), plateforme: plateformeNette(ap.plateforme), installe: ap.installe === true,
+            appareil: libelleNet(ap.libelle), plateforme: estNatif ? v.plateforme : plateformeNette(ap.plateforme), installe: estNatif || ap.installe === true,
             failures: 0, last_error: null, last_seen_at: iso(),
             // appareil repris d'une autre identité : nouvel historique
             ...(existante && !meme(existante) ? { created_at: iso(), last_success_at: null, last_failure_at: null } : {}),
@@ -189,9 +196,10 @@ export function creerHandler(deps = {}) {
           const res = await envoyerAAppareils([r], charge({ categorie: "test", titre: "Notification de test",
             corps: `Les notifications Elixir fonctionnent sur cet appareil (${r.appareil || "appareil"}).`, url: "/?notifications=1", tag: "test" }, maintenant().getTime()),
           { cles: conf.cles, ttl: TTL.test, urgence: URGENCE.test, sujet: "test", delaiMs: 5000 },
-          { stock, transport: deps.transport, hotesEssai: deps.hotesEssai, maintenant, journal });
+          { stock, transport: deps.transport, natif: configurationNative(), http2: deps.http2, hotesEssai: deps.hotesEssai, maintenant, journal });
           const p = res.parLigne.get(r.id);
           journal({ evt: "push_test", code: p?.ok ? "ok" : p?.retiree ? "retire" : "echec", statut: p?.statut ?? null });
+          if (p?.ignoree || p?.configuration) return json(cors, 503, { error: "natif_indisponible" });
           if (p?.ok) return json(cors, 200, { success: true });
           if (p?.retiree) return json(cors, 410, { error: "expire" });
           return json(cors, 502, { error: "envoi", detail: p?.erreur || "erreur" });

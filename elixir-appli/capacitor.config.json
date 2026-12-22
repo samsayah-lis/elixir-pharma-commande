@@ -1,0 +1,30 @@
+{
+  "appId": "fr.elixirpharma.commande",
+  "appName": "Elixir Pharma",
+  "webDir": "www",
+  "backgroundColor": "#0f2d3d",
+  "appendUserAgent": "ElixirAppli/1",
+  "server": {
+    "url": "https://elixir-commande.expepharma.com",
+    "errorPath": "hors-ligne.html"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 1200,
+      "backgroundColor": "#0f2d3d",
+      "showSpinner": false
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "banner",
+        "list",
+        "sound",
+        "badge"
+      ]
+    },
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

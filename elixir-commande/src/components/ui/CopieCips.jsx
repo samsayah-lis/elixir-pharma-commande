@@ -1,3 +1,4 @@
+import { APPLI } from "../../natif/detection.js";
 // ── « Copier les CIP » d'un lot de lignes (27/10/2026, docs/cip-copie.md) ──
 // Données de la pharmacie seulement — lignes du panier, commande de « Mes commandes », carte commande de l'assistant — jamais un
 // menu du catalogue : exception explicite à la règle anti-copie (docs/refonte-charte.md § 19). Chargé à la demande (React.lazy
@@ -125,7 +126,7 @@ export default function CopieCips({ lignes, libelle = "Copier les CIP", libelleC
       {ouvert && <MenuFormats id={idMenu} format={format} onChoisir={copier} />}
       {etat && !etat.ok && (
         <label style={{ display: "block", marginTop: 6, fontSize: 12, color: T.inkSoft }}>
-          Le presse-papiers a été refusé par votre navigateur : sélectionnez le texte ci-dessous et copiez-le (Ctrl + C ou Cmd + C).
+          {APPLI ? "La copie a été refusée : sélectionnez le texte ci-dessous et copiez-le." : "Le presse-papiers a été refusé par votre navigateur : sélectionnez le texte ci-dessous et copiez-le (Ctrl + C ou Cmd + C)."}
           <textarea ref={champ} readOnly value={etat.texte} rows={Math.min(6, Math.max(2, n))} aria-label="CIP à copier à la main"
             style={{ ...ui.input, marginTop: 6, fontFamily: T.mono, fontSize: 12, resize: "vertical" }} />
         </label>

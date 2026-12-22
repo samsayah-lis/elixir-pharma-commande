@@ -1,3 +1,4 @@
+import { APPLI } from "./natif/detection.js";
 import { useAlertesRetour } from "./alertes-retour.js";
 import { cipsRupture } from "./stock-limite.js";
 import AlerteRetour from "./components/AlerteRetour.jsx";
@@ -41,6 +42,7 @@ import { CHEMIN_ADMIN, adresseHorsAdmin, quitterAdresseAdmin, APPLI_ADMIN } from
 import { avecVueClient } from "./labo-menu.js";
 // Échec du chargement (mise à jour du site entre deux) : simple bouton dans l'en-tête, qui referme.
 const VueClient = React.lazy(() => import("./components/VueClient.jsx").catch(() => ({ default: ({ onClose }) => <button onClick={onClose}>Vue client indisponible — Fermer</button> })));
+const BoutonScanner = React.lazy(() => import("./components/natif/BoutonScanner.jsx").catch(() => ({ default: () => null })));
 const CrmApp = React.lazy(() => import("./crm/CrmApp.jsx"));
 // Admin (#admin) chargé à la demande, avec ses outils et la bibliothèque xlsx qu'il est seul à utiliser : hors du bundle
 // des pharmacies (budget du bundle, docs/refonte-charte.md § 7 ; docs/labo-otc.md). Échec du chargement (connexion,
@@ -57,8 +59,8 @@ const PanneauCatalogues = React.lazy(() => import("./components/NavHaut.jsx").th
 const DateLivraison = React.lazy(() => import("./components/accueil/Livraison.jsx").then(m => ({ default: m.DateLivraison })).catch(() => ({ default: ({ rendu }) => rendu("", "") })));
 const GroupOrders = React.lazy(() => import("./components/GroupOrders.jsx").catch(() => ({ default: GroupOrdersIndisponible })));
 const GroupOrdersIndisponible = () => <EtatVide cadre icone="actualiser" titre="Commandes groupées indisponibles"
-  texte="Le chargement a échoué. Rechargez la page pour réessayer."
-  actions={<ActionEtat principal onClick={() => window.location.reload()}>Recharger la page</ActionEtat>} />;
+  texte={APPLI ? "Le chargement a échoué." : "Le chargement a échoué. Rechargez la page pour réessayer."}
+  actions={<ActionEtat principal onClick={() => window.location.reload()}>{APPLI ? "Recharger" : "Recharger la page"}</ActionEtat>} />;
 const Accueil = React.lazy(() => import("./components/accueil/Accueil.jsx").catch(() => ({ default: AccueilIndisponible })));
 const Laboratoires = React.lazy(() => import("./components/Laboratoires.jsx").catch(() => ({ default: AccueilIndisponible })));
 const RaccourcisLabos = React.lazy(() => import("./components/Laboratoires.jsx").then(m => ({ default: m.RaccourcisLabos })).catch(() => ({ default: () => null })));
@@ -72,8 +74,8 @@ function MesCommandesIndisponibles({ onClose }) {
     <div role="dialog" aria-modal="true" aria-label="Mes commandes" style={{ ...ui.overlay, zIndex: 400 }} onClick={onClose}>
       <div onClick={e => e.stopPropagation()} style={{ ...ui.modal, padding: "24px 20px" }}>
         <FocusFenetre />
-        <EtatVide icone="commandes" erreur titre="Mes commandes indisponibles" texte="La fenêtre n'a pas pu se charger. Rechargez la page, puis réessayez."
-          actions={<button type="button" className="ex-btn-petrole" data-focus-initial onClick={onClose} style={ui.btn("primaire", "m")}>Fermer</button>} />
+        <EtatVide icone="commandes" erreur titre="Mes commandes indisponibles" texte={APPLI ? "Vos commandes n’ont pas pu se charger. Réessayez." : "La fenêtre n'a pas pu se charger. Rechargez la page, puis réessayez."}
+          actions={<>{APPLI && <button type="button" className="ex-btn-petrole" onClick={() => window.location.reload()} style={ui.btn("primaire", "m")}>Recharger</button>}<button type="button" className="ex-btn-petrole" data-focus-initial onClick={onClose} style={ui.btn("primaire", "m")}>Fermer</button></>} />
       </div>
     </div>
   );
@@ -351,9 +353,9 @@ function LienMenu({ menu }) {
 }
 
 export default function App() {
-  const [crm, setCrm] = useState(() => /^#crm(?:\/|$)/.test(window.location.hash));
+  const [crm, setCrm] = useState(() => !APPLI && /^#crm(?:\/|$)/.test(window.location.hash));
   useEffect(() => {
-    const lire = () => setCrm(/^#crm(?:\/|$)/.test(window.location.hash));
+    const lire = () => setCrm(!APPLI && /^#crm(?:\/|$)/.test(window.location.hash));
     window.addEventListener("hashchange", lire); window.addEventListener("popstate", lire);
     return () => { window.removeEventListener("hashchange", lire); window.removeEventListener("popstate", lire); };
   }, []);
@@ -550,15 +552,15 @@ function SitePharmacie() {
     if (globalSearch.trim().length < 2) setGlobalResults([]);
   }, [globalSearch]);
   const [sendStatus, setSendStatus] = useState(null);
-  const [showAdmin, setShowAdmin] = useState(() => window.location.hash === "#admin");
+  const [showAdmin, setShowAdmin] = useState(() => !APPLI && window.location.hash === "#admin");
   useEffect(() => {
-    const onHash = () => { setShowAdmin(window.location.hash === "#admin"); };
+    const onHash = () => { setShowAdmin(!APPLI && window.location.hash === "#admin"); };
     window.addEventListener("hashchange", onHash);
     // retour arrière / avant entre « / » et /admin#admin (chemins différents : aucun hashchange, seulement popstate)
     window.addEventListener("popstate", onHash);
     // Keyboard shortcut: Ctrl+Shift+A (or Cmd+Shift+A on Mac)
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "A") {
+      if (!APPLI && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "A") {
         e.preventDefault();
         if (window.location.hash === "#admin") { quitterAdresseAdmin(() => setShowAdmin(false)); }
         else { window.location.hash = "#admin"; }
@@ -929,6 +931,7 @@ function SitePharmacie() {
   const [otpBusy, setOtpBusy] = useState(false);
 
   const handleLogout = () => {
+    if (APPLI?.pont) import("./natif/documents.js").then(m => m.viderDocuments()).catch(() => {});
     oublierAppareilNotifications();   // cet appareil ne reçoit plus les notifications de la pharmacie (preuve, sans jeton)
     localStorage.removeItem("session_name");
     localStorage.removeItem("session_email");
@@ -1079,7 +1082,7 @@ function SitePharmacie() {
   useEffect(() => { if (cartOpen) setAssistantOuvert(false); }, [cartOpen]);
   // session sans jeton valide (ancien mode, renouvellement impossible) alors que l'assistant est ouvert à toutes les
   // pharmacies (« ouvert ») : le bouton s'affiche, le panneau propose « Me reconnecter » (pendant le pilote : masqué)
-  const assistantDispo = !!assistant?.disponible || (!actingFor && assistant?.raison === "reconnexion" && !!assistant?.ouvert);
+  const assistantDispo = !APPLI && (!!assistant?.disponible || (!actingFor && assistant?.raison === "reconnexion" && !!assistant?.ouvert));
   const ouvrirAssistant = (contexte = null) => { setCartOpen(false); setSidebarOpen(false); setShowMyOrders(false); setAssistantContexte(contexte); setAssistantOuvert(true); };
   // ── Notifications de l'appli (docs/notifications.md) : entrée « Notifications », cloche de l'en-tête et carte de l'accueil
   // seulement si le serveur les dit disponibles pour cette identité (même identité que l'assistant ; saisie Elixir : panneau
@@ -1119,6 +1122,28 @@ function SitePharmacie() {
     const id = ric(prechargerMesCommandes, { timeout: 4000 });
     return () => cic(id);
   }, [onboardingDone]);
+  // Ordre de superposition : z-index, puis ordre du rendu à niveau égal.
+  const retour = useRef(null);
+  useEffect(() => {
+    // Écran de connexion (rendu à la place de tout le reste) : les surfaces gardées ouvertes derrière lui (le panier, pendant
+    // une reconnexion) ne sont pas à l'écran — Retour annule la reconnexion, ou laisse l'appli passer en arrière-plan.
+    retour.current = (!onboardingDone && !showAdmin && !actingFor) ? [[reconnexion, annulerReconnexion]]
+      : [[showPharmacyPicker, setShowPharmacyPicker], [vueClient, setVueClient],
+      [promoPopupOpen && activeTab !== "accueil" && promoSections.some(p => p.active), setPromoPopupOpen], [showMyOrders, setShowMyOrders],
+      [notifOuvert && notif?.visible, setNotifOuvert], [assistantOuvert && assistantDispo, setAssistantOuvert],
+      [cartOpen, setCartOpen], [sidebarOpen && !isDesktop, setSidebarOpen]];
+  }, [showPharmacyPicker, vueClient, promoPopupOpen, showMyOrders, notifOuvert, assistantOuvert, cartOpen, sidebarOpen, isDesktop, activeTab, promoSections, notif, assistantDispo, onboardingDone, showAdmin, actingFor, reconnexion]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!APPLI?.pont) return;
+    const fermer = e => {
+      if (e.defaultPrevented) return;
+      const surface = retour.current?.find(([ouverte]) => ouverte);
+      if (surface) { e.preventDefault(); surface[0] = false; surface[1](false); }
+    };
+    window.addEventListener("elixir:retour", fermer);
+    return () => window.removeEventListener("elixir:retour", fermer);
+  }, []);
+
   const [ribFile, setRibFile] = useState(null);
   const [ribBase64, setRibBase64] = useState(null);
   const [onboardingError, setOnboardingError] = useState("");
@@ -1454,7 +1479,7 @@ function SitePharmacie() {
     else if (apresEnvoi.current) { apresEnvoi.current = false; quotaLu.current = {}; if (montees.current > 0) demanderQuota(); }
   }, [sendStatus]);   // eslint-disable-line react-hooks/exhaustive-deps
   const quotaVu = quotaDe.current[1] === cleQuota && !(quotaAttente && !quota?.exempt) ? quota : null;
-  const ctxQuota = useMemo(() => ({ liste: identifie ? quotaListe : null, quota: quotaVu, check: quotaCheck, ko: quotaKo === loadQuota, attente: quotaAttente,
+  const ctxQuota = useMemo(() => ({ libelleCommandes: APPLI ? "en ligne" : "sur le site", libelleOrigine: APPLI ? "en ligne" : "du site", liste: identifie ? quotaListe : null, quota: quotaVu, check: quotaCheck, ko: quotaKo === loadQuota, attente: quotaAttente,
     demander: demanderQuota, montees, cle: cleQuota }), [identifie, quotaListe, quotaVu, quotaCheck, quotaKo, loadQuota, quotaAttente, demanderQuota, cleQuota]);
 
   // ── Limites de quantité des menus promo et précommandes (26/10/2026, docs/limites-promo.md) ──
@@ -2406,7 +2431,7 @@ function SitePharmacie() {
           {reconnexion && <button onClick={annulerReconnexion} style={{ ...obLien, marginTop:8 }}>← Revenir au catalogue sans me reconnecter</button>}
           {/* équipe Elixir (jeton admin dans ce navigateur, ou appli « Elixir Admin » sans barre d'adresse : APPLI_ADMIN) : retour
               à l'admin, page rechargée sur /admin (manifeste et adresse de l'admin) */}
-          {!reconnexion && (hasAdminToken || APPLI_ADMIN) && <button onClick={() => window.location.assign(CHEMIN_ADMIN)} style={{ ...obLien, marginTop:8 }}>Ouvrir l'administration Elixir →</button>}
+          {!APPLI && !reconnexion && (hasAdminToken || APPLI_ADMIN) && <button onClick={() => window.location.assign(CHEMIN_ADMIN)} style={{ ...obLien, marginTop:8 }}>Ouvrir l'administration Elixir →</button>}
           {obFooter}
         </div>
       )}
@@ -2480,6 +2505,11 @@ function SitePharmacie() {
               <Icone nom="document" taille={26} />
             </div>
             <div style={{ fontWeight:640, fontSize:16, letterSpacing:"-0.01em", color:T.teal, marginBottom:8 }}>Devenez client Elixir Pharma</div>
+            {APPLI ? <div style={{ fontSize:13, lineHeight:1.5, color:T.inkSoft }}>
+              Pour ouvrir un compte, contactez Elixir Pharma :<br />
+              <a href="mailto:pharmacien@elixirpharma.fr">pharmacien@elixirpharma.fr</a><br />
+              <a href="tel:+33186043995">01 86 04 39 95</a>
+            </div> : <>
             <div style={{ fontSize:13, lineHeight:1.5, color:T.inkSoft, marginBottom:18 }}>Remplissez notre formulaire de demande d'accès — notre équipe vous contactera sous 24h ouvrées.</div>
             <a
               href="https://form.asana.com/?k=9APiLAEcOh9v6OrT8il4mg&d=1208646355437005"
@@ -2490,6 +2520,7 @@ function SitePharmacie() {
             >
               Accéder au formulaire →
             </a>
+            </>}
           </div>
           <button onClick={() => { setObStep("email"); setOnboardingError(""); }} style={obLien}>← Retour</button>
           {obFooter}
@@ -2505,8 +2536,10 @@ function SitePharmacie() {
     <div style={mobile ? { position: "relative" } : { position: "relative", flex: "1 1 300px", minWidth: 150, maxWidth: 420, marginLeft: "auto" }}>
       <Icone nom="recherche" taille={16} style={{ position: "absolute", left: 13, top: "50%", transform: "translateY(-50%)", color: T.paperMute, pointerEvents: "none" }} />
       <input value={globalSearch} onChange={e => setGlobalSearch(e.target.value)} placeholder="Produit, CIP ou laboratoire…" aria-label="Rechercher un produit par CIP ou nom, ou un laboratoire"
-        style={{ width: "100%", height: mobile ? 40 : 36, background: T.petrolField, border: "none", borderRadius: R.pill, color: T.paper, padding: "0 36px 0 38px", fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: "inherit" }} />
-      {globalSearch && <button className="ex-icone-entete ex-icone-pastille ex-cible" onClick={() => setGlobalSearch("")} aria-label="Effacer la recherche" style={{ ...btnEntete, width: 28, height: 28, position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)" }}><Icone nom="fermer" taille={14} /></button>}
+        style={{ width: "100%", height: mobile ? 40 : 36, background: T.petrolField, border: "none", borderRadius: R.pill, color: T.paper, padding: APPLI?.pont ? "0 80px 0 38px" : "0 36px 0 38px", fontSize: 13, outline: "none", boxSizing: "border-box", fontFamily: "inherit" }} />
+      {globalSearch && <button className="ex-icone-entete ex-icone-pastille ex-cible" onClick={() => setGlobalSearch("")} aria-label="Effacer la recherche" style={{ ...btnEntete, width: 28, height: 28, position: "absolute", right: APPLI?.pont ? 46 : 4, top: "50%", transform: "translateY(-50%)" }}><Icone nom="fermer" taille={14} /></button>}
+      {APPLI?.pont && <React.Suspense fallback={null}><BoutonScanner onCode={code => setGlobalSearch(code)} onMessage={m => flash(`⚠ ${m}`, 6000)}
+        style={{ position: "absolute", right: 2, top: "50%", transform: "translateY(-50%)", color: T.paper }} /></React.Suspense>}
     </div>
   );
   // panier flottant affiché (panier fermé et non vide) : main réserve sa place en bas. Jamais sur l'accueil : il recouvrait
@@ -2702,12 +2735,12 @@ function SitePharmacie() {
               {/* équipe Elixir (jeton admin, ou appli « Elixir Admin » : APPLI_ADMIN) : retour à l'administration, page rechargée
                   sur /admin — seul chemin dans l'appli sans barre d'adresse (catalogue d'une pharmacie, saisie pour une pharmacie
                   dont la session admin a expiré) ; jamais affiché aux pharmacies (ni jeton admin, ni appli de l'admin) */}
-              {(hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l'administration Elixir" aria-label="Administration Elixir" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="cadenas" taille={15} /></button>}
+              {!APPLI && (hasAdminToken || APPLI_ADMIN) && <button className="ex-icone-entete ex-icone-pastille" onClick={() => window.location.assign(CHEMIN_ADMIN)} title="Ouvrir l'administration Elixir" aria-label="Administration Elixir" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="cadenas" taille={15} /></button>}
               {!actingFor && hasAdminToken && <button className="ex-icone-entete ex-icone-pastille" onClick={() => setShowPharmacyPicker(true)} title="Commander à la place d'une pharmacie (saisie Elixir)" aria-label="Commander pour une pharmacie" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="crayon" taille={15} /></button>}
               {/* zone de toucher élargie (ex-cible) seulement sans bouton voisin (cadenas, crayon : 2 px d'écart, elle le chevaucherait) */}
               {!actingFor && <button className={hasAdminToken || APPLI_ADMIN ? "ex-icone-entete ex-icone-pastille" : "ex-icone-entete ex-icone-pastille ex-cible"} onClick={handleLogout} title="Se déconnecter" aria-label="Se déconnecter" style={{ ...btnEntete, width: 28, height: 28 }}><Icone nom="deconnexion" taille={16} /></button>}
             </div>
-            {!isMobile && <button className="ex-icone-entete" onClick={handlePrint} title="Imprimer" aria-label="Imprimer" style={btnEntete}><Icone nom="imprimer" /></button>}
+            {!isMobile && <button className="ex-icone-entete" data-hors-appli="" onClick={handlePrint} title="Imprimer" aria-label="Imprimer" style={btnEntete}><Icone nom="imprimer" /></button>}
             {/* Notifications : grand écran seulement (tablette : la recherche garderait trop peu de place ; menu → MON COMPTE) */}
             {isDesktop && notif?.visible && <button className="ex-icone-entete ex-cible" onClick={() => ouvrirNotifications()} title="Notifications" aria-label="Notifications" style={btnEntete}><Icone nom="cloche" /></button>}
             {/* Assistant Elixir : avant « Mes commandes » ; data-assistant-ouvrir : le focus y revient à la fermeture du panneau */}
@@ -2852,7 +2885,7 @@ function SitePharmacie() {
           {/* ── SPECIAL VIEWS : Saisie de commande & Péremption courte ── */}
           {CATALOG_WITH_ADMIN[activeTab]?.specialView === "orderEntry" && (
             <div style={{ display: globalSearch.trim().length >= 2 ? "none" : undefined }}>
-              <OrderEntry
+              <OrderEntry onMessage={m => flash(`⚠ ${m}`, 6000)}
                 key={initialProductQuery}
                 justifProducts={justifProducts}
                 pharmacyCip={pharmacyCip}
@@ -3303,7 +3336,8 @@ function SitePharmacie() {
                                   ? `Minimum ${stepMin} u. et multiple de ${m} requis.\nQuantité remise à 0.`
                                   : badMin ? `Minimum ${stepMin} unités pour cette référence.\nQuantité remise à 0.`
                                   : `La quantité doit être un multiple de ${m}.\nQuantité remise à 0.`;
-                                alert(msg);
+                                if (APPLI) flash(`⚠ ${msg.replace(/\n/g, " ")}`, 8000);
+                                else alert(msg);
                                 setQuantities(prev=>({...prev,[key]:0})); syncGroup(0); return;
                               }
                               setQuantities(prev=>({...prev,[key]:v})); syncGroup(v);
@@ -3746,7 +3780,7 @@ function SitePharmacie() {
             onReconnecter={actingFor ? null : demanderReconnexion}
             pharmacyName={pharmacyName}
             onClose={() => setShowMyOrders(false)}
-            extra={<React.Suspense fallback={null}><LienApi appel={appelAuthentifie} pour={actingFor?.odoo_id} qui={actingFor ? `a${actingFor.odoo_id}` : pharmacyEmail} /></React.Suspense>}
+            extra={<span data-hors-appli="" style={{ display: "contents" }}><React.Suspense fallback={null}><LienApi appel={appelAuthentifie} pour={actingFor?.odoo_id} qui={actingFor ? `a${actingFor.odoo_id}` : pharmacyEmail} /></React.Suspense></span>}
             // Assistant Elixir : « Une question sur cette commande ? » — seule la référence du site part (revérifiée par le serveur)
             onQuestion={assistantDispo ? (order) => ouvrirAssistant(order.ctx || { commande_site_id: String(order.id), date: order.date }) : undefined}
             auth={authAssistant(actingFor)}
@@ -4056,8 +4090,8 @@ function SitePharmacie() {
                   </button>
 
                   {/* secondaires à filet, côte à côte */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
-                    <button className="ex-btn-ligne" onClick={handlePrint} title="Imprimer le bon de commande" aria-label="Imprimer le bon de commande" style={btnSecondaire}>
+                  <div style={{ display: "grid", gridTemplateColumns: APPLI ? "1fr" : "1fr 1fr", gap: 8, marginTop: 10 }}>
+                    <button className="ex-btn-ligne" data-hors-appli="" onClick={handlePrint} title="Imprimer le bon de commande" aria-label="Imprimer le bon de commande" style={btnSecondaire}>
                       <Icone nom="imprimer" taille={18} />Imprimer
                     </button>
                     <button className={copyStatus ? undefined : "ex-btn-ligne"} onClick={handleCopy} title="Copier le bon de commande"

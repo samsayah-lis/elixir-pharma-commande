@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Elixir Pharma</string>
+    <string name="title_activity_main">Elixir Pharma</string>
+    <string name="package_name">fr.elixirpharma.commande</string>
+    <string name="custom_url_scheme">fr.elixirpharma.commande</string>
+    <string name="canal_notifications_defaut">commandes</string>
+</resources>

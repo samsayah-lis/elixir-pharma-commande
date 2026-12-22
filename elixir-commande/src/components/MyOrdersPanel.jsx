@@ -1,3 +1,4 @@
+import { APPLI } from "../natif/detection.js";
 import React, { useState } from "react";
 import MesCommandesToutes from "./MesCommandesToutes.jsx";
 import { JUSTIF_STATUTS } from "../lab-justif-client.js";
@@ -48,7 +49,7 @@ export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, 
         </div>
 
         {auth && <div role="tablist" aria-label="Canaux des commandes" style={{ display:"flex", gap:8, padding:"12px 16px", flexWrap:"wrap" }}>
-          {[["toutes", "Toutes mes commandes"], ["site", "Commandes du site"]].map(([cle, libelle], index) => (
+          {[["toutes", "Toutes mes commandes"], ["site", APPLI ? "Commandes en ligne" : "Commandes du site"]].map(([cle, libelle], index) => (
             <button key={cle} type="button" role="tab" id={`onglet-commandes-${cle}`} aria-controls={`commandes-${cle}`}
               aria-selected={onglet === cle} tabIndex={onglet === cle ? 0 : -1} className="ex-tactile"
               style={{ ...ui.pill(onglet === cle), minHeight:44 }} onClick={() => setOnglet(cle)}
@@ -81,7 +82,7 @@ export default function MyOrdersPanel({ orders, loading, pharmacyName, onClose, 
           )}
           {!loading && !erreur && orders.length === 0 && (
             <EtatVide icone="commandes" titre="Aucune commande trouvée"
-              texte="Vos commandes envoyées depuis le site apparaîtront ici, prêtes à être recommandées." />
+              texte={APPLI ? "Vos commandes envoyées depuis l’application apparaîtront ici, prêtes à être recommandées." : "Vos commandes envoyées depuis le site apparaîtront ici, prêtes à être recommandées."} />
           )}
           {/* colonne minmax(0, 1fr) : les noms de produits (une ligne, points de suspension ; deux lignes sous 768 px, classe
               ex-commande-nom, revue § 20) ne font pas déborder la carte sur mobile */}

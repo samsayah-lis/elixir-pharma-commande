@@ -10,7 +10,7 @@
 //  6. appareil déjà autorisé : service worker mis à jour, abonnement renouvelé si les clés VAPID ont changé, messages du
 //     service worker écoutés (clic sur une notification quand Safari ne peut pas changer l'adresse de la fenêtre).
 // → { visible, carte, parcours, statut, acting }
-import { lireConfig, apiPharmacie, abonnementLocal, navigateur, installerNavigateur, memeCle, renouvelerCle, ecouterNavigation, nettoyerSiInconnu } from "./client.js";
+import { API, enregistrer, lireConfig, apiPharmacie, abonnementLocal, preparerNavigateur, navigateur, installerNavigateur, memeCle, renouvelerCle, ecouterNavigation, nettoyerSiInconnu } from "./client.js";
 import { parcours, PARCOURS_CARTE, carteUtile } from "./plateforme.js";
 import { masquee } from "./memo.js";
 
@@ -18,6 +18,7 @@ import { masquee } from "./memo.js";
 // Condition fausse dans le build de production : le module banc.js n'y est pas inclus.
 async function banc() {
   if (!import.meta.env.DEV) return;
+  if (navigateur().env().natif) return;   // appli native branchée sur le banc : le vrai pont du téléphone, pas le navigateur simulé
   const conf = await lireConfig();
   if (conf.cle_publique !== "BANC-FICTIVE") return;
   const { navigateurBanc } = await import("./banc.js");
@@ -26,6 +27,8 @@ async function banc() {
 
 export async function demarrer({ appel, identite, acting = false } = {}) {
   try {
+    await preparerNavigateur();
+    await navigateur().canalPret?.(false);
     await banc();
     const conf = await lireConfig();
     if (!conf.disponible) return { visible: false };
@@ -38,12 +41,24 @@ export async function demarrer({ appel, identite, acting = false } = {}) {
     try { r = await apiPharmacie(appel).appeler("statut", local.sub ? { endpoint: local.sub.endpoint } : {}); } catch { return { visible: false }; }
     if (r.statut !== 200 || !r.corps?.disponible) return { visible: false };
     const statut = r.corps;
+    await n.canalPret?.(statut.natif?.[n.canal] === true);
     const { sub } = await nettoyerSiInconnu({ sub: local.sub, statut });
+    if (n.env().natif && statut.appareil && n.env().canalPret) {
+      Promise.resolve(n.verifierJeton?.()).then(async (changement) => {
+        if (!changement) return;
+        const { ancien, nouveau } = changement;
+        const resultat = await enregistrer({ api: apiPharmacie(appel), sub: nouveau, categories: statut.appareil.categories });
+        if (resultat.etat !== "abonne") { await n.retablirJeton?.(changement); return; }
+        const j = ancien.toJSON();
+        await n.fetch(API, { method: "POST", credentials: "omit", keepalive: true, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "oublier", endpoint: j.endpoint, auth: j.keys?.auth }) });
+      }).catch(() => {});
+    }
     const p = parcours(n.env(), !!statut.appareil);
     const carte = !statut.appareil && PARCOURS_CARTE.includes(p) && !masquee(identite) && carteUtile(p, n.env(), statut);
     if (reg && n.permission() === "granted") {
       try { reg.update?.()?.catch?.(() => {}); } catch { /* mise à jour au prochain passage */ }
-      if (sub && statut.cle_publique && !memeCle(sub, statut.cle_publique)) renouvelerCle({ sub, reg, cle: statut.cle_publique }).catch(() => {});
+      if (sub && !sub.natif && !n.env().appli && statut.cle_publique && !memeCle(sub, statut.cle_publique)) renouvelerCle({ sub, reg, cle: statut.cle_publique }).catch(() => {});
       ecouterNavigation();
     }
     return { visible: true, carte, parcours: p, statut };

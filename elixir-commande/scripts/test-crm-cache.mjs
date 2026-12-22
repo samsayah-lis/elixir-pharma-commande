@@ -161,7 +161,7 @@ await test('#crm : le site pharmacie ne monte pas, puis monte à la sortie du CR
   let valeur,initial=true,montages=0;const evenements={};
   const window={location:{hash:'#crm'},addEventListener:(k,v)=>{evenements[k]=v;},removeEventListener:()=>{}};
   const SitePharmacie=()=>{montages++;return 'pharmacie';};
-  const contexte={window,SitePharmacie,CrmApp:()=>null,ErrorBoundary:()=>null,
+  const contexte={APPLI:null,window,SitePharmacie,CrmApp:()=>null,ErrorBoundary:()=>null,
     useState:init=>{if(initial){valeur=init();initial=false;}return [valeur,v=>{valeur=v;}];},
     useEffect:fn=>fn(),React:{Suspense:()=>null,createElement:(type,props,...children)=>type===SitePharmacie?SitePharmacie():({type,props,children})}};
   vm.createContext(contexte);vm.runInContext(code,contexte);
@@ -169,5 +169,8 @@ await test('#crm : le site pharmacie ne monte pas, puis monte à la sortie du CR
   window.location.hash='#crm/contacts';evenements.hashchange();contexte.executer();assert.equal(montages,0);
   window.location.hash='';evenements.hashchange();contexte.executer();assert.equal(montages,1);
   window.location.hash='#crm';evenements.popstate();contexte.executer();assert.equal(montages,1);
+  // dans l'appli native (src/natif/detection.js) : jamais de CRM, « #crm » monte le site des pharmacies
+  initial=true;contexte.APPLI={pont:true,plateforme:'ios'};window.location.hash='#crm';contexte.executer();assert.equal(montages,2);
+  evenements.hashchange();contexte.executer();assert.equal(montages,3);
 });
 console.log(`CRM cache : ${ok} ok, ${ko} ko`);process.exit(ko?1:0);

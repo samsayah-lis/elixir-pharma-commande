@@ -278,7 +278,7 @@ const attendre = () => new Promise(r => setTimeout(r, 0));
   const bloc = entre("  // ── Contingentement dans la ligne de l'article (23/10/2026", "demanderQuota, cleQuota]);", true);
   const { fabrique } = await import("data:text/javascript," + encodeURIComponent(`export function fabrique(H, P) {
   const { useState, useRef, useCallback, useEffect, useMemo } = H;
-  const { pharmacyEmail, pharmacyCip, actingFor, appelAuthentifie, sendStatus, chargerPastille } = P;
+  const { pharmacyEmail, pharmacyCip, actingFor, appelAuthentifie, sendStatus, chargerPastille, APPLI = null } = P;
   const delai = () => ({});
 ${cleCode}
 ${etat}

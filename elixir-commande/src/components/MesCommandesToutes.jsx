@@ -1,3 +1,4 @@
+import { APPLI } from "../natif/detection.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { T, R, ui, tone } from "../theme.js";
 import { Icone } from "../icons.jsx";
@@ -158,7 +159,7 @@ export default function MesCommandesToutes({ auth: authRecue, onQuestion, onReco
       if (!data.fichier_id) { afficher({ message: data.message || "Aucun document à télécharger pour le moment." }); return; }
       // L'API commune de téléchargement ne propose pas de paramètre signal.
       await telecharger(auth, data.fichier_id, action === "bons" ? `Bons-${reference}.pdf` : `${numero.replaceAll("/", "-")}.pdf`, nomFichier);
-      afficher({ message: "Votre téléchargement est prêt." });
+      afficher({ message: APPLI ? "Document ouvert." : "Votre téléchargement est prêt." });
     } catch (e) { afficher({ erreur: true, code: e.code, message: e.message || messageErreur(e.code) }); }
     finally { verrou.current.delete(reference); controles.current.delete(controle); }
   }
@@ -186,7 +187,7 @@ export default function MesCommandesToutes({ auth: authRecue, onQuestion, onReco
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
         {liste.commandes.map(c => <li key={c.reference} style={carte}>
           <div className="num" style={{ fontWeight: 700, fontSize: 14 }}>{dateLongueFr(c.date)} <span style={{ color: T.inkMute, fontWeight: 500 }}>{c.heure}</span></div>
-          <div style={{ ...rangee, marginTop: 6 }}><strong className="num">{c.reference}</strong><span style={ui.badge("info")}>{libelleOrigine(c.origine)}</span></div>
+          <div style={{ ...rangee, marginTop: 6 }}><strong className="num">{c.reference}</strong><span style={ui.badge("info")}>{APPLI && c.origine === "site" ? "En ligne" : libelleOrigine(c.origine)}</span></div>
           <p style={{ fontSize: 13, margin: "10px 0 6px" }}>{c.etat}</p>
           <p className="num" style={{ color: T.inkSoft, fontSize: 12, margin: "0 0 10px" }}>{resumeLignes(c)}</p>
           <Bouton disabled={!!details[c.reference]?.loading} aria-expanded={!!ouverts[c.reference]} aria-controls={`detail-${c.reference}`} aria-busy={!!details[c.reference]?.loading}

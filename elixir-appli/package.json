@@ -1,0 +1,32 @@
+{
+  "name": "elixir-appli",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Appli iPhone/iPad et Android des pharmacies : coquille native Capacitor autour du site de commande (voir ../elixir-commande/docs/appli-stores.md).",
+  "type": "module",
+  "scripts": {
+    "sync": "cap sync",
+    "visuels": "node scripts/genere-visuels.mjs",
+    "verifie": "node scripts/verifie-coquille.mjs",
+    "ios": "cap open ios",
+    "android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/app": "9.0.3",
+    "@capacitor/barcode-scanner": "4.0.1",
+    "@capacitor/core": "9.2.0",
+    "@capacitor/file-viewer": "3.0.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/haptics": "9.0.0",
+    "@capacitor/ios": "9.2.0",
+    "@capacitor/network": "9.0.3",
+    "@capacitor/preferences": "9.0.3",
+    "@capacitor/push-notifications": "9.0.3",
+    "@capacitor/share": "9.0.3",
+    "@capacitor/splash-screen": "9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

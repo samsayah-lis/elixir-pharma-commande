@@ -18,7 +18,7 @@
 // Code compatible Node 18. Journaux : JSON une ligne, jamais d'adresse e-mail, de texte de message ni de secret.
 import crypto from "node:crypto";
 import {
-  LIMITES, PROGRAMME_RETARD_MAX_MS, lienValide, texteNet, longueur, cipPropre, contientMontant, raisonOuverture, horsHeures,
+  LIMITES, PROGRAMME_RETARD_MAX_MS, lienValide, texteNet, longueur, cipPropre, contientMontant, raisonOuverture, horsHeures, prochainMatin,
 } from "../../src/notifications/regles.js";
 import { creerStockPush, lancerEnvoi, siteBaseEnv, ECHECS_EN_ALERTE, estUuid, texteRetard, heurePrevue, notifierPharmacie } from "./_push.js";
 
@@ -293,9 +293,9 @@ export const trancheDoublon = (t) => Math.floor(t / FENETRE_DOUBLON_MS);
 export const empreinteEvenement = (e, tranche = "") => sha(`${e.cip}|${e.type}|${e.reference}|${e.statut}|${tranche}`);
 export const typeMessageDeEvenement = (type) => (type === "commande" ? "commande" : "reclamation");
 // échec passager d'une notification (base, configuration, tous les appareils en échec) : à rejouer
-export const echecPassager = (r) => ["erreur", "schema", "configuration"].includes(r.raison) || (r.raison == null && r.envoyes === 0 && r.echecs > 0);
+export const echecPassager = (r) => ["erreur", "schema", "configuration"].includes(r.raison) || (r.raison == null && r.envoyes === 0 && (r.echecs > 0 || r.passagers > 0));
 // résultat noté d'une notification de l'outil entrepôt
-export const resultatEvenement = (r) => r.raison || (r.envoyes > 0 ? "envoye" : r.echecs > 0 ? "echec" : "aucun_appareil");
+export const resultatEvenement = (r) => r.raison || (r.envoyes > 0 ? "envoye" : (r.echecs > 0 || r.passagers > 0) ? "echec" : "aucun_appareil");
 
 // Événements différés (reçus le soir, la nuit ou le dimanche) dont l'heure est venue : envoyés par push-programmes, jamais
 // hors heures ; échec passager → reporté de 10 minutes (12 h au plus, puis erreur). deps : { stock, config, transport,
@@ -314,10 +314,14 @@ export async function traiterDifferes(deps = {}) {
     if (!pris) continue;
     bilan.differes++;
     const r = await notifier(ev.pharmacy_cip, "commandes", { titre: ev.titre, corps: ev.corps, url: ev.url, tag: ev.etiquette },
-      { type: typeMessageDeEvenement(ev.type), source: "entrepot", stock, config: deps.config, transport: deps.transport, hotesEssai: deps.hotesEssai,
+      { type: typeMessageDeEvenement(ev.type), source: "entrepot", stock, config: deps.config, transport: deps.transport, natif: deps.natif, http2: deps.http2, hotesEssai: deps.hotesEssai,
         maintenant, journal, delaiMs: 4000 });
-    const passager = ["erreur", "schema", "configuration"].includes(r.raison);
-    if (passager && t - Date.parse(ev.a_envoyer_le) < REPORT_DIFFERE_MAX_MS) {
+    const panneNative = r.raison == null && r.envoyes === 0 && r.passagers > 0;
+    const passager = ["erreur", "schema", "configuration"].includes(r.raison) || panneNative;
+    // Tous les reports sont bornés depuis la première échéance, jamais depuis le dernier report.
+    const recu = Date.parse(ev.recu_le);
+    const debut = Number.isFinite(recu) ? (horsHeures(recu) ? Date.parse(prochainMatin(recu)) : recu) : Date.parse(ev.a_envoyer_le);
+    if (passager && t - debut < REPORT_DIFFERE_MAX_MS) {
       await stock.evenements.differer(ev.cle, { a_envoyer_le: new Date(t + REPORT_DIFFERE_MS).toISOString() }).catch(() => {});
       bilan.reportes++;
       continue;

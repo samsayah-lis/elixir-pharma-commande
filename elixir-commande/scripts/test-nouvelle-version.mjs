@@ -116,5 +116,13 @@ await test("Recharger : uniquement sur action explicite", async () => {
   const c = contexte(); const b = afficher(c); assert.equal(c.reloads(), 0);
   await b.children[1].emettre("click"); assert.equal(c.reloads(), 1);
 });
+await test("Recharger : double clic ignoré, nouvel essai après 3 secondes sans navigation", async () => {
+  const c = contexte(), b = afficher(c).children[1];
+  await b.emettre("click"); await b.emettre("click");
+  assert.equal(c.reloads(), 1); assert.equal(b.disabled, true);
+  await c.avancer(2999); await b.emettre("click"); assert.equal(c.reloads(), 1);
+  await c.avancer(1); assert.equal(b.disabled, false);
+  await b.emettre("click"); assert.equal(c.reloads(), 2);
+});
 console.log(`${ok} OK, ${ko} échec(s)`);
 process.exitCode = ko ? 1 : 0;

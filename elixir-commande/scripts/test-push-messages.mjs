@@ -28,6 +28,7 @@ import webpush from "web-push";
 import * as R from "../src/notifications/regles.js";
 import { MODELES_ELIXIR, verifierModele } from "../src/notifications/modeles.js";
 import * as P from "../netlify/functions/_push.js";
+import { configNatif } from "../netlify/functions/_push-natif.js";
 import * as M from "../netlify/functions/_push-messages.js";
 import { creerHandler as handlerAdmin } from "../netlify/functions/push-admin.js";
 import { creerHandler as handlerEnvoi } from "../netlify/functions/push-envoi-background.js";
@@ -462,6 +463,22 @@ const A = (corps, { hote = "elixir-commande.expepharma.com" } = {}) => ({ httpMe
     corpsDe(await h(A({ action: "modeles" }, { hote: "deploy-preview-2--commandes-elixir.netlify.app" }))).apercu], [true, true]);
 }
 
+// D2 : six jours simulés, chaque report garde la première échéance (y compris les erreurs Web Push).
+for (const raison of ["configuration", "schema", "erreur", null]) {
+  const debut = Date.parse("2026-12-22T07:00:00Z");
+  let t = debut, appels = 0, reports = 0;
+  const stock = stockMemoire({ horloge: () => new Date(t) });
+  await stock.evenements.reserver({ cle: "borne-differe", empreinte: "borne-differe", pharmacy_cip: "8100001",
+    recu_le: "2026-12-21T22:00:00.000Z", a_envoyer_le: new Date(debut).toISOString(), resultat: "differe" });
+  for (; t < debut + 6 * J; t += 10 * MIN) {
+    const bilan = await M.traiterDifferes({ stock, maintenant: () => new Date(t), journal: () => {}, notifier: async () => {
+      appels++; return { envoyes: 0, echecs: 0, retires: 0, passagers: raison === null ? 1 : 0, raison };
+    } });
+    reports += bilan.reportes;
+  }
+  eq("D2 douze heures fixes, jamais six jours de reports", [reports, appels, stock.db.evenements[0].resultat], [72, 73, "erreur"]);
+}
+
 // ── 7. notifierPharmacie et creerStockPush (chemins PostgREST) ──
 {
   const st = stockMemoire({ reglages: { ouverture: "toutes", plafond_infos_7j: 1, plafond_commandes_jour: 1 }, lignes: [ligne("/n/1", { pharmacy_cip: "9100001", categories: ["infos", "commandes"] })] });
@@ -641,6 +658,23 @@ const A = (corps, { hote = "elixir-commande.expepharma.com" } = {}) => ({ httpMe
       ...(cle ? { "idempotency-key": cle } : {}) }, body: texte };
   };
   const base = { cip: "8100001", type: "reclamation", statut: "traitee", reference: "REC-42" };
+  for (const statut of [503, 401]) {
+    const key = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    const natif = configNatif({ FCM_PROJECT_ID: `elixir-evenement-${statut}`, FCM_CLIENT_EMAIL: "test@test.iam.gserviceaccount.com",
+      FCM_PRIVATE_KEY: key.export({ type: "pkcs8", format: "pem" }) });
+    const stock = stockMemoire({ reglages: { ouverture: "toutes", plafond_commandes_24h: 1 },
+      lignes: [ligne("/natif", { endpoint: `fcm:${"a".repeat(80)}`, pharmacy_cip: "8100001", categories: ["commandes"] })], horloge });
+    let panne = true;
+    const transport = async (url) => new Response(JSON.stringify(url.includes("oauth2") ? { access_token: "test", expires_in: 3600 } : {}), { status: panne ? statut : 200 });
+    const h = handlerEvenement({ stock, config: () => CONF, secret: SECRET, natif, transport, maintenant: horloge, journal: () => {} });
+    const r = await h(req(base, { cle: `evt-oauth-${statut}` }));
+    eq("OAuth événement : configuration certaine rejouable", [r.statusCode, stock.db.evenements.length, stock.db.envois[0].nb_appareils], [503, 0, 0]);
+    {
+      panne = false;
+      const suite = await h(req(base, { cle: `evt-oauth-${statut}` }));
+      eq("rejeu même clé après correction OAuth sans plafond consommé", [suite.statusCode, corpsDe(suite).resultat], [200, "envoye"]);
+    }
+  }
   {
     const stock = stockMemoire({ reglages: { ouverture: "toutes" }, lignes: [ligne("/f/1", { pharmacy_cip: "8100001", categories: ["commandes"] })], horloge });
     const { transport } = espion();

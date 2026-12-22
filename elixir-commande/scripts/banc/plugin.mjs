@@ -466,10 +466,13 @@ function reponsePushBanc(b) {
       const visibles = [...liste.values()].filter(d => d.id !== "banc-abonne" || (actuel && actuel.id === "banc-abonne"));
       return ok({ disponible: true, raison: null, cle_publique: "BANC-FICTIVE", plafond_offres_7j: pushBanc.reglages.plafond_offres_7j, plafond_infos_7j: pushBanc.reglages.plafond_infos_7j,
         categories_disponibles: categoriesAffichees(pushBanc.reglages.plafond_offres_7j, pushBanc.reglages.plafond_infos_7j), appareil: actuel ? publicBanc(actuel) : null, autre_identite: false,
-        appareils: visibles.map(d => publicBanc(d, b.endpoint || null)) });
+        appareils: visibles.map(d => publicBanc(d, b.endpoint || null)),
+        // appli native essayée sur le banc (coquille pointée sur ce serveur) : les deux canaux sont réputés configurés
+        natif: { apns: process.env.BANC_NATIF !== "0", fcm: process.env.BANC_NATIF !== "0" } });
     }
     case "abonner": {
-      const e = String(b.abonnement?.endpoint || "");
+      // appli native : { natif: { canal, jeton, auth } } → même adresse que le serveur réel (apns:<jeton> / fcm:<jeton>)
+      const e = b.natif && /^(apns|fcm)$/.test(b.natif.canal) && typeof b.natif.jeton === "string" ? `${b.natif.canal}:${b.natif.jeton}` : String(b.abonnement?.endpoint || "");
       if (!e) return { statut: 400, corps: { error: "abonnement" }, source: "fictif" };
       const ex = parEndpoint(e);
       const id = ex?.id || `banc-${++pushBanc.n}`;

@@ -23,6 +23,7 @@
 // Code compatible Node 18 (NODE_VERSION du build) : pas de toSorted, Object.groupBy, Promise.withResolvers.
 import crypto from "node:crypto";
 import webpush from "web-push";
+import { canalDe, configNatif, envoyerNatif, creerSessions } from "./_push-natif.js";
 import {
   CATEGORIES_DEFAUT, IDS_CATEGORIES, fusionnerReglages, raisonOuverture, lienValide, texteNet, couper, RE_CIP, cipPropre, HOTES_PUSH,
   plafondDe, TYPES_MESSAGE, PROGRAMME_RETARD_MAX_MS,
@@ -159,6 +160,7 @@ export function endpointValide(endpoint, hotesEssai = null) {
 }
 // hôte d'une adresse refusée, pour le journal et l'admin (jamais le chemin ni le jeton qu'il contient) ; null si illisible
 export function hoteDe(endpoint) {
+  if (canalDe(endpoint) !== "webpush") return null;
   try { const h = new URL(String(endpoint || "")).hostname.toLowerCase(); return /^[a-z0-9.-]{1,100}$/.test(h) ? h : null; } catch { return null; }
 }
 // Clés de l'appareil utilisables pour chiffrer : p256dh = point P-256 non compressé SUR la courbe, auth = 16 octets
@@ -218,8 +220,9 @@ export const sujetDe = (tag) => etiquette(tag, 32);
 
 // ── Envoi à des appareils ──
 // lignes : lignes de push_abonnements ({ id, endpoint, p256dh, auth, failures, last_success_at }) ; chargeTexte : charge()
-// opts : { cles (configPush().cles), ttl, urgence, sujet, delaiMs, parallele } ; deps : { stock, transport, hotesEssai, maintenant, journal }
-// → { envoyes, echecs, retires, parLigne: Map(id → { ok, statut, retiree, erreur }) } ; base mise à jour si deps.stock
+// opts : { cles (configPush().cles), ttl, urgence, sujet, delaiMs, parallele } ; deps : { stock, transport, natif, http2, hotesEssai, maintenant, journal }
+// → { envoyes, echecs, retires, ignores, passagers, configurations, parLigne: Map(id → { ok, statut, retiree, erreur, configuration, ignoree }) }
+// Base mise à jour si deps.stock ; natif absent/mal configuré : ligne intacte, aucun échec compté.
 // Configuration VAPID refusée par web-push : exception { code: "configuration" } AVANT tout envoi, aucune ligne touchée.
 // Transport par défaut : fetch sans suivre les redirections (une redirection = échec, jamais un autre hôte appelé).
 export async function envoyerAAppareils(lignes, chargeTexte, opts = {}, deps = {}) {
@@ -233,7 +236,22 @@ export async function envoyerAAppareils(lignes, chargeTexte, opts = {}, deps = {
   const journal = deps.journal || (() => {});
   const topic = sujetDe(sujet);
   const parLigne = new Map();
+  const natif = deps.natif || configNatif();
+  const sessions = creerSessions(deps.http2);
+  const canauxArretes = new Map(), ambigus = new Map();
   const un = async (l) => {
+    const canal = canalDe(l.endpoint);
+    if (canal !== "webpush") {
+      if (canauxArretes.has(canal)) return canauxArretes.get(canal);
+      const r = await envoyerNatif(l, chargeTexte, { ttl, sujet, delaiMs }, { natif, sessions, transport, maintenant, journal });
+      if (r.ok) ambigus.set(canal, 0);
+      if (r.configuration && r.ambigu) {
+        const n = (ambigus.get(canal) || 0) + 1;
+        ambigus.set(canal, n);
+        if (n >= 3) canauxArretes.set(canal, r);
+      } else if (r.configuration || r.ignoree) canauxArretes.set(canal, r);
+      return r;
+    }
     if (!endpointValide(l.endpoint, deps.hotesEssai)) return { ok: false, statut: 0, retiree: true, erreur: "adresse refusée", hote: hoteDe(l.endpoint) };
     // clés de l'appareil illisibles : l'abonnement ne pourra jamais servir (seul cas de retrait avant l'envoi)
     if (!clesAppareilValides(l.p256dh, l.auth)) return { ok: false, statut: 0, retiree: true, erreur: "clés de l'appareil illisibles" };
@@ -258,14 +276,26 @@ export async function envoyerAAppareils(lignes, chargeTexte, opts = {}, deps = {
   // file partagée par `parallele` travailleurs
   const file = lignes.slice();
   const travailleur = async () => { for (let l = file.shift(); l; l = file.shift()) parLigne.set(l.id, await un(l)); };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(parallele, file.length)) }, travailleur));
+  try { await Promise.all(Array.from({ length: Math.max(1, Math.min(parallele, file.length)) }, travailleur)); }
+  finally { sessions.fermerSessions(); }
 
-  let envoyes = 0, echecs = 0, retires = 0;
+  let envoyes = 0, echecs = 0, retires = 0, ignores = 0, passagers = 0, configurations = 0;
+  const signales = new Set();
   const ok = [], aRetirer = [], enEchec = [];
   for (const l of lignes) {
     const r = parLigne.get(l.id);
     if (!r) continue;
-    if (r.ok) { envoyes++; ok.push(l.id); }
+    if (r.passager) passagers++;
+    if (r.ignoree || r.configuration) {
+      ignores++;
+      if (r.configuration && !r.ambigu && !r.passager) configurations++;
+      const canal = canalDe(l.endpoint);
+      if (!signales.has(canal)) {
+        signales.add(canal);
+        journal({ evt: "push_envoi", code: r.configuration ? "natif_configuration" : "natif_non_configure", canal });
+      }
+    }
+    else if (r.ok) { envoyes++; ok.push(l.id); }
     else if (r.retiree) { retires++; aRetirer.push(l.id); }
     else { echecs++; enEchec.push([l, r]); }
   }
@@ -277,7 +307,7 @@ export async function envoyerAAppareils(lignes, chargeTexte, opts = {}, deps = {
     const limite = maintenant().getTime() - 30 * JOUR;
     const a = deps.stock.abonnements;
     // filet : trop d'échecs d'affilée et aucun succès depuis 30 jours → supprimé
-    for (const [l] of enEchec) if ((l.failures || 0) + 1 >= ECHECS_SUPPRESSION && !(Date.parse(l.last_success_at || "") > limite)) aRetirer.push(l.id);
+    for (const [l] of enEchec) if (canalDe(l.endpoint) === "webpush" && (l.failures || 0) + 1 >= ECHECS_SUPPRESSION && !(Date.parse(l.last_success_at || "") > limite)) aRetirer.push(l.id);
     await Promise.all([
       ok.length ? a.succes(ok, iso).catch((e) => journal({ evt: "push_base", code: "succes", erreur: e.message })) : null,
       aRetirer.length ? a.supprimerIds(aRetirer).catch((e) => journal({ evt: "push_base", code: "retrait", erreur: e.message })) : null,
@@ -286,7 +316,7 @@ export async function envoyerAAppareils(lignes, chargeTexte, opts = {}, deps = {
       ...hotes.map((h) => deps.stock.hotes?.noter(h).catch(() => {})),
     ]);
   }
-  return { envoyes, echecs, retires, parLigne };
+  return { envoyes, echecs, retires, ignores, passagers, configurations, parLigne };
 }
 
 // Lignes « pharmacie » dont l'e-mail du compte est TOUJOURS rattaché au CIP de l'abonnement (elixir_pharmacies, clé
@@ -878,7 +908,7 @@ export async function diffuserAnnonce(id, deps = {}) {
     const r = d.lignes.length
       ? await envoyerAAppareils(d.lignes, charge({ categorie, titre: a.titre, corps: a.corps, url: a.url, tag, id: a.id }, maintenant().getTime()),
         { cles: conf.cles, ttl: TTL[categorie], urgence: URGENCE[categorie], sujet: tag, delaiMs: deps.delaiMs ?? 5000, parallele: deps.parallele ?? 20 },
-        { stock, transport: deps.transport, hotesEssai: deps.hotesEssai, maintenant, journal })
+        { stock, transport: deps.transport, natif: deps.natif, http2: deps.http2, hotesEssai: deps.hotesEssai, maintenant, journal })
       : { envoyes: 0, echecs: 0, retires: 0, parLigne: new Map() };
     // nombres réels (seulement ceux qui diffèrent du provisoire)
     const reussis = new Map();
@@ -908,7 +938,9 @@ export async function diffuserAnnonce(id, deps = {}) {
           source: "message", email: e.statut }]).catch(() => {});
       } else email = { email_statut: STATUT_REFUS[permis.raison] || "non_requis", nb_emails: 0 };
     }
-    await stock.annonces.terminer(a.id, { statut: "envoyee", erreur: d.fermee ? "Ouverture « fermée » : e-mail de secours seulement." : null,
+    await stock.annonces.terminer(a.id, { statut: "envoyee", erreur: r.ignores > 0
+      ? `${d.lignes.length - r.envoyes} appareil(s) non joint(s), dont ${r.ignores} ignoré(s) ; ${r.passagers} panne(s) passagère(s).`
+      : d.fermee ? "Ouverture « fermée » : e-mail de secours seulement." : null,
       nb_visees: d.visees, nb_plafonnees: d.plafonnees, nb_pharmacies: servies, nb_appareils: d.lignes.length, nb_reussis: r.envoyes, nb_echecs: r.echecs,
       nb_retires: r.retires, ...(avecRepli ? email : {}) });
     await stock.envois.purger(new Date(maintenant().getTime() - CONSERVATION.envois_jours * JOUR).toISOString()).catch(() => {});
@@ -963,7 +995,7 @@ export async function menage(deps = {}) {
 // Appareils : ceux de la pharmacie (rôle pharmacie, CIP du jeton à l'abonnement) qui ont gardé la catégorie et dont le
 // compte est toujours rattaché à ce CIP (lignesDesComptesActuels : sinon supprimés, jamais servis).
 export async function notifierPharmacie(cip, categorie, { titre, corps, url, tag } = {}, opts = {}) {
-  const rien = (raison) => ({ envoyes: 0, echecs: 0, retires: 0, raison });
+  const rien = (raison) => ({ envoyes: 0, echecs: 0, retires: 0, ignores: 0, passagers: 0, raison });
   try {
     if (!IDS_CATEGORIES.includes(categorie)) return rien("categorie");
     const c = cipPropre(cip);   // « 0 », « false », espaces : jamais une identité
@@ -993,15 +1025,16 @@ export async function notifierPharmacie(cip, categorie, { titre, corps, url, tag
     try {
       r = await envoyerAAppareils(lignes, charge({ categorie, titre, corps, url, tag: t }, maintenant().getTime()),
         { cles: conf.cles, ttl: TTL[categorie], urgence: URGENCE[categorie], sujet: t, delaiMs: opts.delaiMs ?? 4000 },
-        { stock, transport: opts.transport, hotesEssai: opts.hotesEssai, maintenant, journal: opts.journal });
+        { stock, transport: opts.transport, natif: opts.natif, http2: opts.http2, hotesEssai: opts.hotesEssai, maintenant, journal: opts.journal });
     } catch (e) {
       // rien n'est parti (configuration refusée) : la ligne ne compte pas
       if (plafonnee) await stock.envois.corrigerId(idEnvoi, { nb_appareils: 0, nb_reussis: 0 })?.catch?.(() => {});
       throw e;
     }
-    if (!plafonnee) await stock.envois.ajouter([{ ...ligneEnvoi, nb_reussis: r.envoyes }]).catch(() => {});
-    else if (r.envoyes !== lignes.length) await stock.envois.corrigerId(idEnvoi, { nb_reussis: r.envoyes })?.catch?.(() => {});
-    return { envoyes: r.envoyes, echecs: r.echecs, retires: r.retires, raison: null };
+    const sansTentative = r.envoyes === 0 && r.echecs === 0 && r.retires === 0 && r.ignores > 0;
+    if (!plafonnee) await stock.envois.ajouter([{ ...ligneEnvoi, ...(sansTentative ? { nb_appareils: 0 } : {}), nb_reussis: r.envoyes }]).catch(() => {});
+    else if (r.envoyes !== lignes.length) await stock.envois.corrigerId(idEnvoi, { ...(sansTentative ? { nb_appareils: 0 } : {}), nb_reussis: r.envoyes })?.catch?.(() => {});
+    return { envoyes: r.envoyes, echecs: r.echecs, retires: r.retires, ignores: r.ignores, passagers: r.passagers, raison: sansTentative && r.configurations > 0 ? "configuration" : null };
   } catch (e) {
     return rien(e?.code === "schema" ? "schema" : e?.code === "configuration" ? "configuration" : "erreur");
   }

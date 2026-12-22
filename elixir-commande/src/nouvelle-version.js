@@ -1,3 +1,5 @@
+import { APPLI } from "./natif/detection.js";
+
 // Le nom du point d'entrée de Vite sert de version ; aucun effet sur le serveur de développement.
 export function nomBundle(html) {
   return String(html || "").match(/assets\/index-[\w-]+\.js\b/)?.[0] || null;
@@ -28,12 +30,17 @@ export function afficher({ doc = document, fenetre = window } = {}) {
   bandeau.className = "ex-nouvelle-version";
   bandeau.setAttribute("role", "status");
   const texte = doc.createElement("p");
-  texte.textContent = "Une nouvelle version du site est disponible.";
+  texte.textContent = APPLI ? "Une nouvelle version est disponible." : "Une nouvelle version du site est disponible.";
   const recharger = doc.createElement("button");
   recharger.type = "button";
   recharger.className = "ex-btn-petrole";
   recharger.textContent = "Recharger";
-  recharger.addEventListener("click", () => fenetre.location.reload());
+  recharger.addEventListener("click", () => {
+    if (recharger.disabled) return;
+    recharger.disabled = true;
+    fenetre.setTimeout(() => { recharger.disabled = false; }, 3000);
+    fenetre.location.reload();
+  });
   const plusTard = doc.createElement("button");
   plusTard.type = "button";
   plusTard.className = "ex-btn-ligne";

@@ -116,7 +116,7 @@ export function creerHandler(deps = {}) {
     }
     const r = await notifierPharmacie(e.cip, "commandes", { titre: e.titre, corps: e.corps, url: e.url, tag: etiquette },
       { type: typeMessageDeEvenement(e.type), source: "entrepot", stock, config: deps.config ? deps.config() : configPush(), transport: deps.transport,
-        hotesEssai: deps.hotesEssai, maintenant, journal, delaiMs: 4000 });
+        natif: deps.natif, http2: deps.http2, hotesEssai: deps.hotesEssai, maintenant, journal, delaiMs: 4000 });
     // échec passager : réservation retirée, l'outil entrepôt rejoue la même clé plus tard (rien de perdu)
     if (echecPassager(r)) {
       await stock.evenements.liberer(cle).catch(() => {});

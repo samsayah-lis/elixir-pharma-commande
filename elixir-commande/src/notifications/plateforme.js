@@ -1,3 +1,5 @@
+import { lireAppli } from "../natif/detection.js";
+
 // ── Notifications de l'appli Elixir : appareil, navigateur et parcours d'activation (docs/notifications.md) ──
 // JS pur : l'environnement (env) est lu dans window par lireEnv(), ou fourni par les tests et le banc d'essai.
 // Parcours :
@@ -13,8 +15,10 @@
 // Environnement lu dans la fenêtre (navigateur réel)
 export function lireEnv(w = typeof window !== "undefined" ? window : {}) {
   const nav = w.navigator || {};
+  const appli = lireAppli(w);
   const media = (q) => { try { return !!w.matchMedia?.(q).matches; } catch { return false; } };
   return {
+    natif: !!appli?.pont, appli: !!appli, canalPret: false,
     ua: String(nav.userAgent || ""),
     plateformeNav: String(nav.platform || ""),
     maxTouchPoints: Number(nav.maxTouchPoints || 0),
@@ -48,7 +52,7 @@ export function analyser(env = {}) {
   const ios = /iPhone|iPad|iPod/.test(ua) || ipadBureau;
   const ipad = /iPad/.test(ua) || ipadBureau;
   const android = /Android/.test(ua);
-  const installe = !!(env.displayStandalone || env.standalone);
+  const installe = !!(env.natif || env.appli || env.displayStandalone || env.standalone);
   const navigateur = /EdgA\/|EdgiOS\/|Edg\//.test(ua) ? "Edge" : /SamsungBrowser\//.test(ua) ? "Samsung Internet" : /Firefox\/|FxiOS\//.test(ua) ? "Firefox"
     : /OPR\/|OPT\//.test(ua) ? "Opera" : /CriOS\/|Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "navigateur";
   // iOS hors application : user-agent sans « Safari/ » (WKWebView d'une autre application) ou application connue
@@ -61,6 +65,10 @@ export const IOS_MINIMUM = 1604;   // iOS 16.4
 // parcours de cet appareil (voir en-tête) ; abonne : le serveur connaît l'abonnement de cet appareil pour cette pharmacie
 export function parcours(env = {}, abonne = false) {
   if (abonne) return "abonne";
+  if (env.natif || env.appli) {
+    if (!env.natif || !env.canalPret) return "non_supporte";
+    return env.permission === "denied" ? "refuse" : "activer";
+  }
   const a = analyser(env);
   if (a.ios) {
     if (a.versionIos && a.versionIos < IOS_MINIMUM) return "maj_ios";
@@ -83,6 +91,7 @@ export function joignables(statut) {
 // est déjà installée et abonnée sur un iPhone de la pharmacie ; ordinateur : pas si un téléphone reçoit déjà. Un 2e
 // téléphone Android garde la carte (texte « N appareils reçoivent déjà… »). Le panneau reste toujours accessible.
 export function carteUtile(p, env, statut) {
+  if (env.natif || env.appli) return p !== "abonne";
   const j = joignables(statut);
   if (p === "installer_ios" || p === "ouvrir_safari") return !j.iphoneInstalle;
   if (p === "activer" && !analyser(env).mobile) return j.telephones === 0;

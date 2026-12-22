@@ -1,0 +1,33 @@
+node_modules/
+
+# Dépôt PUBLIC : aucune clé, aucun fichier de signature, aucun identifiant de projet
+*.jks
+*.keystore
+keystore.properties
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+*.cer
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*firebase-adminsdk*.json
+.env*
+fastlane/
+
+# Sorties de build et fichiers propres au poste
+build/
+.kotlin/
+*.xcarchive
+android/app/release/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ipa
+*.dSYM/
+.DS_Store

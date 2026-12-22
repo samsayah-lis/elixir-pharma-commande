@@ -548,7 +548,7 @@ const lancements = [];
   const transport = async (u, init) => { vus.push([new URL(u).pathname, init.headers.Topic, init.headers.Urgency]); return new Response(null, { status: 201 }); };
   const o = { stock, config: CONF, transport, hotesEssai: ESSAI };
   const r = await P.notifierPharmacie("4000001", "stock", { titre: "De retour en stock", corps: "x", url: "/?cip=3400930000000", tag: "stock-3400930000000" }, o);
-  eq("stock : appareils qui ont gardé la catégorie, étiquette et urgence", [r, vus], [{ envoyes: 1, echecs: 0, retires: 0, raison: null }, [["/np/1", "stock-3400930000000", "high"]]]);
+  eq("stock : appareils qui ont gardé la catégorie, étiquette et urgence", [r, vus], [{ envoyes: 1, echecs: 0, retires: 0, ignores: 0, passagers: 0, raison: null }, [["/np/1", "stock-3400930000000", "high"]]]);   // ignores, passagers : canaux natifs, toujours 0 en Web Push
   eq("trace dans push_envois", stock.db.envois.at(-1).tag, "stock-3400930000000");
   eq("unique : même étiquette déjà envoyée → rien", (await P.notifierPharmacie("4000001", "stock", { titre: "t", tag: "stock-3400930000000" }, { ...o, unique: true })).raison, "deja_envoye");
   eq("commandes : aucun appareil abonné", (await P.notifierPharmacie("4000001", "commandes", { titre: "t" }, o)).raison, "aucun_appareil");

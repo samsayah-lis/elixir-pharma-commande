@@ -11,6 +11,8 @@
 -- appareil supprimé sans ouverture du site depuis 12 mois, ou dès que l'e-mail du compte n'est plus rattaché à la pharmacie.
 
 -- Un appareil (navigateur ou appli installée) abonné : une pharmacie (CIP du jeton) ou un admin (tests et aperçus)
+-- Appli native : endpoint = apns:<jeton hex minuscule> ou fcm:<jeton>, p256dh = natif,
+-- auth = secret de 16 octets en base64url ; plateforme ios/android, installe = true. Aucune colonne supplémentaire.
 create table if not exists push_abonnements (
   id               uuid primary key default gen_random_uuid(),
   endpoint         text not null unique check (char_length(endpoint) <= 1024),   -- adresse du service push (Google, Apple, Mozilla, Microsoft)

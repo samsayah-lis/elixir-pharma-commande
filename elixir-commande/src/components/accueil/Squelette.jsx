@@ -1,3 +1,4 @@
+import { APPLI } from "../../natif/detection.js";
 // ── Page d'accueil : squelette (chargement du chunk ou des offres) et chunk introuvable — bundle des pharmacies ──
 // Un bloc sable statique (squelettes jamais animés : charte, lot 8) à la hauteur de la vitrine : titre, linéaire et tête
 // de gondole sur ordinateur, segments et carte sur mobile (aucun décalage à l'arrivée ; hauteurs mesurées le 20/10/2026 :
@@ -36,5 +37,5 @@ export default function SqueletteAccueil({ mobile, vedettes }) {
 }
 
 // chunk introuvable (nouvelle version mise en ligne pendant que la page était ouverte, connexion coupée)
-export const AccueilIndisponible = () => <EtatVide cadre icone="actualiser" titre="Une nouvelle version du site est disponible"
-  actions={<ActionEtat principal onClick={() => window.location.reload()}>Recharger la page</ActionEtat>} />;
+export const AccueilIndisponible = () => <EtatVide cadre icone="actualiser" titre={APPLI ? "Une nouvelle version est disponible" : "Une nouvelle version du site est disponible"}
+  actions={<ActionEtat principal onClick={() => window.location.reload()}>{APPLI ? "Recharger" : "Recharger la page"}</ActionEtat>} />;

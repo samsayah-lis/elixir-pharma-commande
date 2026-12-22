@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { APPLI } from "../natif/detection.js";
 import { T, R, ui } from "../theme.js";
 import { Icone } from "../icons.jsx";
 
@@ -41,6 +42,12 @@ export function Lightbox({ photos, index, onClose, onIndex, legendes, grand }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [go, onClose]);
+  useEffect(() => {
+    if (!APPLI?.pont || !url) return;
+    const fermer = e => { if (e.defaultPrevented) return; e.preventDefault(); onClose(); };
+    window.addEventListener("elixir:retour", fermer, true);
+    return () => window.removeEventListener("elixir:retour", fermer, true);
+  }, [onClose, url]);
   if (!url) return null;
   // boutons foncés : visibles même sur une photo à fond blanc (téléphone : flèches posées sur l'image) ; pétrole à 82 %,
   // icônes au trait, anneau de focus or clair (ex-on-dark), survol sarcelle (ex-btn-visionneuse)

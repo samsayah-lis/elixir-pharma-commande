@@ -91,8 +91,8 @@ export function pastilleQuota(ctx, cip, o = {}) {
   else if (possible > 0) etat = compact ? nb(`encore ${possible}`) : `${rr} · ${ou} : ${nb(`encore ${possible} possible${pl(possible)}`)}`;
   else etat = compact ? "rien de plus" : `${rr} · ${ou} : rien de plus possible`;
   const bulle = nonLu
-    ? `${loi} Commandes passées sur le site pendant la période : ${deja}. Les autres commandes n'ont pas pu être comptées (compte sans fiche Elixir) : Odoo applique le contingentement à la réception de la commande.`
-    : `${loi} Déjà commandé sur la période : ${deja} (commandes passées et commandes du site pas encore transmises). Reste : ${reste}.`
+    ? `${loi} Commandes passées ${ctx.libelleCommandes || "sur le site"} pendant la période : ${deja}. Les autres commandes n'ont pas pu être comptées (compte sans fiche Elixir) : Odoo applique le contingentement à la réception de la commande.`
+    : `${loi} Déjà commandé sur la période : ${deja} (commandes passées et commandes ${ctx.libelleOrigine || "du site"} pas encore transmises). Reste : ${reste}.`
       + `${panier > 0 ? ` Au panier : ${panier}.` : ""}${pas > 1 ? ` Se commande par ${pas}.` : ""}${jour ? ` Nouveau quota le ${jourQuota(jour).replace(/\.?$/, ".")}` : ""} Le panier refuse l'envoi au-delà du reste.`;
   return { ton, regle, etat, trop: Math.max(0, trop), bulle, nom: q.name || "" };
 }

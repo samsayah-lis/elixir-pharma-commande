@@ -1,3 +1,4 @@
+import { APPLI } from "../natif/detection.js";
 import React, { useRef, useState } from "react";
 import { uploadPrescription } from "../lab-justif-client.js";
 import { T, R, tone } from "../theme.js";
@@ -9,8 +10,11 @@ import { Icone } from "../icons.jsx";
 // Refonte charte (lot 6) : ton « labo » (sarcelle, décision de la cliente : justificatif et précommande en sarcelle,
 // plus de violet), icônes au trait, 11 px minimum. Cases, dépôt et retrait des ordonnances inchangés.
 const TON = tone("labo");
+const boutonJustif = { marginTop: 8, display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, background: T.surface,
+              border: `1px dashed ${T.teal2}`, color: TON.fg, borderRadius: R.s, padding: "6px 12px", fontSize: 12, fontWeight: 700, lineHeight: 1.3, textAlign: "left", cursor: "pointer" };
 export default function JustifCartBlock({ rule, info = {}, onChange, auth }) {
   const fileRef = useRef(null);
+  const photoRef = useRef(null);
   const [err, setErr] = useState("");
   const rx = info.rx || [];
   const box = { display: "flex", gap: 8, alignItems: "flex-start", fontSize: 12, lineHeight: 1.45, color: T.ink, cursor: "pointer", marginTop: 8 };
@@ -69,11 +73,15 @@ export default function JustifCartBlock({ rule, info = {}, onChange, auth }) {
             </div>
           ))}
           {rx.length < 3 && (
-            <button onClick={() => fileRef.current?.click()} style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, background: T.surface,
-              border: `1px dashed ${T.teal2}`, color: TON.fg, borderRadius: R.s, padding: "6px 12px", fontSize: 12, fontWeight: 700, lineHeight: 1.3, textAlign: "left", cursor: "pointer" }}>
+            <button onClick={() => fileRef.current?.click()} style={boutonJustif}>
               <Icone nom="plus" taille={14} epaisseur={2.4} />Joindre l'ordonnance anonymisée (photo ou PDF)</button>
           )}
+          {APPLI?.plateforme === "android" && rx.length < 3 && (
+            <button onClick={() => photoRef.current?.click()} style={{ ...boutonJustif, marginLeft: 8 }}>
+              <Icone nom="plus" taille={14} epaisseur={2.4} />Prendre une photo</button>
+          )}
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,application/pdf" capture={undefined} onChange={onFile} style={{ display: "none" }} />
+          {APPLI?.plateforme === "android" && <input ref={photoRef} type="file" accept="image/*" capture="environment" onChange={onFile} style={{ display: "none" }} />}
           {rx.some(f => !f.uploading) && (
             <div style={{ fontSize: 11, color: T.inkSoft, marginTop: 4 }}>En joignant ce document, vous confirmez qu'il est anonymisé.</div>
           )}

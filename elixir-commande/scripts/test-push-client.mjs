@@ -57,6 +57,11 @@ const UA = {
 const complet = { sw: true, pushManager: true, notification: true, permission: "default", secure: true };
 const iosSafari = { sw: true, pushManager: false, notification: false, permission: "default", secure: true, maxTouchPoints: 5 };
 const cas = [
+  ["appli iPhone, pont et canal prêt", { ua: UA.ios17app, appli: true, natif: true, canalPret: true }, "activer", "iPhone · application"],
+  ["appli iPhone, refus", { ua: UA.ios17app, natif: true, canalPret: true, permission: "denied" }, "refuse", "iPhone · application"],
+  ["appli iPhone, canal non prêt", { ua: UA.ios17app, natif: true }, "non_supporte", "iPhone · application"],
+  ["appli iPhone sans pont", { ua: UA.ios17app, appli: true, canalPret: true }, "non_supporte", "iPhone · application"],
+  ["appli Android", { ua: UA.android, natif: true, canalPret: true }, "activer", "Android · application"],
   ["iPhone iOS 15.7 Safari", { ...iosSafari, ua: UA.ios157 }, "maj_ios", "iPhone · Safari"],
   ["iPhone iOS 16.3 Safari", { ...iosSafari, ua: UA.ios163 }, "maj_ios", "iPhone · Safari"],
   ["iPhone iOS 16.4 Safari, non installée", { ...iosSafari, ua: UA.ios164 }, "installer_ios", "iPhone · Safari"],
@@ -80,6 +85,9 @@ const cas = [
   ["page non sécurisée", { ...complet, ua: UA.chrome, secure: false }, "non_supporte", "Ordinateur · Chrome"],
 ];
 for (const [nom, env, parcours, libelle] of cas) eq(`${nom} → ${parcours} · ${libelle}`, [N.parcours(env), N.libelleAppareil(env)], [parcours, libelle]);
+eq("appli abonnée même sans canal prêt", N.parcours({ natif: true, canalPret: false }, true), "abonne");
+eq("appli : autre téléphone joint ne masque pas la carte", N.carteUtile("activer", { appli: true }, { appareils: [{ plateforme: "ios", installe: true }] }), true);
+eq("appli sans pont détectée", N.lireEnv({ navigator: { userAgent: "iPhone ElixirAppli/1" } }).appli, true);
 eq("déjà abonné → abonne", N.parcours({ ...complet, ua: UA.chrome }, true), "abonne");
 eq("versions iOS lisibles", [N.versionIosTexte({ ua: UA.ios157 }), N.versionIosTexte({ ua: UA.ios26 }), N.versionIosTexte({ ua: UA.ios164 })], ["15.7", "26.0", "16.4"]);
 eq("plateformes", [N.plateformeDe({ ua: UA.ios164 }), N.plateformeDe({ ua: UA.samsung }), N.plateformeDe({ ua: UA.edge }), N.plateformeDe({ ua: UA.ipadBureau, maxTouchPoints: 5 })],
@@ -234,6 +242,50 @@ function fausseApi(reponses = {}, journal = []) {
   const adminApi = N.apiAdmin(async (url, init) => { appels.push([url, JSON.parse(init.body).action]); return new Response("{}", { status: 200 }); });
   await adminApi.appeler("abonner", {}); await adminApi.appeler("retirer", { id: "x" }); await adminApi.appeler("etat");
   eq("api admin : abonner_admin, retirer_admin, push-admin", appels, [["/.netlify/functions/push-admin", "abonner_admin"], ["/.netlify/functions/push-admin", "retirer_admin"], ["/.netlify/functions/push-admin", "etat"]]);
+}
+
+// L'autorisation système peut avoir été retirée avant la déconnexion native.
+{
+  const f = fauxNavigateur({ permission: "denied", sub: "https://fcm.googleapis.com/fcm/send/wxyz", env: { natif: true } });
+  N.installerNavigateur(f.nav);
+  const reg = await f.nav.enregistrement();
+  reg.pushManager.gardee = async () => f.etat.sub;
+  reg.pushManager.getSubscription = async () => null;
+  await N.oublier(reg);
+  eq("déconnexion native refusée : serveur prévenu", f.etat.oublier?.corps.action, "oublier");
+  eq("déconnexion native refusée : abonnement local retiré", f.etat.sub, null);
+}
+
+// Rotation native au démarrage : affichage immédiat, catégories conservées, ancien oublié après succès seulement.
+for (const panne of [false, true]) {
+  const env = { natif: true, appli: true, canalPret: false };
+  const f = fauxNavigateur({ permission: "granted", env });
+  f.nav.canal = "apns";
+  f.nav.canalPret = async v => { await Promise.resolve(); env.canalPret = v; };
+  let finirVerification, retabli = false;
+  f.nav.verifierJeton = () => new Promise(resolve => { finirVerification = resolve; });
+  f.nav.retablirJeton = async () => { retabli = true; };
+  N.installerNavigateur(f.nav);
+  const requetes = [];
+  const appel = async (url, opts) => {
+    const corps = JSON.parse(opts.body); requetes.push(corps);
+    if (corps.action === "abonner" && panne) throw Error("hors ligne");
+    return new Response(JSON.stringify(corps.action === "statut"
+      ? { disponible: true, natif: { apns: true }, appareil: { id: "connu", categories: ["stock"] } }
+      : { success: true }), { status: 200 });
+  };
+  const affichage = await N.demarrer({ appel, identite: "rotation" });
+  eq("rotation : affichage sans attendre le jeton", [affichage.visible, env.canalPret, typeof finirVerification, requetes.length], [true, true, "function", 1]);
+  const ancien = { toJSON: () => ({ endpoint: "apns:ancien", keys: { auth: "preuve" } }) };
+  const nouveau = { natif: { canal: "apns", jeton: "cd".repeat(32), auth: "a".repeat(22) } };
+  finirVerification({ ancien, nouveau });
+  await new Promise(resolve => setImmediate(resolve));
+  eq("rotation : catégories conservées", requetes[1]?.categories, ["stock"]);
+  eq("rotation : nouveau enregistré", requetes[1]?.natif, nouveau.natif);
+  eq("rotation : ancien oublié seulement après inscription", f.etat.oublier?.corps || null,
+    panne ? null : { action: "oublier", endpoint: "apns:ancien", auth: "preuve" });
+  eq("rotation : ancien rétabli si inscription en panne", retabli, panne);
+  eq("rotation : aucune désinscription locale", f.journal.some(x => x.startsWith("unsubscribe")), false);
 }
 
 // ── 5. Déconnexion (oublier) ──
@@ -417,6 +469,22 @@ const STATUT = { disponible: true, raison: null, cle_publique: CLE, plafond_offr
   eq("admin ouvert dans la fenêtre : aucune navigation", f.etat.aller, []);
 }
 
+// Canal natif : fermé au démarrage puis exclusivement alimenté par le statut authentifié.
+for (const [canal, ua] of [["apns", UA.ios17app], ["fcm", UA.android]]) {
+  for (const pret of [true, false]) {
+    const f = fauxNavigateur({ env: { natif: true, appli: true, ua } });
+    let canalPret = true;
+    const envAvant = f.nav.env;
+    f.nav.env = () => ({ ...envAvant(), canalPret });
+    f.nav.canal = canal;
+    f.nav.canalPret = (v) => { canalPret = v; };
+    N.installerNavigateur(f.nav);
+    const r = await N.demarrer({ appel: appelStatut({ ...STATUT, cle_publique: null, natif: { [canal]: pret } }).appel, identite: "native@x.fr" });
+    eq(`démarrage natif ${canal}, prêt ${pret}`, [r.visible, r.parcours, r.carte, canalPret], [true, pret ? "activer" : "non_supporte", pret, pret]);
+    eq(`démarrage natif ${canal} sans abonnement ni renouvellement`, f.journal.some((x) => /subscribe|renouveler/.test(x)), false);
+  }
+}
+
 // ── 7. App.jsx : points d'insertion ──
 const APP = readFileSync(join(RACINE, "src/App.jsx"), "utf8");
 const LIGNES = [
@@ -453,7 +521,58 @@ const ONGLET = readFileSync(join(RACINE, "src/components/AdminNotifications.jsx"
 eq("admin : bloc « Notifications envoyées » dans la fiche pharmacie (« Écrire à cette pharmacie » ouvre l'onglet), messages dans un module à part, en tête de l'onglet",
   [ADMIN.includes('<NotificationsEnvoyees adminFetch={adminFetch} cip={pharmManual.cip} onEcrire={() => setTab("notifications")} />'), ONGLET.includes("<Messages etat={etat}"),
     ONGLET.indexOf("<Messages etat={etat}") < ONGLET.indexOf("<EtatService etat={etat}")], [true, true, true]);
-eq("aucun module chargé à la demande nommé index.*", /import\(["'][^"']*\/index(\.jsx?)?["']\)/.test(ENTREE + readFileSync(join(RACINE, "src/notifications/demarrage.js"), "utf8")), false);
+eq("aucun module chargé à la demande nommé index.*", /import\(["'][^"']*\/index(\.jsx?)?["']\)/.test(ENTREE + readFileSync(join(RACINE, "src/notifications/demarrage.js"), "utf8") + readFileSync(join(RACINE, "src/main.jsx"), "utf8")), false);
+
+for (const nom of ["client.js", "demarrage.js", "entree.jsx", "plateforme.js"]) {
+  eq(`${nom} : aucun import statique de notifications-natif`, /(?:import|export)\s+(?:[^;]*?from\s*)?["'][^"']*notifications-natif\.js["']/.test(readFileSync(join(RACINE, "src/notifications", nom), "utf8")), false);
+}
+await N.preparerNavigateur();
+eq("hors appli : navigateur toujours synchrone", typeof N.navigateur().env, "function");
+
+// Rendu HTML hors ligne : les effets réseau sont neutralisés et la vue du panneau est injectée.
+async function renduNotifications(source) {
+  const sortie = await build({
+    stdin: { contents: 'export * from "./src/notifications/Notifications.jsx"; export { installerNavigateur } from "./src/notifications/client.js"; export { renderToStaticMarkup } from "react-dom/server"; export { createElement } from "react";', resolveDir: RACINE },
+    bundle: true, format: "esm", platform: "node", jsx: "automatic", write: false, logLevel: "silent",
+    define: { "import.meta.env.DEV": "false", "process.env.NODE_ENV": '"production"' },
+    banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+    plugins: [{ name: "vue-notifications", setup(b) {
+      b.onLoad({ filter: /notifications\/Notifications\.jsx$/ }, () => ({ loader: "jsx", resolveDir: join(RACINE, "src/notifications"), contents: source.replace(
+        'import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";',
+        `import React from "react";
+        const useCallback = (f) => f, useMemo = (f) => f(), useEffect = () => {}, useRef = (v) => ({ current: v });
+        const useState = (v) => [v?.chargement ? globalThis.__notificationVue : v, () => {}];`
+      ) + "\nexport { messageDe, testEnvoye };" }));
+    } }],
+  });
+  const dir = mkdtempSync(join(tmpdir(), "test-notif-rendu-"));
+  try {
+    const path = join(dir, "rendu.mjs"); writeFileSync(path, sortie.outputFiles[0].text);
+    // Les dépendances Node utilisées par react-dom/server restent résolues dans le bundle ESM.
+    return await import(pathToFileURL(path).href);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const UI = await renduNotifications(NOTIF);
+const interditAppli = /navigateur|Safari|Chrome|écran d['’]accueil|ajouter l['’]application|code QR|Android/i;
+const appareilsRendu = [{ id: "autre", appareil: "Android · Chrome", plateforme: "android", created_at: "2026-01-01" }];
+function htmlNotifications(ui, env, p, carte = false) {
+  ui.installerNavigateur({ env: () => env, origine: () => ORIGINE });
+  const statut = { disponible: true, appareils: appareilsRendu, appareil: p === "abonne" ? { appareil: "iPhone · Safari", categories: ["stock"] } : null };
+  globalThis.__notificationVue = { statut, parcours: p };
+  return ui.renderToStaticMarkup(ui.createElement(carte ? ui.CarteNotifications : ui.PanneauNotifications,
+    { appel: () => { throw new Error("aucun réseau au rendu"); }, identite: "test", etat: { parcours: p, statut }, pharmacyName: "Pharmacie", mobile: true }));
+}
+for (const p of ["activer", "abonne", "refuse", "non_supporte"]) {
+  for (const natif of [true, false]) {
+    const env = { ua: UA.ios17app, appli: true, natif, canalPret: natif };
+    eq(`rendu appli ${p}, pont ${natif} : aucun texte interdit`, interditAppli.test(htmlNotifications(UI, env, p)), false);
+    if (p === "activer") eq(`carte appli, pont ${natif} : aucun texte interdit`, interditAppli.test(htmlNotifications(UI, env, p, true)), false);
+  }
+}
+for (const etat of ["echec", "sans_reponse", "refuse", "indisponible", "abonne", "reconnexion", "trop_d_appareils", "fermee", "hors_pilote"]) {
+  eq(`message natif ${etat} : aucun texte interdit`, interditAppli.test(UI.messageDe({ etat, brave: true }, true, true)), false);
+}
+delete globalThis.__notificationVue;
 
 console.log(`\n${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

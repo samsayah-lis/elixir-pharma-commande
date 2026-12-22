@@ -22,7 +22,14 @@
          Vérifié par scripts/test-appli-admin.mjs et scripts/banc/controle-appli-admin.mjs. -->
     <script>
       (function () {
-        var l = location, chemin = /^\/admin\/?$/.test(l.pathname), admin = chemin || l.hash === "#admin";
+        var appli = /ElixirAppli\//.test(navigator.userAgent);
+        var l = location, chemin = /^\/admin\/?$/.test(l.pathname), admin = !appli && (chemin || l.hash === "#admin");
+        if (appli) {
+          if (chemin || l.hash === "#admin") {
+            try { history.replaceState(history.state, "", "/" + l.search); } catch (e) { /* affichage protégé aussi dans App */ }
+          }
+          setTimeout(function () { try { window.Capacitor.Plugins.SplashScreen.hide().catch(function () {}); } catch (e) {} }, 6000);
+        }
         if (admin && (chemin || l.pathname === "/") && !(l.pathname === "/admin" && l.hash === "#admin")) {
           try { history.replaceState(history.state, "", "/admin" + l.search + "#admin"); } catch (e) { /* adresse laissée telle quelle */ }
         }

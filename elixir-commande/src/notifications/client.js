@@ -12,6 +12,8 @@ import { lireEnv, libelleAppareil, plateformeDe, estInstalle } from "./plateform
 import { hotePushConnu } from "./regles.js";
 import { surAdresseAdmin } from "../adresse-admin.js";
 
+import { APPLI } from "../natif/detection.js";
+
 export const API = "/.netlify/functions/push-abonnement";
 export const API_ADMIN = "/.netlify/functions/push-admin";
 const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -35,6 +37,14 @@ function navigateurReel(w = window) {
 }
 let nav = null;
 export const navigateur = () => (nav ||= navigateurReel());
+let installationNative = null;
+export function preparerNavigateur() {
+  if (!APPLI?.pont || nav) return Promise.resolve();
+  installationNative ||= import("../natif/notifications-natif.js").then(({ navigateurNatif }) => {
+    if (!nav) installerNavigateur(navigateurNatif(APPLI));
+  }).catch((e) => { installationNative = null; throw e; });
+  return installationNative;
+}
 export function installerNavigateur(n) { nav = n; preparation = null; prete = null; configGardee = null; ecoute = false; }
 
 // ── API ──
@@ -92,6 +102,11 @@ let preparation = null, prete = null;
 export function preparer() {
   preparation ||= (async () => {
     const n = navigateur();
+    if (n.env().natif || n.env().appli) {
+      if (!n.env().natif || !n.env().canalPret) throw Object.assign(new Error("indisponible"), { code: "indisponible" });
+      prete = { reg: await n.enregistrement(), cle: null };
+      return prete;
+    }
     const conf = await lireConfig();
     if (!conf.disponible || !conf.cle_publique) throw Object.assign(new Error("indisponible"), { code: "indisponible" });
     let reg = await n.enregistrement().catch(() => null);
@@ -99,8 +114,8 @@ export function preparer() {
     reg = (await n.pret(5000)) || reg;
     const sub = await reg.pushManager?.getSubscription().catch(() => null);
     // adresse hors des services push connus : inutilisable (le serveur la refuse), désinscrite localement
-    if (sub && !hotePushConnu(sub.endpoint)) await oublierLocal(sub);
-    else if (sub && !memeCle(sub, conf.cle_publique) && n.permission() === "granted") await renouvelerCle({ sub, reg, cle: conf.cle_publique }).catch(() => {});
+    if (sub && !sub.natif && !hotePushConnu(sub.endpoint)) await oublierLocal(sub);
+    else if (sub && !sub.natif && !memeCle(sub, conf.cle_publique) && n.permission() === "granted") await renouvelerCle({ sub, reg, cle: conf.cle_publique }).catch(() => {});
     prete = { reg, cle: conf.cle_publique };
     return prete;
   })().catch((e) => { preparation = null; throw e; });
@@ -115,15 +130,16 @@ export async function activer({ api, categories = null, remplacer = false } = {}
   const n = navigateur();
   let sub;
   try {
+    if ((n.env().natif || n.env().appli) && !n.env().canalPret) return { etat: "indisponible" };
     if (prete?.reg?.pushManager) {
       // premier appel asynchrone du clic : la demande d'autorisation s'affiche dans le geste de l'utilisateur
-      sub = await prete.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleBinaire(prete.cle) });
+      sub = await prete.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: prete.cle ? cleBinaire(prete.cle) : undefined });
     } else {
       // préparation pas finie (réseau lent) : l'autorisation d'abord (dans le geste), puis le reste
       const p = n.permission() === "granted" ? "granted" : await n.demanderPermission();
       if (p !== "granted") return { etat: p === "denied" ? "refuse" : "sans_reponse" };
       const { reg, cle } = await preparer();
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleBinaire(cle) });
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle ? cleBinaire(cle) : undefined });
     }
   } catch (e) {
     const p = n.permission();
@@ -140,16 +156,17 @@ export async function activer({ api, categories = null, remplacer = false } = {}
 // l'autorisation vient d'être donnée), une seule nouvelle tentative.
 export async function enregistrer({ api, sub, categories = null, remplacer = false, retente = false }) {
   const env = navigateur().env();
-  const corps = { abonnement: sub.toJSON(), appareil: { libelle: libelleAppareil(env), plateforme: plateformeDe(env), installe: estInstalle(env) },
+  const corps = { ...(sub.natif ? { natif: sub.natif } : { abonnement: sub.toJSON() }), appareil: { libelle: libelleAppareil(env), plateforme: plateformeDe(env), installe: estInstalle(env) },
     ...(categories ? { categories } : {}), ...(remplacer ? { remplacer: true } : {}) };
   let r;
   try { r = await api.appeler("abonner", corps); } catch { return { etat: "indisponible" }; }
   if (r.statut === 200 && r.corps.success) { ecouterNavigation(); return { etat: "abonne", appareil: r.corps.appareil || null }; }
+  if (r.statut === 400 && sub.natif) { await oublierLocal(sub); return { etat: "echec" }; }
   if (r.statut === 400 && r.corps?.error === "abonnement" && !retente) {
     try {
       await oublierLocal(sub);
       const { reg, cle } = prete || await preparer();
-      const neuf = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleBinaire(cle) });
+      const neuf = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle ? cleBinaire(cle) : undefined });
       return enregistrer({ api, sub: neuf, categories, remplacer, retente: true });
     } catch { return { etat: "echec" }; }
   }
@@ -175,7 +192,7 @@ export async function nettoyerSiInconnu({ sub, statut }) {
 export async function reactiver({ api, remplacer = false } = {}) {
   let { sub } = await abonnementLocal();
   try {
-    if (!sub) { const { reg, cle } = await preparer(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleBinaire(cle) }); }
+    if (!sub) { const { reg, cle } = await preparer(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle ? cleBinaire(cle) : undefined }); }
   } catch { return { etat: navigateur().permission() === "denied" ? "refuse" : "echec" }; }
   return enregistrer({ api, sub, remplacer });
 }
@@ -232,7 +249,7 @@ export async function retirerAppareil({ api, id }) {
 // (rôle admin) : gardé. Serveur injoignable : désinscription locale quand même (le serveur nettoiera au prochain envoi).
 export async function oublier(reg) {
   try {
-    const sub = await reg?.pushManager?.getSubscription();
+    const sub = await (reg?.pushManager?.gardee ? reg.pushManager.gardee() : reg?.pushManager?.getSubscription());
     if (!sub) return;
     const j = sub.toJSON();
     let role = null;
@@ -247,9 +264,10 @@ export async function oublier(reg) {
 
 // ── Clés VAPID changées : nouvel abonnement prouvé par l'ancien (aucune demande à l'utilisateur) ──
 export async function renouvelerCle({ sub, reg, cle }) {
+  if (sub.natif || navigateur().env().natif || navigateur().env().appli) return sub;
   const ancien = sub.toJSON();
   await sub.unsubscribe();
-  const nouveau = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cleBinaire(cle) });
+  const nouveau = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle ? cleBinaire(cle) : undefined });
   await navigateur().fetch(API, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action: "renouveler", ancien: { endpoint: ancien.endpoint, auth: ancien.keys?.auth }, abonnement: nouveau.toJSON() }) });
   return nouveau;

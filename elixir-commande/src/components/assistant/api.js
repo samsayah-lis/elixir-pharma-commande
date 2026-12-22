@@ -4,6 +4,7 @@
 // Erreurs : objets Error avec .code — "reconnexion" (401), "fiche" (403), "tour_en_cours" (409, .tourId : le tour en
 // cours), "conversation" (410 conversation_fermee : fermée ailleurs ou assistant mis à jour), "quota" (429),
 // "indisponible" (503), "expiree" (410), "introuvable" (404), "reseau", "delai", "http" — et .message lisible.
+import { APPLI } from "../../natif/detection.js";
 import { jetonCourant, renouvelleJeton } from "../../assistant-client.js";
 
 const FONCTIONS = "/.netlify/functions/";
@@ -36,17 +37,17 @@ const pause = (ms, signal) => new Promise((ok) => {
 });
 
 const MESSAGES = {
-  reconnexion: "Pour protéger vos documents, l'assistant demande une connexion par code reçu par e-mail.",
-  fiche: "Votre compte n'est relié à aucune fiche client Elixir : l'assistant n'est pas disponible pour ce compte.",
+  reconnexion: APPLI ? "Votre session a expiré : reconnectez-vous." : "Pour protéger vos documents, l'assistant demande une connexion par code reçu par e-mail.",
+  fiche: APPLI ? "Votre compte n'est relié à aucune fiche client Elixir." : "Votre compte n'est relié à aucune fiche client Elixir : l'assistant n'est pas disponible pour ce compte.",
   tour_en_cours: "Une réponse est déjà en préparation : patientez quelques secondes avant d'envoyer un nouveau message.",
   quota: "Vous avez envoyé beaucoup de messages en peu de temps : réessayez un peu plus tard.",
-  indisponible: "L'assistant est momentanément indisponible : réessayez plus tard.",
-  expiree: "Ce récapitulatif a expiré : demandez à l'assistant de le préparer à nouveau.",
-  introuvable: "Ce lien de téléchargement a expiré : demandez à nouveau le document à l'assistant.",
-  conversation: "Cette conversation a été fermée (nouvelle conversation ouverte ailleurs, ou assistant mis à jour) : vous pouvez renvoyer votre question.",
+  indisponible: APPLI ? "Le document est momentanément indisponible : réessayez plus tard." : "L'assistant est momentanément indisponible : réessayez plus tard.",
+  expiree: APPLI ? "Ce document n'est plus disponible : fermez puis rouvrez Mes commandes." : "Ce récapitulatif a expiré : demandez à l'assistant de le préparer à nouveau.",
+  introuvable: APPLI ? "Ce document n'est plus disponible : fermez puis rouvrez Mes commandes." : "Ce lien de téléchargement a expiré : demandez à nouveau le document à l'assistant.",
+  conversation: APPLI ? "Ce document n'est plus disponible : fermez puis rouvrez Mes commandes." : "Cette conversation a été fermée (nouvelle conversation ouverte ailleurs, ou assistant mis à jour) : vous pouvez renvoyer votre question.",
   reseau: "Connexion impossible : vérifiez votre réseau puis réessayez.",
   delai: "La réponse tarde à arriver.",
-  http: "L'assistant n'a pas pu traiter la demande : réessayez dans un instant.",
+  http: APPLI ? "Impossible d'ouvrir le document : réessayez dans un instant." : "L'assistant n'a pas pu traiter la demande : réessayez dans un instant.",
 };
 const erreur = (code, message) => Object.assign(new Error(message || MESSAGES[code] || MESSAGES.http), { code });
 
@@ -55,7 +56,7 @@ function verifie(r) {
   if (r.ok) return r.json || {};
   const code = r.status === 410 && r.json?.error === "conversation_fermee" ? "conversation"
     : { 401: "reconnexion", 403: "fiche", 404: "introuvable", 409: "tour_en_cours", 410: "expiree", 429: "quota", 503: "indisponible" }[r.status] || "http";
-  const texte = typeof r.json?.message === "string" && r.json.message.trim() && ["quota", "indisponible"].includes(code) ? r.json.message.trim().slice(0, 300) : null;
+  const texte = !APPLI && typeof r.json?.message === "string" && r.json.message.trim() && ["quota", "indisponible"].includes(code) ? r.json.message.trim().slice(0, 300) : null;
   throw Object.assign(erreur(code, texte), r.json?.tour_id ? { tourId: String(r.json.tour_id) } : {});
 }
 async function appel(corps, auth, signal) {
@@ -121,6 +122,14 @@ export async function telecharger(auth, fichierId, nomParDefaut, nomDepuis, rang
   // erreur : corps JSON lu pour reprendre le message du serveur (429 « Limite de … fichiers par 24 heures atteinte »)
   if (!r.ok) verifie({ ...r, json: await r.reponse.json().catch(() => null) });
   const blob = await r.reponse.blob();
+  if (APPLI?.pont) {
+    try {
+      const { ouvrirDocument } = await import("../../natif/documents.js");
+      const resultat = await ouvrirDocument(blob, nomDepuis(r.reponse.headers.get("Content-Disposition"), nomParDefaut));
+      if (!resultat.ok) throw erreur("http", resultat.message);
+    } catch (e) { throw erreur("http", e?.code === "http" ? e.message : "Impossible d'ouvrir le document : réessayez."); }
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

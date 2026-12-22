@@ -5,11 +5,12 @@ import { T, R, ui, tone, fmtEur } from "../theme.js";
 import { Icone } from "../icons.jsx";
 import EnteteVue from "./ui/EnteteVue.jsx";
 import EtatVide, { ActionEtat, Chargement } from "./ui/EtatVide.jsx";
+import { APPLI } from "../natif/detection.js";
 import CipCell from "./ui/CipCell.jsx";   // CIP copié d'un clic (docs/cip-copie.md)
 
 const LazyCadeaux = React.lazy(() => import("./JaugeCadeaux.jsx"));
 export function CadeauxOperation(props) {
-  return <JaugeBoundary key={props.op.id} fallback={<small>Cadeaux indisponibles : rechargez la page.</small>}><React.Suspense fallback={<div style={{ minHeight: 260 }}>Chargement des cadeaux…</div>}><LazyCadeaux {...props} /></React.Suspense></JaugeBoundary>;
+  return <JaugeBoundary key={props.op.id} fallback={APPLI ? <small>Cadeaux indisponibles. <button type="button" onClick={() => window.location.reload()} style={{ border: "none", background: "none", padding: 0, font: "inherit", color: "inherit", textDecoration: "underline", cursor: "pointer" }}>Recharger</button></small> : <small>Cadeaux indisponibles : rechargez la page.</small>}><React.Suspense fallback={<div style={{ minHeight: 260 }}>Chargement des cadeaux…</div>}><LazyCadeaux {...props} /></React.Suspense></JaugeBoundary>;
 }
 const LazyJauge = React.lazy(() => import("./JaugeGroupe.jsx"));
 class JaugeBoundary extends React.Component {
@@ -440,7 +441,7 @@ export default function GroupOrders({ pharmacyCip, pharmacyEmail, onDirtyChange,
             {editable && (
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
                 <input ref={fileRef} type="file" accept=".pdf,.csv,.txt,.xls,.xlsx,.ods,image/png,image/jpeg,image/webp" style={{ display: "none" }} onChange={e => importLgo(e.target.files?.[0])} />
-                {!saisie && <button className={busy ? undefined : btnClasse(false)} style={{ ...btn(false), ...(busy ? btnInactif : {}) }} disabled={!!busy} onClick={() => { chargerFichiers().catch(() => {}); fileRef.current?.click(); }}>
+                {!saisie && <button data-hors-appli="" className={busy ? undefined : btnClasse(false)} style={{ ...btn(false), ...(busy ? btnInactif : {}) }} disabled={!!busy} onClick={() => { chargerFichiers().catch(() => {}); fileRef.current?.click(); }}>
                   <Icone nom={busy === "import" ? "horloge" : "importer"} taille={16} />{busy === "import" ? "Analyse…" : "Importer mon bon de commande (LGO)"}</button>}
                 <button className={confirmerGrise ? undefined : btnClasse(true)} style={{ ...btn(true), ...(confirmerGrise ? btnInactif : {}), ...(busy === "save" ? { cursor: "wait" } : {}) }} disabled={!!busy || packProblems.length > 0 || (!dirty && !confirmed && !hasQty(grid)) || (saisie && !dirty)} onClick={confirm}>
                   {busy === "save" ? "Envoi…" : saisie ? (confirmed ? "Enregistrer les modifications" : "Enregistrer la commande") : confirmed ? (dirty ? "Enregistrer les modifications" : "Renvoyer la confirmation") : "Confirmer ma commande"}

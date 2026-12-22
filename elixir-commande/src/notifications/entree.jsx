@@ -5,12 +5,16 @@
 import React from "react";
 import { T, R, ui } from "../theme.js";
 import { Icone } from "../icons.jsx";
+import { APPLI } from "../natif/detection.js";
 
-const charger = () => import("./Notifications.jsx");
+const charger = () => APPLI?.pont
+  ? import("./client.js").then(async (m) => { await m.preparerNavigateur(); return import("./Notifications.jsx"); })
+  : import("./Notifications.jsx");
 const SecoursPanneau = ({ onClose }) => (
   <aside role="alert" aria-label="Notifications" style={{ ...ui.encart("danger"), position: "fixed", top: 16, right: 16, zIndex: 401, maxWidth: "calc(100% - 32px)",
     boxShadow: T.shadow3, display: "flex", alignItems: "center", gap: 12 }}>
-    Les notifications n'ont pas pu se charger&nbsp;: rechargez la page.
+    {APPLI ? "Les notifications n'ont pas pu se charger : réessayez." : <>Les notifications n'ont pas pu se charger&nbsp;: rechargez la page.</>}
+    {APPLI && <button type="button" className="ex-btn-ligne" onClick={() => window.location.reload()} style={ui.btn("ligne", "s")}>Recharger</button>}
     <button type="button" className="ex-btn-ligne" onClick={onClose} style={ui.btn("ligne", "s")}>Fermer</button>
   </aside>
 );
@@ -38,9 +42,14 @@ export function EntreeMenuNotifications({ isDesktop, onOuvrir }) {
 // Démarrage (une fois par identité) → { visible, carte, parcours, statut, acting } ; échec : rien d'affiché
 export const demarrerNotifications = (opts) => import("./demarrage.js").then((m) => m.demarrer(opts)).catch(() => ({ visible: false }));
 
-// Déconnexion : cet appareil ne reçoit plus les notifications de la pharmacie (seulement s'il a un service worker)
+// Déconnexion : cet appareil ne reçoit plus les notifications de la pharmacie (seulement s'il a un service worker,
+// ou, dans l'appli native, un jeton enregistré : la doublure de src/natif/notifications-natif.js tient lieu de service worker)
 export function oublierAppareilNotifications() {
   try {
+    if (APPLI?.pont) {
+      import("./client.js").then(async (m) => { await m.preparerNavigateur(); return m.oublier(await m.navigateur().enregistrement()); }).catch(() => {});
+      return;
+    }
     const sw = navigator.serviceWorker;
     if (!sw) return;
     sw.getRegistration("/").then((reg) => reg && import("./client.js").then((m) => m.oublier(reg))).catch(() => {});

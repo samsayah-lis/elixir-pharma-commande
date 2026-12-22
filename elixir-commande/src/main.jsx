@@ -2,6 +2,7 @@ import './styles/tokens.css'   // jetons de la charte, Inter locale, focus, règ
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
+import { APPLI, plugin } from './natif/detection.js'
 import { Icone, CroixElixir } from './icons.jsx'
 import { installeAntiCopie } from './anticopie.js'
 
@@ -26,11 +27,11 @@ class ErrorBoundary extends React.Component {
               display: "inline-flex", alignItems: "center", justifyContent: "center", marginBottom: 14 }}><Icone nom="alerte" taille={26} /></span>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 640, letterSpacing: "-0.02em", lineHeight: 1.2, color: "var(--petrol)" }}>Une erreur est survenue</h1>
             <p style={{ margin: "10px 0 0", fontSize: 14, lineHeight: 1.5, color: "var(--ink-soft)" }}>
-              La page n’a pas pu s’afficher. Rechargez-la pour reprendre votre commande.
+              {APPLI ? "L’écran n’a pas pu s’afficher. Rechargez pour reprendre votre commande." : "La page n’a pas pu s’afficher. Rechargez-la pour reprendre votre commande."}
             </p>
             <button type="button" className="ex-btn-petrole" onClick={() => window.location.reload()} style={{ marginTop: 22, height: 48, padding: "0 26px",
               border: "none", borderRadius: 999, fontSize: 15, fontWeight: 700, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <Icone nom="actualiser" taille={18} />Recharger la page
+              <Icone nom="actualiser" taille={18} />{APPLI ? "Recharger" : "Recharger la page"}
             </button>
             <p style={{ margin: "24px 0 0", paddingTop: 16, borderTop: "1px solid var(--line-soft)", fontSize: 12, lineHeight: 1.5, color: "var(--ink-mute)" }}>
               Si le problème persiste : Elixir Pharma · pharmacien@elixirpharma.fr · <span style={{ whiteSpace: "nowrap" }}>01 86 04 39 95</span>
@@ -46,6 +47,20 @@ class ErrorBoundary extends React.Component {
 // Anti-copie du site client (lot A : docs/refonte-charte.md § 19) : sans effet dans l'admin (#admin)
 installeAntiCopie()
 
+if (APPLI) document.documentElement.setAttribute("data-natif", APPLI.plateforme);
+
+const apresDemarrage = () => {
+  if (!APPLI) return;
+  const charger = () => import("./natif/demarrage-natif.js").then(m => m.demarrer(APPLI));
+  charger().catch(() => setTimeout(() => charger().catch(() => {
+    window.addEventListener("online", () => charger().catch(() => {}), { once: true });
+  }), 3000));
+  // Indépendant du morceau à la demande : son échec ne doit pas laisser le lancement affiché.
+  if (APPLI.pont) requestAnimationFrame(() => requestAnimationFrame(() => {
+    try { plugin("SplashScreen")?.hide()?.catch(() => {}); } catch { /* pont indisponible */ }
+  }));
+};
+
 const demarre = () => ReactDOM.createRoot(document.getElementById('root')).render(
   <ErrorBoundary>
     <App />
@@ -58,7 +73,7 @@ const demarre = () => ReactDOM.createRoot(document.getElementById('root')).rende
 if (import.meta.env.VITE_ESSAI_A_BLANC === "1") {
   import('./dev/essai-a-blanc.js')
     .then((m) => {
-      m.installe(); demarre();
+      m.installe(); demarre(); apresDemarrage();
       import('./nouvelle-version.js').then(m => m.demarrer()).catch(() => {});
     })
     .catch((e) => {
@@ -66,6 +81,6 @@ if (import.meta.env.VITE_ESSAI_A_BLANC === "1") {
       document.getElementById('root').textContent = "Aperçu indisponible : le mode essai à blanc n'a pas pu s'installer. Rechargez la page.";
     });
 } else {
-  demarre();
+  demarre(); apresDemarrage();
   import('./nouvelle-version.js').then(m => m.demarrer()).catch(() => {});
 }

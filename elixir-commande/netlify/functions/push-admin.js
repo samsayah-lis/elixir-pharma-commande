@@ -37,6 +37,7 @@
 // Jamais de 401/403 pour une raison métier (adminFetch déconnecterait l'admin) : 400 / 409. Aucune réponse ne contient endpoint,
 // p256dh, auth, la clé privée ni une adresse e-mail complète. Hôte d'aperçu (fonctions branchées sur la production) : réponses
 // fictives, rien n'est envoyé.
+import { configNatif } from "./_push-natif.js";
 import { getCors } from "./cors.js";
 import { verifyAdmin } from "./auth.js";
 import {
@@ -70,7 +71,7 @@ const envoiPublic = (e, titres) => ({ id: e.id, categorie: e.categorie, type: e.
 function apercu(cors, action) {
   const maintenant = new Date().toISOString();
   switch (action) {
-    case "etat": return json(cors, 200, { apercu: true, disponible: true, service: { vapid_publique: true, vapid_privee: true, vapid_paire: true, sujet: true,
+    case "etat": return json(cors, 200, { apercu: true, disponible: true, natif: { apns: { ok: false, defauts: [] }, fcm: { ok: false, defauts: [] } }, service: { vapid_publique: true, vapid_privee: true, vapid_paire: true, sujet: true,
       sujet_defaut: false, cle_serveur: true, cron_secret: true, tables: true, tables_messages: true, defauts: [] }, sujet_affiche: "mailto:pharmacien@elixirpharma.fr", cle_publique: null,
       reglages: REGLAGES_DEFAUT, stats: { pharmacies: 0, appareils: 0, par_categorie: { stock: 0, commandes: 0, infos: 0, offres: 0 },
         par_plateforme: { ios: 0, android: 0, ordinateur: 0, autre: 0 }, installes: 0, en_echec: 0, vus_30j: 0 }, pharmacies: [], mes_appareils: [] });
@@ -142,7 +143,9 @@ export function creerHandler(deps = {}) {
             ...(conf.service.cle_serveur && !tables ? [absentes ? "Tables absentes : exécutez sql/push-schema.sql dans Supabase" : "Tables illisibles (Supabase injoignable ?)"] : []),
             ...(tables && !tablesMessages ? ["Tables des messages absentes : exécutez sql/push-messages.sql dans Supabase"] : []),
             ...(conf.service.cron_secret ? [] : ["CRON_SECRET absent : les messages ne peuvent pas partir"])];
-          return json(cors, 200, { disponible: conf.ok && tables, service: { ...conf.service, tables, tables_messages: tablesMessages, defauts }, sujet_affiche: conf.sujet_affiche,
+          const n = deps.natif || configNatif();
+          const natif = Object.fromEntries(["apns", "fcm"].map((c) => [c, { ok: n[c].ok, defauts: n[c].defauts }]));
+          return json(cors, 200, { disponible: conf.ok && tables, natif, service: { ...conf.service, tables, tables_messages: tablesMessages, defauts }, sujet_affiche: conf.sujet_affiche,
             cle_publique: conf.cle_publique, reglages, stats, pharmacies, hotes_refuses: hotesRefuses,
             mes_appareils: lignes.filter((l) => l.role === "admin" && l.compte_email === email).map((l) => appareilPublic(l, endpoint)), appareil_inconnu: appareilInconnu });
         }

@@ -584,3 +584,6 @@ button.ex-jauge__etape[data-etat="prochaine"] .ex-jauge__remise { box-shadow: 0 
 
 /* Le bandeau de mise à jour ne fait pas partie des documents imprimés. */
 @media print { .ex-nouvelle-version { display: none !important; } }
+
+/* Fonctions réservées au site : aucun effet hors de la coquille native. */
+html[data-natif] [data-hors-appli] { display: none !important; }
