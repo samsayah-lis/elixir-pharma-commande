@@ -62,7 +62,8 @@ for (const invalide of [null, {}, { ...json, type: "autre" }, { ...json, private
   try { preparer(invalide, secret); } catch (e) { message = e.message; }
   eq("compte invalide sans secret", message, "Compte de service illisible : JSON service_account et clé privée RSA attendus.");
 }
-const source = readFileSync(new URL("../netlify/functions/_push-cles.js", import.meta.url), "utf8");
+// Source d'essai : le module livré, vidé de ses clés (les essais ne dépendent pas des clés réelles).
+const source = readFileSync(new URL("../netlify/functions/_push-cles.js", import.meta.url), "utf8").replace(/^export const CLES = .+;$/m, "export const CLES = {};");
 const avecApns = majSource(source, "APNS_KEY_P8", apnsChiffree), modifie = majSource(avecApns, nom, valeur);
 eq("seule la déclaration change", modifie.replace(/^export const CLES = .+;$/m, ""), source.replace(/^export const CLES = .+;$/m, ""));
 const dossier = mkdtempSync(join(tmpdir(), "test-cles-chiffrees-"));
