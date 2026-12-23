@@ -47,7 +47,7 @@ export function contexte(options = {}) {
 }
 // Liste fermée : chaque ajout au périmètre nécessite une revue explicite.
 const modulesAdmis = ["netlify/functions/cors.js", "netlify/functions/_demo-jeton.js", "netlify/functions/_api-http.js",
-  "netlify/functions/_recherche.js", "src/demo/jeu.js", "netlify/functions/_demo-pdf.js", "netlify/functions/_push-natif.js",
+  "netlify/functions/_recherche.js", "src/demo/jeu.js", "netlify/functions/_demo-pdf.js", "netlify/functions/_push-natif.js", "netlify/functions/_push-cles.js",
   "src/notifications/regles.js", "netlify/functions/_push-charge.js", "netlify/functions/_kv.js", "netlify/functions/rate-limit.js",
   "netlify/functions/_demo-etat.js", "netlify/functions/_demo-notif.js", "src/demo/routes.js", "src/livraison.js", "netlify/functions/demo.js"];
 export function grapheImports(remplacements = {}) {

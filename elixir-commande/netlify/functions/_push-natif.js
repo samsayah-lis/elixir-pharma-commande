@@ -1,6 +1,7 @@
 // APNs / FCM HTTP v1, Node 18, sans dépendance. Aucun secret ni contenu fournisseur dans les journaux.
 import crypto from "node:crypto";
 import nodeHttp2 from "node:http2";
+import { CLES, dechiffrer } from "./_push-cles.js";
 
 export const canalDe = (endpoint) => typeof endpoint === "string" && endpoint.startsWith("apns:") ? "apns"
   : typeof endpoint === "string" && endpoint.startsWith("fcm:") ? "fcm" : "webpush";
@@ -17,21 +18,30 @@ export function validerNatif(sub) {
   return { ok: true, endpoint: `${canal}:${token}`, p256dh: "natif", auth: secret, plateforme: canal === "apns" ? "ios" : "android" };
 }
 
-export function configNatif(env = process.env) {
+export function configNatif(env = process.env, cles = CLES) {
   const lire = (n) => String(env[n] || "").trim();
   function canal(noms, type) {
     const c = { ok: false, defauts: [] };
-    if (!noms.some((n) => lire(n))) return c;
+    const nomCle = noms[0], chiffree = typeof cles[nomCle] === "string" && cles[nomCle].length > 0;
+    if (!noms.some((n) => lire(n)) && !chiffree) return c;
     const verifier = (nom, re) => {
       const v = lire(nom);
       if (!v) c.defauts.push(`${nom} absente`);
       else if (!re.test(v)) c.defauts.push(`${nom} illisible`);
       return v;
     };
-    const nomCle = noms[0], pem = lire(nomCle).replace(/\\n/g, "\n");
+    let pem = lire(nomCle).replace(/\\n/g, "\n");
+    if (!pem && chiffree) {
+      if (!env.CLES_SECRET) c.defauts.push("CLES_SECRET absente");
+      else if (typeof env.CLES_SECRET !== "string" || !/^[0-9a-fA-F]{64}$/.test(env.CLES_SECRET)) c.defauts.push("CLES_SECRET illisible");
+      else {
+        try { pem = dechiffrer(nomCle, cles[nomCle], env.CLES_SECRET).trim().replace(/\\n/g, "\n"); }
+        catch { c.defauts.push(`${nomCle} chiffrée illisible`); }
+      }
+    }
     let key;
-    if (!pem) c.defauts.push(`${nomCle} absente`);
-    else {
+    if (!pem && c.defauts.length === 0) c.defauts.push(`${nomCle} absente`);
+    else if (pem) {
       try {
         if (!pem.startsWith("-----BEGIN PRIVATE KEY-----")) throw new Error();
         key = crypto.createPrivateKey(pem);

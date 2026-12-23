@@ -526,3 +526,20 @@ propre à l'appli, sauf la façon d'ouvrir les liens.
   (oblige à retoucher la politique de confidentialité), tables nouvelles en production, domaine auquel les clés sont
   liées (irréversible), durée de vie d'une clé, compte d'essai déclaré à Google, ce que « pharmacie bloquée » veut dire
   pour la restauration.
+
+### c. Clé de notification chiffrée
+
+La limite de 4 Ko pour les variables des fonctions motive le stockage de la clé FCM chiffrée
+en AES-256-GCM dans `netlify/functions/_push-cles.js`. Le dépôt est public : ne jamais y mettre
+la clé en clair. Les trois variables FCM à conserver chez l'hébergeur sont `CLES_SECRET`,
+`FCM_PROJECT_ID` et `FCM_CLIENT_EMAIL`.
+
+Lancer localement `node scripts/chiffre-cle.mjs <chemin du fichier JSON du compte de service>`.
+Au premier lancement, conserver au coffre le secret affiché une fois et le recopier dans `CLES_SECRET`.
+Le script affiche les deux valeurs non secrètes à recopier, puis rappelle de supprimer `FCM_PRIVATE_KEY`
+chez l'hébergeur (elle reste prioritaire si présente) et de commiter le fichier chiffré.
+Ne jamais commiter le JSON du compte de service ni le secret.
+
+Pour une rotation, régénérer la clé chez Firebase, relancer le script avec `CLES_SECRET` déjà renseignée
+dans l'environnement local, puis commiter le fichier et déployer. Révoquer l'ancienne clé après vérification.
+Le même mécanisme de lecture prend en charge `APNS_KEY_P8` ; le script manuel prépare uniquement FCM.
