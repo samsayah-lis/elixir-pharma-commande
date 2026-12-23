@@ -48,9 +48,9 @@ for (const [s, attendu] of [[undefined, "CLES_SECRET absente"], ["invalide", "CL
   eq("défauts sans secrets", [secret, autre, valeur, pem].some((v) => JSON.stringify(c).includes(v)), false);
 }
 eq("canal examiné avec uniquement le chiffré", configNatif({}, cles).fcm.defauts, ["CLES_SECRET absente", "FCM_PROJECT_ID absente", "FCM_CLIENT_EMAIL absente"]);
-eq("CLES livré vide", CLES, {});
+eq("CLES livré : uniquement des valeurs chiffrées", Object.values(CLES).every((v) => /^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+$/.test(v)), true);
 eq("absence inchangée", configNatif({}, {}), { apns: { ok: false, defauts: [] }, fcm: { ok: false, defauts: [] } });
-eq("secret seul sans canal", configNatif({ CLES_SECRET: secret }, {}), configNatif({}));
+eq("secret seul sans canal", configNatif({ CLES_SECRET: secret }, {}), configNatif({}, {}));
 const apnsPem = ec.privateKey.export({ type: "pkcs8", format: "pem" });
 const apnsChiffree = chiffrer("APNS_KEY_P8", apnsPem, secret);
 eq("APNs chiffrée", configNatif({ CLES_SECRET: secret, APNS_KEY_ID: "ABC1234567", APNS_TEAM_ID: "DEF1234567" }, { APNS_KEY_P8: apnsChiffree }).apns.ok, true);

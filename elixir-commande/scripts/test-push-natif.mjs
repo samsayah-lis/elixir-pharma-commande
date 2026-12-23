@@ -10,6 +10,8 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import webpush from "web-push";
 import * as N from "../netlify/functions/_push-natif.js";
+// Les essais ne dépendent pas des clés chiffrées livrées dans _push-cles.js.
+const cfg = (env, cles = {}) => N.configNatif(env, cles);
 import { echecPassager, traiterDifferes } from "../netlify/functions/_push-messages.js";
 import * as P from "../netlify/functions/_push.js";
 import { creerHandler } from "../netlify/functions/push-abonnement.js";
@@ -24,7 +26,7 @@ const rsa = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const pem = (k) => k.export({ type: "pkcs8", format: "pem" });
 const ENV = { APNS_KEY_P8: pem(ec.privateKey), APNS_KEY_ID: "ABC1234567", APNS_TEAM_ID: "DEF1234567",
   FCM_PROJECT_ID: "elixir-essai", FCM_CLIENT_EMAIL: "push@elixir-essai.iam.gserviceaccount.com", FCM_PRIVATE_KEY: pem(rsa.privateKey) };
-const natif = N.configNatif(ENV), vide = N.configNatif({});
+const natif = cfg(ENV), vide = cfg({});
 const auth = crypto.randomBytes(16).toString("base64url"), jetonA = "AB".repeat(32), jetonF = "Ab_:-09".repeat(12);
 const subA = { canal: "apns", jeton: jetonA, auth }, subF = { canal: "fcm", jeton: jetonF, auth };
 const ligne = (s) => ({ ...N.validerNatif(s), id: s.canal, role: "pharmacie", pharmacy_cip: "2000001", compte_email: "a@pharma.fr",
@@ -58,22 +60,22 @@ eq("tolérances du secret Web Push", N.validerNatif({ ...subA, auth: ` ${auth}==
 for (const s of [null, {}, [], "x", { ...subA, canal: "webpush" }, { ...subA, jeton: 42 }]) eq("abonnement invalide", N.validerNatif(s).ok, false);
 eq("absence normale", vide, { apns: { ok: false, defauts: [] }, fcm: { ok: false, defauts: [] } });
 eq("configuration complète", [natif.apns.ok, natif.fcm.ok, natif.apns.topic], [true, true, "fr.elixirpharma.commande"]);
-const partiel = N.configNatif({ APNS_KEY_ID: "court", FCM_PROJECT_ID: "x" });
+const partiel = cfg({ APNS_KEY_ID: "court", FCM_PROJECT_ID: "x" });
 eq("un défaut par problème", [partiel.apns.defauts.length, partiel.fcm.defauts.length], [3, 3]);
-const mauvais = N.configNatif({ ...ENV, APNS_KEY_P8: "CLE-ILLISIBLE-NE-PAS-AFFICHER", FCM_PRIVATE_KEY: "AUTRE-CLE-ILLISIBLE" });
+const mauvais = cfg({ ...ENV, APNS_KEY_P8: "CLE-ILLISIBLE-NE-PAS-AFFICHER", FCM_PRIVATE_KEY: "AUTRE-CLE-ILLISIBLE" });
 eq("clés illisibles", [mauvais.apns.ok, mauvais.fcm.ok, mauvais.apns.defauts.length, mauvais.fcm.defauts.length], [false, false, 1, 1]);
-const types = N.configNatif({ ...ENV, APNS_KEY_P8: ENV.FCM_PRIVATE_KEY, FCM_PRIVATE_KEY: ENV.APNS_KEY_P8 });
+const types = cfg({ ...ENV, APNS_KEY_P8: ENV.FCM_PRIVATE_KEY, FCM_PRIVATE_KEY: ENV.APNS_KEY_P8 });
 eq("mauvais types", [types.apns.ok, types.fcm.ok], [false, false]);
 const ec384 = crypto.generateKeyPairSync("ec", { namedCurve: "secp384r1" });
-eq("mauvaise courbe", N.configNatif({ ...ENV, APNS_KEY_P8: pem(ec384.privateKey) }).apns.ok, false);
-const litteraux = N.configNatif({ ...ENV, APNS_KEY_P8: ENV.APNS_KEY_P8.replace(/\n/g, "\\n"), FCM_PRIVATE_KEY: ENV.FCM_PRIVATE_KEY.replace(/\n/g, "\\n") });
+eq("mauvaise courbe", cfg({ ...ENV, APNS_KEY_P8: pem(ec384.privateKey) }).apns.ok, false);
+const litteraux = cfg({ ...ENV, APNS_KEY_P8: ENV.APNS_KEY_P8.replace(/\n/g, "\\n"), FCM_PRIVATE_KEY: ENV.FCM_PRIVATE_KEY.replace(/\n/g, "\\n") });
 eq("retours littéraux", [litteraux.apns.ok, litteraux.fcm.ok], [true, true]);
 const defauts = JSON.stringify([partiel, mauvais, types].map((c) => [c.apns.defauts, c.fcm.defauts]));
 for (const secret of [ENV.APNS_KEY_P8, ENV.FCM_PRIVATE_KEY, "CLE-ILLISIBLE-NE-PAS-AFFICHER", "AUTRE-CLE-ILLISIBLE"])
   eq("aucune clé dans les défauts", defauts.includes(secret), false);
 eq("clé non sérialisable", JSON.stringify(natif).includes("PRIVATE KEY"), false);
-eq("topic seul partiel", N.configNatif({ APNS_TOPIC: "fr.elixirpharma.commande" }).apns.defauts.length, 3);
-eq("projet/topic contrôlés", [N.configNatif({ ...ENV, FCM_PROJECT_ID: "x/../../a" }).fcm.ok, N.configNatif({ ...ENV, APNS_TOPIC: "x\r\ny" }).apns.ok], [false, false]);
+eq("topic seul partiel", cfg({ APNS_TOPIC: "fr.elixirpharma.commande" }).apns.defauts.length, 3);
+eq("projet/topic contrôlés", [cfg({ ...ENV, FCM_PROJECT_ID: "x/../../a" }).fcm.ok, cfg({ ...ENV, APNS_TOPIC: "x\r\ny" }).apns.ok], [false, false]);
 
 // APNs JWT, en-têtes et corps, réutilisation y compris à travers les lectures de configuration.
 const appelsA = [];
@@ -88,7 +90,7 @@ eq("APNs en-têtes", [entetes["apns-topic"], entetes["apns-push-type"], entetes[
   ["fr.elixirpharma.commande", "alert", "10", String(t / 1000 + 600), "stock-1"]);
 eq("APNs corps", JSON.parse(appelsA[0].init.body), { aps: { alert: { title: "De retour", body: "Disponible" }, sound: "default", "thread-id": "stock" }, url: "/?cip=3400930000000", categorie: "stock", id: "msg-1" });
 for (const minutes of [1, 19, 20, 49]) {
-  await envoi(a, { natif: N.configNatif(ENV), maintenant: () => new Date(t + minutes * 60e3), http2: fauxApns });
+  await envoi(a, { natif: cfg(ENV), maintenant: () => new Date(t + minutes * 60e3), http2: fauxApns });
   eq("JWT réutilisé avant 50 min", appelsA.at(-1).init.headers.authorization.slice(7) === jwt1, true);
 }
 t += 50 * 60e3; await envoi(a, { http2: fauxApns });
@@ -133,7 +135,7 @@ eq("OAuth charge", assertion.charge, { iss: ENV.FCM_CLIENT_EMAIL, scope: "https:
 eq("FCM URL", appelsF[1].url, "https://fcm.googleapis.com/v1/projects/elixir-essai/messages:send");
 eq("FCM autorisation", appelsF[1].init.headers.Authorization, "Bearer acces-1");
 eq("FCM corps", JSON.parse(appelsF[1].init.body), { message: { token: jetonF, notification: { title: "De retour", body: "Disponible" }, data: { url: "/?cip=3400930000000", categorie: "stock", id: "msg-1" }, android: { ttl: "600s", collapse_key: "stock-1", notification: { channel_id: "stock", tag: "stock-1" } } } });
-t += 3539e3; await envoi(f, { transport: fauxFcm, natif: N.configNatif(ENV) }); eq("cache avant marge", oauth, 1);
+t += 3539e3; await envoi(f, { transport: fauxFcm, natif: cfg(ENV) }); eq("cache avant marge", oauth, 1);
 t += 1000; await envoi(f, { transport: fauxFcm }); eq("renouvellement marge 60s", oauth, 2);
 for (const categorie of ["commandes", "infos", "offres", "test", null]) {
   await envoi(f, { transport: fauxFcm }, P.charge({ categorie, titre: "t", url: "/" }));
@@ -147,7 +149,7 @@ for (const [statut, code, retiree, configuration] of [[404, "UNREGISTERED", true
   eq(`FCM ${statut} ${code}`, [r.ok, r.statut, !!r.retiree, !!r.configuration], [false, statut, retiree, configuration]);
 }
 for (const [i, transport] of [async () => reponse(403, { error: jetonF }), async () => { throw new Error(jetonF); }, async () => reponse(200, {}), () => new Promise(() => {})].entries()) {
-  const r = await envoi(f, { natif: N.configNatif({ ...ENV, FCM_PROJECT_ID: `elixir-oauth-${i}` }), transport });
+  const r = await envoi(f, { natif: cfg({ ...ENV, FCM_PROJECT_ID: `elixir-oauth-${i}` }), transport });
   eq("échec OAuth configuration", [r.configuration, !!r.retiree, r.statut, r.passager], [true, false, 0, [false, true, false, true][i]]);
 }
 eq("FCM 403 même avec détails malformés", (await envoi(f, { transport: async () => reponse(403, { error: { details: [null] } }) })).configuration, true);
@@ -215,7 +217,7 @@ for (const sandbox of [403, 400, 429, 503, "reseau"]) {
   eq("mauvais projet ambigu isolé", compte(g.r), [1, 0, 0, 1]);
 }
 for (const statut of [503, 401]) {
-  const configNative = N.configNatif({ ...ENV, FCM_PROJECT_ID: `elixir-panne-${statut}` });
+  const configNative = cfg({ ...ENV, FCM_PROJECT_ID: `elixir-panne-${statut}` });
   const transport = async () => reponse(statut);
   const direct = await envoi(f, { natif: configNative, transport });
   eq("OAuth classement passager", [direct.configuration, direct.passager], [true, statut === 503]);
@@ -239,7 +241,7 @@ for (const [statut, reason] of [[429, "TooManyProviderTokenUpdates"], [503, "Ser
 }
 // B1–B4 : classification complète, sans requête extérieure.
 for (const statut of [408, 429]) {
-  const r = await envoi(f, { natif: N.configNatif({ ...ENV, FCM_PROJECT_ID: `elixir-oauth-limit-${statut}` }), transport: async () => reponse(statut) });
+  const r = await envoi(f, { natif: cfg({ ...ENV, FCM_PROJECT_ID: `elixir-oauth-limit-${statut}` }), transport: async () => reponse(statut) });
   eq("B1 OAuth limite passagère certaine", [r.configuration, r.passager, !!r.ambigu], [true, true, false]);
 }
 for (const [appareil, statut, raison, passager] of [
