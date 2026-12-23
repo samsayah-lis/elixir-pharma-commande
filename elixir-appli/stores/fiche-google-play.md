@@ -503,7 +503,7 @@ dit la même chose.
      Côté Apple, la ligne « Santé » est aujourd'hui déclarée, sous réserve de validation (fiche App Store et
      déclaration de confidentialité embarquée dans l'appli iPhone) : c'est la lecture B. Ici, le tableau retient la
      lecture A. Une seule décision doit aligner les deux.
-     [À VALIDER PAR ELIXIR : lecture A ou lecture B, la même pour les deux boutiques.]
+     Décidé par la présidente le 23/12/2026 : la ligne « Santé » n'est pas déclarée (lecture A), sur les deux boutiques. Le formulaire de Google Play a été rempli ainsi le 23/12/2026, et le manifeste de la coquille iPhone ne la déclare plus. Le justificatif reste déclaré sous « Photos ou vidéos » et « Autre contenu utilisateur ». La confirmation écrite du pharmacien responsable et du référent à la protection des données reste à joindre.
    - La qualification au regard du RGPD est une question distincte, que ces formulaires ne règlent pas.
 2. **Ce que reçoit le laboratoire : « partagé » ou non.** Pour un produit commandé au laboratoire sur justificatif, le
    laboratoire reçoit le bon de commande, le nom, le code CIP et l'adresse de l'officine, le détail de la commande et
