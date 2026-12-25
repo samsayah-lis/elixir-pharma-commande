@@ -61,3 +61,7 @@
   .crm-tableau-segments{width:100%;flex-wrap:nowrap;gap:2px;padding:3px}
   .crm-tableau-segments>button{flex:1 1 0;min-width:0;padding-inline:2px;font-size:clamp(10px,3cqi,13px);white-space:nowrap}
 }
+
+.crm-ca-precedent{fill:none;stroke:var(--ink-soft);stroke-opacity:.65;stroke-width:1.5}
+.crm-ca-graphique .crm-ca-point-precedent{fill:var(--ink-soft);fill-opacity:.65}
+.crm-ca-graphique svg text{paint-order:stroke;stroke:var(--cream);stroke-width:3px;stroke-linejoin:round}

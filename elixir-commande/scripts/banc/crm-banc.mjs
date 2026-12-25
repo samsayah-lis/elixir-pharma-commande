@@ -253,8 +253,9 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
         const avoir = domaine.some(x => x[0] === 'move_type' && x[2] === 'out_refund');
         return [{purchase_price:100, quantity:jours.length * (avoir ? 1 : 100), price_subtotal:jours.length * (avoir ? 120 : 15000)}];
       }
-      if (args[2][0] === 'commercial_partner_id') return [{commercial_partner_id:[1],amount_untaxed_signed:jours.length * 456789}];
-      return jours.map(j => ({__range:{'invoice_date:day':{from:j}},amount_untaxed_signed:456789}));
+      const caFictif = j => 300000 + (Number(j.slice(5,7)) * 7919 + Number(j.slice(8)) * 3571) % 180000;
+      if (args[2][0] === 'commercial_partner_id') return [{commercial_partner_id:[1],amount_untaxed_signed:jours.reduce((s,j) => s + caFictif(j), 0)}];
+      return jours.map(j => ({__range:{'invoice_date:day':{from:j}},amount_untaxed_signed:caFictif(j)}));
     }
     if(model==='res.partner' && method==='search_read'){const id=args[0].find(x=>x[0]==='commercial_partner_id')[2];return [{id:10000+id}];}
     if (model !== 'account.move' || method !== 'search_read') throw new Error('Lecture non simulée');

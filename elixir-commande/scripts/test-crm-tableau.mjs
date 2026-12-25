@@ -8,7 +8,7 @@ import { calculerIndicateurs, decalerJour } from '../netlify/functions/_crm-indi
 import { creerHandlerIndicateurs } from '../netlify/functions/crm-indicateurs-background.js';
 import { peut, droits } from '../netlify/functions/_crm-regles.js';
 import { estLectureCrm } from '../src/crm/client.js';
-import { dateLongueCA, eurosSignes, pointsEspaces, positionBulleCA, joursOuvres, objectifPeriode, attenduCeSoir, projectionMois, quotidienRestant, graduationsAxe, montantCourt, caCumule, erreurPeriode, libellePeriode } from '../src/crm/logique.js';
+import { periodePrecedente, alignerPrecedent, joursCalendaires, dateLongueCA, eurosSignes, pointsEspaces, positionBulleCA, joursOuvres, objectifPeriode, attenduCeSoir, projectionMois, quotidienRestant, graduationsAxe, montantCourt, caCumule, erreurPeriode, libellePeriode } from '../src/crm/logique.js';
 globalThis.fetch = () => { throw new Error('Réseau interdit'); };
 let ok = 0, ko = 0;
 async function test(nom, fn) { try { await fn(); ok++; } catch (e) { ko++; console.error('✗', nom, e); } }
@@ -45,6 +45,44 @@ await test('validation stricte, vraies dates, Paris et 366 jours inclusifs', () 
   assert.deepEqual(validerPeriode({debut:'2025-01-01',fin:'2026-01-01'},jour), {debut:'2025-01-01',fin:'2026-01-01'});
   assert.equal(erreurPeriode('2026-02-30',jour,jour).length > 0, true);
   assert.equal(erreurPeriode('2025-01-01','2026-01-01',jour), '');
+});
+await test('comparaison : mois entier, fins de mois, plafonnement et année bissextile', () => {
+  for (const [debut, fin, mois, attendu] of [
+    ['2026-12-01','2026-12-09',true,{debut:'2026-11-01',fin:'2026-11-30'}],
+    ['2026-11-01','2026-11-30',false,{debut:'2026-10-01',fin:'2026-10-31'}],
+    ['2026-03-31','2026-03-31',false,{debut:'2026-02-28',fin:'2026-02-28'}],
+    ['2028-03-30','2028-03-30',false,{debut:'2028-02-29',fin:'2028-02-29'}],
+    ['2026-02-28','2026-02-28',false,{debut:'2026-01-31',fin:'2026-01-31'}],
+    ['2026-03-15','2026-03-30',false,{debut:'2026-02-15',fin:'2026-02-28'}],
+    ['2026-01-01','2026-01-09',true,{debut:'2025-12-01',fin:'2025-12-31'}],
+  ]) assert.deepEqual(periodePrecedente(debut,fin,{mois}), attendu);
+});
+await test('comparaison : borne 2025 et limite inclusive de 366 jours après décalage', () => {
+  assert.equal(periodePrecedente('2025-01-01','2025-01-09',{mois:true}),null);
+  assert.equal(periodePrecedente('2025-01-31','2025-02-02',{mois:false}),null);
+  const p = periodePrecedente('2026-02-01','2027-02-01',{mois:false});
+  assert.deepEqual(p,{debut:'2026-01-01',fin:'2027-01-01'});
+  assert.deepEqual(validerPeriode(p,'2027-02-01'),p);
+  // 366 jours à l’origine, 367 après le décalage vers l’année bissextile.
+  assert.equal(periodePrecedente('2028-03-01','2029-03-01',{mois:false}),null);
+});
+await test('alignement : 31 jours contre 30, dernier jour plat', () => {
+  const p = alignerPrecedent(joursCalendaires('2026-12-01','2026-12-31'), joursCalendaires('2026-11-01','2026-11-30').map(jour => ({jour,ca:10})));
+  assert.equal(p.length,31); assert.equal(p[29].cumul,300);
+  assert.deepEqual(p[30],{jour:'2026-12-31',cumul:300,jourPrecedent:'2026-11-30'});
+});
+await test('alignement : 28 jours contre 31, total complet au dernier jour', () => {
+  const p = alignerPrecedent(joursCalendaires('2026-02-01','2026-02-28'), joursCalendaires('2026-01-01','2026-01-31').map(jour => ({jour,ca:10})));
+  assert.equal(p[26].cumul,270);
+  assert.deepEqual(p[27],{jour:'2026-02-28',cumul:310,jourPrecedent:'2026-01-31'});
+});
+await test('alignement : période libre, jours sans facture et centimes', () => {
+  const axe = joursCalendaires('2026-11-10','2026-11-20');
+  const p = alignerPrecedent(axe,[{jour:'2026-10-10',ca:.1},{jour:'2026-10-11',ca:.2},{jour:'2026-10-20',ca:0}]);
+  assert.equal(p.length,11); assert.equal(p[1].cumul,.3);
+  assert.deepEqual(p[2],{jour:'2026-11-12',cumul:.3,jourPrecedent:'2026-10-12'});
+  assert.deepEqual(p.at(-1),{jour:'2026-11-20',cumul:.3,jourPrecedent:'2026-10-20'});
+  assert.deepEqual(alignerPrecedent([],[]),[]);
 });
 await test('CA net positif, correction par jour, zéro inclus, moyenne sans aujourd’hui et cache des officines', async () => {
   const od = odooFictif(), deps = {...od, maintenant, cacheMagasin:creerBlobsMemoire(), joursMagasin:creerBlobsMemoire()};
