@@ -446,6 +446,19 @@ await test("équipe chercher : admin seul, validation avant lecture Auth", async
   for(const donnees of [{},{email:"invalide"},{email:"nouveau@exemple.test",role:"admin"}])assert.equal((await h(event("admin",{action:"equipe.chercher",donnees}))).statusCode,400);
   assert.equal(lectures,0);
 });
+await test("équipe chercher : sa propre adresse est trouvée sans parcourir les comptes", async () => {
+  let lectures=0;
+  const h=creerHandlerCrm({ ...deps,fetch:async (url,opts) => {
+    if(new URL(url).pathname==="/auth/v1/admin/users"){lectures++;return json({users:[]});}
+    return db.fetch(url,opts);
+  } });
+  const r=await h(event("admin",{action:"equipe.chercher",donnees:{email:" ADMIN@exemple.test "}}));
+  assert.equal(r.statusCode,200);assert.equal(lectures,0);
+  const d=JSON.parse(r.body).donnees;
+  assert.deepEqual(Object.keys(d).sort(),["email","utilisateur_id"]);assert.equal(d.email,"admin@exemple.test");
+  const absent=await h(event("admin",{action:"equipe.chercher",donnees:{email:"absent@exemple.test"}}));
+  assert.equal(absent.statusCode,404);assert.equal(lectures,1);assert.doesNotMatch(absent.body,/Auth|Supabase/);
+});
 await test("équipe chercher : e-mail exact normalisé, pagination, réponse minimale", async () => {
   const cible={id:randomUUID(),email:"NOUVEAU@exemple.test",app_metadata:{role:"lecture",secret:"fictif"},user_metadata:{note:"fictive"}},pages=[];
   const h=creerHandlerCrm({ ...deps,fetch:async (url,opts) => {

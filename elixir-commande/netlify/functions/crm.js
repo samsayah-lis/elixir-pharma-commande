@@ -196,8 +196,9 @@ export function creerHandlerCrm(options = {}) {
       if (r === "equipe" && a === "chercher") {
         exiger(peut(u, a, r));
         const entree = valider(z.strictObject({ email }), b.donnees);
-        const membre = await chercherUtilisateur(entree.email);
-        if (!membre) throw erreurCrm(404, "Aucun compte Auth ne correspond à cet e-mail exact.");
+        // Sa propre adresse : la session la connaît déjà, inutile de parcourir les comptes.
+        const membre = entree.email === u.email ? { utilisateur_id: u.id, email: u.email } : await chercherUtilisateur(entree.email);
+        if (!membre) throw erreurCrm(404, "Aucun compte ne correspond à cet e-mail exact : saisissez l'adresse qui sert à se connecter au site.");
         return rep(200, { donnees: membre });
       }
       if (r === "comptes" && ["commandes", "factures", "reclamations"].includes(a)) {

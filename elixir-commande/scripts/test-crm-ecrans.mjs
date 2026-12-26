@@ -550,9 +550,10 @@ await test('contact : envoi du mobile et du canal préféré', async () => {
 });
 await test("équipe : invitation avant la recherche jusqu'à l'ajout de son compte et explication des droits", () => {
   const afficher = lignes => rendre('Equipe',{utilisateur,appel:fauxAppel({'equipe.lister':{lignes,total:lignes.length}})});
-  const invitation = "Vous n'êtes pas encore dans l'équipe : le CRM ne peut vous confier aucune action. Cherchez votre propre adresse ci-dessous, puis ajoutez-vous.";
+  const invitation = "Vous n'êtes pas encore dans l'équipe : le CRM ne peut vous confier aucune action. ";
   const vide = afficher([]);
   assert.ok(vide.includes(invitation) && vide.indexOf(invitation) < vide.indexOf('<form'));
+  assert.ok(vide.includes("M'ajouter à l'équipe") && !vide.includes(utilisateur.email));
   assert.ok(vide.includes("E-mail exact d'un compte existant"));
   assert.ok(vide.includes("Le rôle détermine l'accès au CRM. Le rôle Admin ouvre aussi l'administration du site. Une personne inactive garde son accès, mais ne reçoit plus d'actions et ne peut plus être responsable d'un plan."));
   assert.match(vide,/Aucun membre enregistré\.</);

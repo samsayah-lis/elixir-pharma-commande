@@ -13,14 +13,14 @@ const ROLES={ admin:'Admin',commercial:'Commercial',service_client:'Service clie
 const liste=s=>s.split(',').map(v=>v.trim().toUpperCase()).filter(Boolean);
 export function Equipe({ appel,utilisateur,actualiserIdentite }) {
   const e=useEcriture(appel),etat=useDonnees(appel,['equipe'],e.revision),[email,setEmail]=useState(''),[resultat,setResultat]=useState(null),[erreur,setErreur]=useState(''),[cherche,setCherche]=useState(false),[edition,setEdition]=useState(null);
-  async function chercher(event) {
-    event.preventDefault();setCherche(true);setErreur('');setResultat(null);setEdition(null);
-    try { const d=(await appel('equipe.chercher',{ donnees:{email} })).donnees;const existant=etat.donnees.equipe.find(m=>m.utilisateur_id===d.utilisateur_id);if(existant)setEdition(existant.id);else setResultat(d); }
+  async function chercher(event,adresse=email) {
+    event?.preventDefault();setCherche(true);setErreur('');setResultat(null);setEdition(null);
+    try { const d=(await appel('equipe.chercher',{ donnees:{email:adresse} })).donnees;const existant=etat.donnees.equipe.find(m=>m.utilisateur_id===d.utilisateur_id);if(existant)setEdition(existant.id);else setResultat(d); }
     catch(err){setErreur(err.message);}finally{setCherche(false);}
   }
   const d=etat.donnees,membre=d?.equipe.find(m=>m.id===edition) || resultat;
   return <Cadre titre={<>Équipe <Aide ecran="equipe" /></>} etat={etat} ecriture={e}>{d && <>
-    {!d.equipe.some(m=>m.utilisateur_id===utilisateur.id) && <p role="status">Vous n'êtes pas encore dans l'équipe : le CRM ne peut vous confier aucune action. Cherchez votre propre adresse ci-dessous, puis ajoutez-vous.</p>}
+    {!d.equipe.some(m=>m.utilisateur_id===utilisateur.id) && <p role="status">Vous n'êtes pas encore dans l'équipe : le CRM ne peut vous confier aucune action. <button type="button" disabled={cherche || e.busy} onClick={()=>chercher(null,utilisateur.email)}>M'ajouter à l'équipe</button></p>}
     <form className="crm-filtres" onSubmit={chercher}><Champ label="E-mail exact d'un compte existant" type="email" required value={email} onChange={ev=>setEmail(ev.target.value)} /><button disabled={cherche || e.busy}>{cherche?'Recherche…':'Chercher un membre'}</button></form><p role="alert">{erreur}</p>
     {membre && <FormulaireMembre key={`${membre.utilisateur_id}-${e.conflit}`} membre={membre} utilisateur={utilisateur} busy={e.busy} fermer={()=>{setEdition(null);setResultat(null);}} enregistrer={async donnees=>{const r=await e.enregistrer('equipe.enregistrer',donnees,membre.id?membre:undefined);if(r){setEdition(null);setResultat(null);if(membre.utilisateur_id===utilisateur.id)await actualiserIdentite();}}} />}
     <p>Le rôle détermine l'accès au CRM. Le rôle Admin ouvre aussi l'administration du site. Une personne inactive garde son accès, mais ne reçoit plus d'actions et ne peut plus être responsable d'un plan.</p>{!d.equipe.length ? <Vide>Aucun membre enregistré.</Vide> : <div className="crm-table"><table><thead><tr><th>Membre</th><th>Rôle</th><th>Territoires</th><th>Objectif mensuel</th><th>Capacité par jour</th><th>Actif</th><th>Action</th></tr></thead><tbody>{d.equipe.map(m=><tr key={m.id}><td>{m.nom_affiche}</td><td>{ROLES[m.role]}</td><td>{m.territoires?.join(', ') || '—'}</td><td>{euros(m.objectif_mensuel)}</td><td>{m.capacite_jour ?? '—'}</td><td>{m.actif?'Oui':'Non'}</td><td><button onClick={()=>{setEdition(m.id);setResultat(null);}}>Modifier</button></td></tr>)}</tbody></table></div>}
