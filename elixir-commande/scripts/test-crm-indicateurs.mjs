@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { creerBlobsMemoire } from "./banc/crm-banc.mjs";
 import { randomUUID } from "node:crypto";
-import { creerHandlerIndicateurs, lireDonneesOdoo, lancerIndicateurs } from "../netlify/functions/crm-indicateurs-background.js";
+import { stockMemoire } from "./push-stock-memoire.mjs";
+import { lireFactures, creerHandlerIndicateurs, lireDonneesOdoo, lancerIndicateurs } from "../netlify/functions/crm-indicateurs-background.js";
 import { creerHandlerCron } from "../netlify/functions/crm-indicateurs-cron.js";
 import { creerStockCrm } from "../netlify/functions/_crm-stock.js";
 import { execFileSync } from "node:child_process";
@@ -154,6 +155,7 @@ function fauxStock() {
   const appels = [];
   const correspond = (r, p) => [...p].every(([k, v]) => {
     if (["select", "order", "limit", "offset"].includes(k)) return true;
+    if (v === "not.is.null") return r[k] != null;
     assert.ok(v.startsWith("eq.")); return String(r[k]) === v.slice(3);
   });
   async function fetch(url, opts = {}) {
@@ -306,6 +308,64 @@ try {
     const fetch = async (url, opts) => { appels++; assert.equal(url, "https://site.exemple.test/.netlify/functions/crm-indicateurs-background"); assert.equal(opts.headers["x-cron-secret"], "secret-cron-fictif"); return response({}, 202); };
     await lancerIndicateurs({ fetch, siteUrl: "https://site.exemple.test" }); assert.equal(appels, 1);
   });
+  await test("Factures seules et reprise après incident", async () => {
+    const od = fauxOdoo(donnees);
+    let essais = 0;
+    const ex = (...args) => {
+      if (!essais++) throw new Error("Panne fictive");
+      return od.ex(...args);
+    };
+    const f = await lireFactures({debut:"2026-09-24",fin:"2026-11-22",ex,tentatives:2});
+    assert.deepEqual(f.lignes,donnees.lignes);
+    assert.ok(od.appels.every(a=>["account.move.line","res.partner","product.product","account.tax"].includes(a.modele)));
+    assert.equal(essais,od.appels.length+1);
+  });
+  for (const cas of ["normal","apercu","registre","echec","second_echec","second_apercu","deja_fait","second"]) {
+    await test("Enchaînement de la nuit " + cas, async () => {
+      const db = fauxStock(), od = fauxOdoo(donnees), appels = [], lancements = [], alertes = [];
+      const siAbsent = cas.startsWith("second") || cas==="deja_fait", apercu = cas.endsWith("apercu");
+      od.etat.panne = cas.endsWith("echec") || cas==="second_apercu";
+      if (cas==="deja_fait") db.tables.crm_synchros.push({periode_fin:"2026-11-22",statut:"termine"});
+      let options, fenetre;
+      const series = { creerSeriesCrm: () => ({
+        lireOfficines:async () => { appels.push("officines"); return {}; },
+        lireEffacements:async () => { appels.push("effacements"); if (cas==="registre") throw new Error(); return {99:{}}; },
+        lignesDepuisNuit:(d,o) => { appels.push("lignes"); options=o; return d; },
+        enregistrerFenetre:async (d,f) => { appels.push("écriture"); fenetre=f; },
+      }) };
+      const push = { stock:stockMemoire({lignes:[{role:"admin"}]}),config:()=>({ok:true,cles:{}}),
+        envoyer:async (lignes,texte)=>{alertes.push(texte);return {envoyes:1};} };
+      const fetch = async (url,opts) => {
+        if (!url.endsWith("crm-moteur-background")) return db.deps.fetch(url,opts);
+        lancements.push(JSON.parse(opts.body));
+        return response({},202);
+      };
+      const h=creerHandlerIndicateurs({...db.deps,fetch,push,odoo:od.ex,modules:{series},joursMagasin:creerBlobsMemoire()});
+      const corps=siAbsent?{si_absent:true}:{};
+      const r=await h({...event,headers:{...event.headers,host:apercu?"test--commandes-elixir.netlify.app":""},body:JSON.stringify(corps)});
+      assert.equal(r.statusCode,od.etat.panne?503:200);
+      assert.deepEqual(lancements,apercu?[]:[{mode:"nuit",...corps}]);
+      assert.equal(alertes.length,cas==="second_echec"?1:0);
+      if (cas==="deja_fait") assert.equal(od.appels.length,0);
+      if (apercu || od.etat.panne || cas==="deja_fait") assert.deepEqual(appels,[]);
+      else if (cas==="registre") assert.deepEqual(appels,["officines","effacements"]);
+      else {
+        assert.deepEqual(appels,["officines","effacements","lignes","écriture"]);
+        assert.deepEqual(fenetre,{debut:"2026-09-24",fin:"2026-11-22"});
+        assert.deepEqual(options.effaces,new Set([99]));
+        assert.ok(options.connus.has(1));
+      }
+    });
+  }
+  await test("Second créneau été et hiver",async()=>{
+    for (const iso of ["2026-11-23T05:30:00Z","2026-07-23T04:30:00Z"]) {
+      const corps=[];
+      const h=creerHandlerCron({maintenant:()=>new Date(iso),siteUrl:"https://site.exemple.test",
+        fetch:async (url,opts)=>{corps.push(JSON.parse(opts.body));return response({},202);}});
+      assert.equal((await h()).statusCode,200);
+      assert.deepEqual(corps,[{si_absent:true}]);
+    }
+  });
   await test("cron : 04:30 Paris exactement, hiver et été", async () => {
     for (const [iso, attendu] of [["2026-11-23T03:30:00Z", 1], ["2026-11-23T02:30:00Z", 0], ["2026-07-23T02:30:00Z", 1], ["2026-07-23T03:30:00Z", 0]]) {
       let n = 0;
@@ -321,4 +381,4 @@ try {
   if (secretAvant === undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET = secretAvant;
 }
 console.log(`CRM indicateurs et synchronisation : ${ok} ok, ${ko} ko`);
-process.exitCode = ko ? 1 : 0;
+process.exit(ko ? 1 : 0);

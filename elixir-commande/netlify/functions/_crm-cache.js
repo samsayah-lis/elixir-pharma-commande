@@ -28,7 +28,7 @@ export function creerCacheCrm(deps = {}) {
         const store=magasin();
         for(let n=0;n<12;n++){
           const r=await lireGeneration(store);
-          const e=await limite(() => store.setJSON(generation,{numero:(r?.data.numero || 0)+1},r?{onlyIfMatch:r.etag}:{onlyIfNew:true}));
+          const e=await limite(() => store.set(generation,JSON.stringify({numero:(r?.data.numero || 0)+1}),r?{onlyIfMatch:r.etag}:{onlyIfNew:true})); // set, jamais setJSON : @netlify/blobs 10.7.0 n'y transmet pas la condition
           if(e.modified)return;
         }
       } catch { /* l'écriture métier reste réussie même si Blobs est indisponible */ }

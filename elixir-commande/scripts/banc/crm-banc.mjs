@@ -5,6 +5,10 @@ import { creerCacheCrm } from '../../netlify/functions/_crm-cache.js';
 // Développement seulement : données et montants inventés, aucun accès à un service.
 import { createHmac, randomUUID } from 'node:crypto';
 const json = (d, status = 200, headers = {}) => new Response(JSON.stringify(d), { status, headers });
+function erreurSql(code) {
+  const statut = {23505:409,23503:409,40001:500,23514:400,'22P02':400,22007:400,22008:400,22003:400,42703:400,PGRST204:400,PGRST205:404,PGRST202:404};
+  return json({code},statut[code] ?? 500);
+}
 const identifiant = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 // Extraction entièrement inventée, servie en flux par fauxFetch, jamais téléchargée.
 export function ligneAnnuaireFictive(n, changements={}) {
@@ -73,24 +77,43 @@ function rpcAnnuaire(t,nom,p,h,maintenant) {
       Object.assign(e,{statut:'termine',phase:'termine',fin:date,sites:{},plan:null,reste:'',compteurs:{...e.compteurs,contacts_desactives:n,officines_absentes:m}});
     }else throw new Error('RPC non simulé');
     e.version++;e.updated_at=date;return json(publicEtat(e));
-  }catch(err){for(const k of Object.keys(t))t[k]=copie[k];return json({code:err.code||'XX000'},409);}
+  }catch(err){for(const k of Object.keys(t))t[k]=copie[k];return erreurSql(err.code||'XX000');}
 }
 export function creerBlobsMemoire() {
   const entrees=new Map();let version=0;
-  const etat={panne:false},verifier=()=>{if(etat.panne)throw new Error('Blobs fictif indisponible');};
+  const etat={panne:false,refus:false},verifier=()=>{if(etat.panne)throw new Error('Blobs fictif indisponible');};
+  function enregistrer(k,data,metadata){
+    const etag=String(++version);
+    entrees.set(k,{data,etag,...(metadata ? {metadata:structuredClone(metadata)} : {})});
+    return {modified:true,etag};
+  }
   return {entrees,etat,
+    async delete(k){verifier();entrees.delete(k);},
+    async list({prefix=''}={}){
+      verifier();
+      const blobs=[...entrees.keys()].filter(k=>k.startsWith(prefix)).sort().map(key=>({key,etag:entrees.get(key).etag}));
+      return {blobs,directories:[]};
+    },
     async get(k){verifier();return structuredClone(entrees.get(k)?.data ?? null);},
     async getWithMetadata(k){verifier();return structuredClone(entrees.get(k) || null);},
-    async setJSON(k,data,opts={}){
-      verifier();const r=entrees.get(k);
-      if(opts.onlyIfNew && r || opts.onlyIfMatch && r?.etag!==opts.onlyIfMatch)return {modified:false};
-      const etag=String(++version);entrees.set(k,{data:structuredClone(data),etag});return {modified:true,etag};
+    async set(k,chaine,{onlyIfNew,onlyIfMatch,metadata}={}){
+      verifier();
+      if(etat.refus)return {modified:true,etag:''};
+      const r=entrees.get(k);
+      if(onlyIfNew && r || onlyIfMatch && r?.etag!==onlyIfMatch)return {modified:false};
+      return enregistrer(k,JSON.parse(chaine),metadata);
+    },
+    async setJSON(k,data,{metadata}={}){
+      verifier();
+      // La version 10.7.0 ne transmet pas les conditions de setJSON.
+      return enregistrer(k,structuredClone(data),metadata);
     },
   };
 }
-export async function creerBancCrm({ date = new Date(), volume = process.env.BANC_CRM_VOLUME } = {}) {
+export async function creerBancCrm({ date = new Date(), volume = process.env.BANC_CRM_VOLUME, moteur = false, schemaLot = true } = {}) {
   // Import différé : le build ne charge ni les fonctions serveur ni leurs minuteries.
   const [{ creerHandlerCrm }, { creerHandlerLogin }] = await Promise.all([import('../../netlify/functions/crm.js'), import('../../netlify/functions/crm-login.js')]);
+  const { tablesLot, colonnesLot, sansIdentifiant, ecriture } = await import('./crm-banc-rpc.mjs');
   date = new Date(date);
   const maintenant = () => date;
   const utilisateurs = Object.fromEntries(['admin','commercial','service','lecture'].map((nom,j) => [nom, { id:identifiant(900+j),email:`${nom}@banc.test`,app_metadata:{ role:nom === 'service' ? 'service_client' : nom } }]));
@@ -157,14 +180,57 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
   Object.assign(tables.crm_comptes[4],{adresse:'2 rue des exemples fictifs',code_postal:'75000'});
   Object.assign(tables.crm_comptes[1],{adresse:'2 rue des exemples fictifs',code_postal:'75000'});
   Object.assign(tables.crm_comptes[3],{finess:'990000002',siret:'99000000000002',source:'annuaire'});
-  function correspond(row, p) {
-    const valeur = k => k==='compte_recherche' ? tables.crm_comptes.find(c=>c.id===row.compte_id && c.nom.toLowerCase().includes((p.get('compte_recherche.nom') || '').replace(/^ilike\.\*/, '').replace(/\*$/, '').toLowerCase())) : row[k];
-    const comparer = (k,op,v) => {
-      const x=valeur(k),borne=Number.isNaN(Number(v))?v:Number(v);
-      return op==='not' && v==='is.null' ? x!=null : op==='eq' ? String(x)===v : op==='in' ? v.slice(1,-1).split(',').includes(String(x)) : op==='ilike' ? String(x || '').toLowerCase().includes(v.replaceAll('*','').toLowerCase()) : x!=null && (op==='gte' ? x>=borne : op==='lte' ? x<=borne : op==='lt' ? x<borne : false);
+  if (schemaLot) for (const nom of tablesLot) tables[nom]=[];
+  const partenaires=tables.crm_comptes.slice(0,60).map(({nom,email},i)=>{
+    const id=i+1, numero=String(id).padStart(2,'0');
+    return {id,name:nom,email,cip:'29900'+numero,ref:false,active:true,company_id:[2],commercial_partner_id:[id,nom],
+      zip:'75000',city:'Ville fictive',street:'Rue fictive',street2:false,phone:false,mobile:'+336000000'+numero,
+      country_id:[1,'France'],create_date:jour(-180).slice(0,19).replace('T',' '),user_id:[1],x_studio_tourne:'1'};
+  });
+  const odoo={partenaires,utilisateurs:[{id:1,active:true,name:'Membre fictif',email:utilisateurs.commercial.email,login:utilisateurs.commercial.email}],
+    produits:[{id:1,name:'Produit fictif 01',barcode:'2990001',default_code:'2990001',taxes_id:[1],list_price:10}],
+    taxes:[{id:1,name:'Taxe fictive',amount:10,company_id:[2],type_tax_use:'sale'}],
+    lignesFacture:partenaires.map(({id,name})=>({id,date:jour(-5).slice(0,10),partner_id:[id,name],product_id:[1,'Produit fictif 01'],
+      quantity:2,price_subtotal:20,purchase_price:7,move_type:'out_invoice',move_id:[id],company_id:[2],parent_state:'posted',display_type:'product'}))};
+  tables.elixir_pharmacies=partenaires.map(({id,email})=>({odoo_id:id,email}));
+  tables.ec_config=[{key:'admin_promos',value:JSON.stringify([{id:1,name:'Menu fictif',active:true,products:[{cip:'2990001',nom:'Produit fictif 01',pn:10}]}])},
+    {key:'display_config',value:'{}'}];
+
+  function filtres(p,colonnes,table) {
+    let uuidInvalide=false;
+    const terme=(k,v)=>{
+      colonnes.add(k);
+      const [op,...suite]=v.split('.'), valeur=suite.join('.');
+      if (!['eq','in','gte','lte','lt','ilike'].includes(op) && !['is.null','not.is.null'].includes(v))
+        throw new Error('Opérateur non simulé : '+op);
+      const valeurs=op==='in'?new Set(valeur.slice(1,-1).split(',')):null;
+      if (table.startsWith('crm_') && ['id','compte_id','inscription_id','message_id','promotion_id','objectif_id','fusion_vers'].includes(k)
+        && ['eq','in'].includes(op)) {
+        for (const id of valeurs??[valeur]) if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) uuidInvalide=true;
+      }
+      const motif=op==='ilike' ? new RegExp('^'+valeur.split(/[*%]/).map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*')+'$','i') : null;
+      return r=>{
+        const x=k==='compte_recherche' ? tables.crm_comptes.find(c=>c.id===r.compte_id && recherche(c)) : r[k];
+        if (v==='is.null') return x==null;
+        if (x==null) return false;
+        if (v==='not.is.null') return true;
+        if (op==='eq') return String(x)===valeur;
+        if (op==='in') return valeurs.has(String(x));
+        if (op==='ilike') return motif.test(x);
+        const borne=typeof x==='number'?Number(valeur):valeur;
+        return op==='gte'?x>=borne:op==='lte'?x<=borne:x<borne;
+      };
     };
-    const terme = s => { const [k,op,...v] = s.split('.'); return comparer(k,op,v.join('.')); };
-    return [...p].every(([k,v]) => ['select','order','offset','limit','compte_recherche.nom'].includes(k) || (k === 'or' ? v.slice(1,-1).split(',').some(terme) : k === 'and' ? v.slice(1,-1).split(',').every(terme) : terme(`${k}.${v}`)));
+    const recherche=terme('nom',p.get('compte_recherche.nom')??'ilike.*');
+    const tests=[];
+    for (const [k,v] of p) {
+      if (['select','order','offset','limit','compte_recherche.nom'].includes(k)) continue;
+      if (k==='or' || k==='and') {
+        const groupe=v.slice(1,-1).split(/,(?![^()]*\))/).map(s=>terme(s.slice(0,s.indexOf('.')),s.slice(s.indexOf('.')+1)));
+        tests.push(r=>k==='or'?groupe.some(f=>f(r)):groupe.every(f=>f(r)));
+      } else tests.push(terme(k,v));
+    }
+    return {correspond:r=>tests.every(f=>f(r)),uuidInvalide};
   }
   const jeton = nom => `crm-banc-${nom}`;
   const parJeton = t => utilisateurs[t?.replace(/^crm-banc-/,'')] || (['essai-jeton-admin','essai-jeton'].includes(t) ? utilisateurs.admin : null);
@@ -188,12 +254,17 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
       const body=new ReadableStream({pull(controller){if(position>=bytes.length){controller.close();return;}const fin=Math.min(position+annuaire.tailleBloc,bytes.length);controller.enqueue(bytes.subarray(position,fin));position=fin;annuaire.apresBloc?.(position);}});
       return new Response(body,{status:offset?206:200,headers:{etag:annuaire.etag,'content-length':String(bytes.length-offset),...(offset?{'content-range':`bytes ${offset}-${bytes.length-1}/${bytes.length}`}:{})}});
     }
+    if (![deps.siteUrl,deps.url].includes(u.origin)) throw new Error('Hôte non simulé');
+    if(u.pathname==='/.netlify/functions/crm-moteur-background' && method==='POST'){
+      return json({},new Headers(opts.headers).get('x-cron-secret')==='cron-fictif'?202:403);
+    }
+    if(u.pathname.startsWith('/rest/v1/rpc/') && method!=='POST') throw new Error('Méthode non simulée');
     if(u.pathname==='/.netlify/functions/crm-annuaire-background'){const r=await handlerAnnuaire({httpMethod:method,headers:opts.headers});return new Response(r.body,{status:r.statusCode});}
     if(u.pathname==='/rest/v1/rpc/crm_importer_suivi'){
-      if(body.p_lignes.some(l=>{const cs=tables.crm_comptes.filter(c=>c.cip===l.cip);return cs.length!==1 || cs[0].id!==l.compte_id;}))return json({code:'40001'},409);
+      if(body.p_lignes.some(l=>{const cs=tables.crm_comptes.filter(c=>c.cip===l.cip);return cs.length!==1 || cs[0].id!==l.compte_id;}))return erreurSql('40001');
       const sorties=[];for(const l of body.p_lignes){if(tables.crm_activites.some(a=>a.import_empreinte===l.import_empreinte))continue;const a={...l,id:randomUUID(),version:1,created_at:date.toISOString(),updated_at:date.toISOString()};delete a.cip;tables.crm_activites.push(a);sorties.push(a);tables.crm_journal.push({id:randomUUID(),objet:'activites',objet_id:a.id,avant:null,apres:structuredClone(a),acteur_email:opts.headers['x-crm-email'],action:opts.headers['x-crm-action'],created_at:date.toISOString()});}return json([{creees:sorties.length}]);
     }
-    if(u.pathname.startsWith('/rest/v1/rpc/crm_annuaire_'))return rpcAnnuaire(tables,u.pathname.split('crm_annuaire_')[1],body,opts.headers,maintenant);
+    if(/^\/rest\/v1\/rpc\/crm_annuaire_(commencer|decider|checkpoint|arreter|lot|fin)$/.test(u.pathname))return rpcAnnuaire(tables,u.pathname.split('crm_annuaire_')[1],body,opts.headers,maintenant);
     if(u.pathname === '/auth/v1/admin/users') {
       const page=Number(u.searchParams.get('page')||1),taille=Number(u.searchParams.get('per_page')||100),users=Object.values(utilisateurs);
       return json({users:users.slice((page-1)*taille,page*taille),last_page:Math.ceil(users.length/taille)});
@@ -210,15 +281,51 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
     if (u.pathname === '/auth/v1/token') { const nom = Object.keys(utilisateurs).find(k => utilisateurs[k].email === body.email); return nom ? json({ user:utilisateurs[nom],access_token:jeton(nom),refresh_token:`crm-refresh-${nom}`,expires_in:3600 }) : json({},401); }
     if (!u.pathname.startsWith('/rest/v1/')) throw new Error('Service non simulé');
     const t = u.pathname.slice('/rest/v1/'.length), p = u.searchParams;
-    let rows = tables[t];
-    if (t === 'crm_comptes_indicateurs') rows = tables.crm_comptes.map(c => {
+    const rpc=t.startsWith('rpc/');
+    if (!['GET','POST','PATCH'].includes(method)) throw new Error('Méthode non simulée');
+    if (!schemaLot && (tablesLot.includes(t) || t==='crm_comptes_suivi')) return erreurSql('PGRST205');
+    const colonnes=new Set();
+    for (const champ of (p.get('select')??'').split(',')) colonnes.add(champ.split(':').at(-1).split('->')[0]);
+    for (const tri of (p.get('order')??'').split(',')) colonnes.add(tri.split('.')[0]);
+    const {correspond,uuidInvalide}=filtres(p,colonnes,t);
+    if (!schemaLot && Object.hasOwn(colonnesLot,t)) {
+      const absentes=colonnesLot[t].split(' ');
+      if (absentes.some(k=>Object.hasOwn(body,k))) return erreurSql('PGRST204');
+      if (absentes.some(k=>colonnes.has(k))) return erreurSql('42703');
+    }
+    if (sansIdentifiant(t) && colonnes.has('id')) return erreurSql('42703');
+    let rows = Object.hasOwn(tables,t) ? tables[t] : null;
+    const suivi=t==='crm_comptes_suivi';
+    const scores=suivi && new Map(tables.crm_scores.map(r=>[r.compte_id,r]));
+    if (suivi || t === 'crm_comptes_indicateurs') rows = tables.crm_comptes.map(c => {
       const dernier = tables.crm_indicateurs.filter(r => r.odoo_id === c.odoo_id).sort((a,b) => b.periode_fin.localeCompare(a.periode_fin))[0],i=dernier?.donnees;
-      return { ...c,periode_fin:dernier?.periode_fin || null,indicateurs:i || null,ca:i?.ca ?? null,evolution:i?.prev ? (i.ca/i.prev-1)*100 : null,profil:i?.profil ?? null,action_proposee:i?.action ?? null,non_servi:i ? i.ns_fond+i.ns_cher+i.ns_glp : null };
+      const compte={...c};
+      for (const k of colonnesLot.crm_comptes.split(' ')) delete compte[k];
+      if (suivi) {
+        const score=scores.get(c.id);
+        for (const k of ['etape_vie','alerte','plan_conseille','motif_conseille','exclusion','enjeu','risque_niveau']) compte[k]=score?.[k]??null;
+        compte.scores_du=score?.date_calcul??null;
+      }
+      return { ...compte,periode_fin:dernier?.periode_fin || null,indicateurs:i || null,ca:i?.ca ?? null,evolution:i?.prev ? (i.ca/i.prev-1)*100 : null,profil:i?.profil ?? null,action_proposee:i?.action ?? null,non_servi:i ? i.ns_fond+i.ns_cher+i.ns_glp : null };
     });
-    if (!rows) return json({},503);
+    if (!rows && !rpc) throw new Error('Ressource non simulée : '+t);
+    if (uuidInvalide) return erreurSql('22P02');
     if (method === 'GET') {
-      const result = rows.filter(r => correspond(r,p));
-      result.sort((a,b) => { for (const o of (p.get('order') || '').split(',')) { const [k,sens] = o.split('.'); const valeur=r=>k==="crm_comptes(nom)" ? tables.crm_comptes.find(c=>c.id===r.compte_id)?.nom : r[k]; const av=valeur(a),bv=valeur(b); const cmp=av == null ? bv == null ? 0 : 1 : bv == null ? -1 : typeof av === 'number' ? av-bv : String(av).localeCompare(String(bv)); if(cmp) return cmp*(sens==='desc'?-1:1); } return 0; });
+      const result = rows.filter(correspond);
+      const tris=(p.get('order') || '').split(',').map(o=>o.split('.'));
+      result.sort((a,b) => {
+        for(const [k,sens,nulles] of tris){
+          const valeur=r=>k==="crm_comptes(nom)" ? tables.crm_comptes.find(c=>c.id===r.compte_id)?.nom : r[k];
+          const av=valeur(a),bv=valeur(b),direction=sens==='desc'?-1:1;
+          if(av==null || bv==null){
+            if(av==null && bv==null)continue;
+            return (av==null?1:-1)*(nulles==='nullslast'?1:direction);
+          }
+          const cmp=typeof av==='number'?av-bv:String(av).localeCompare(String(bv));
+          if(cmp)return cmp*direction;
+        }
+        return 0;
+      });
       const offset = Number(p.get('offset') || 0), select = p.get('select');
       const resultats = result.slice(offset,offset+Number(p.get('limit') || 1000)).map(r => select && !select.split(',').includes('*') ? Object.fromEntries(select.split(',').map(k => {
         const [alias,champ]=k.includes(':')?k.split(':'):[k,k],chemin=champ.split('->');
@@ -226,19 +333,50 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
       })) : r);
       return json(resultats,200,{ 'content-range':`*/${result.length}` });
     }
-    if (!['POST','PATCH'].includes(method)) return json({},405);
-    const cibles = method === 'POST' ? [null] : rows.filter(r => correspond(r,p)), sorties = [];
-    for (const avant of cibles) {
-      if (body.compte_id && !tables.crm_comptes.some(c => c.id === body.compte_id)) return json({ code:'23503' },400);
-      const apres = { ...(avant || { id:randomUUID() }),...body };
-      if(t==='crm_equipe' && rows.some(r=>r.id!==apres.id && (r.utilisateur_id===apres.utilisateur_id || r.email===apres.email)))return json({code:'23505'},409);
-      const audit = { id:randomUUID(),objet:t.replace('crm_',''),objet_id:apres.id,avant:avant ? structuredClone(avant) : null,apres:structuredClone(apres),action:opts.headers['x-crm-action'],acteur_email:opts.headers['x-crm-email'],created_at:date.toISOString() };
-      if (avant) Object.assign(avant,apres); else rows.push(apres);
-      tables.crm_journal.push(audit); sorties.push(apres);
+    if (!rpc && (!t.startsWith('crm_') || suivi || t==='crm_comptes_indicateurs')) throw new Error('Lecture seule');
+    try {
+      return json(ecriture({tables,ressource:t,corps:body,entetes:opts.headers,date:date.toISOString(),schemaLot,
+        cibles:method==='POST'?[null]:rows.filter(correspond)}));
+    } catch (err) {
+      if (!err.code) throw err;
+      return erreurSql(err.code);
     }
-    return json(sorties);
   }
-  async function fauxOdoo(model,method,args,kw) {
+  async function fauxOdoo(model,method,args,kw={}) {
+    const domaine=args[0]??[];
+    function satisfait(r,conditions) {
+      return conditions.every(([champ,op,v])=>{
+        const valeur=r[champ==='move_id.move_type'?'move_type':champ], x=Array.isArray(valeur)?valeur[0]:valeur??false;
+        if (op==='in') return v.includes(x);
+        if (op==='=') return x===v;
+        if (op==='!=') return x!==v;
+        if (op==='>=') return x>=v;
+        if (op==='<=') return x<=v;
+        throw new Error('Domaine Odoo non simulé');
+      });
+    }
+    if (model==='account.move' && method==='read_group' && args[2]?.[0]==='partner_id' &&
+      !domaine.some(x=>x[0]==='invoice_date' && x[1]==='>=')) {
+      const premieres=new Map();
+      for (const ligne of odoo.lignesFacture) {
+        const {partner_id,date}=ligne;
+        if (!satisfait({...ligne,state:ligne.parent_state,invoice_date:date},domaine)) continue;
+        if (!partner_id || premieres.get(partner_id[0])?.invoice_date<=date) continue;
+        premieres.set(partner_id[0],{partner_id,invoice_date:date});
+      }
+      return structuredClone([...premieres.values()]);
+    }
+    const source={'res.partner':'partenaires','res.users':'utilisateurs','product.product':'produits','account.tax':'taxes','account.move.line':'lignesFacture'}[model];
+    if (source && ['search_read','search','read'].includes(method) && (model!=='res.partner' || method==='read' ||
+      domaine[0]!=='|' && domaine.some(([k,op])=>k==='cip' || op==='in' && ['id','commercial_partner_id'].includes(k)))) {
+      const conditions=method==='read'?[['id','in',domaine]]:domaine;
+      const lignes=odoo[source].filter(r=>satisfait(r,conditions));
+      const debut=kw.offset??0, page=lignes.slice(debut,debut+(kw.limit||lignes.length));
+      if (method==='search') return page.map(r=>r.id);
+      const champs=kw.fields??args[1];
+      if (!champs?.length) return structuredClone(page);
+      return structuredClone(page.map(r=>Object.fromEntries(['id',...champs].map(k=>[k,r[k]??false]))));
+    }
     if (model === 'res.partner' && method === 'search_read' && args[0][0] === '|') return [{id:1,cip:'2000001'}, {id:2,ref:'2000002'}];
     if (method === 'read_group' && ['account.move','account.move.line'].includes(model)) {
       const domaine = args[0], champ = model === 'account.move' ? 'invoice_date' : 'date';
@@ -264,12 +402,15 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
     return [{ id:n*10,name:`FACT-FICTIVE-${n}`,invoice_date:'2026-11-10',move_type:'out_invoice',amount_untaxed:150+n,is_move_sent:true },{ id:n*10+1,name:`AVOIR-FICTIF-${n}`,invoice_date:'2026-11-12',move_type:'out_refund',amount_untaxed:12,is_move_sent:false }];
   }
   const cacheMagasin=creerBlobsMemoire(), joursMagasin=creerBlobsMemoire();
-  const deps = { cacheMagasin, joursMagasin, entrepotUrl:'https://entrepot-fictif.test',reclamationsSecret:'secret-de-banc-reclamations-invente-uniquement',siteUrl:'https://site-fictif.test',cronSecret:'cron-fictif',fetch:fauxFetch,url:'https://supabase-fictif.test',cle:'serveur-fictif',authCle:'auth-fictive',adminEmail:'',maintenant,odoo:fauxOdoo,rateLimit:() => null };
+  const seriesMagasin=creerBlobsMemoire();
+  const deps = { seriesMagasin,env:{CRM_OPPOSITION_SECRET:'fictif-banc-'.padEnd(40,'0'),CONTEXT:'production'},
+    push:{config:()=>({ok:false}),stock:null,lancer:null,envoyer:null},pauseEmailMs:0,pauseRepriseMs:0,
+    cacheMagasin, joursMagasin, entrepotUrl:'https://entrepot-fictif.test',reclamationsSecret:'secret-de-banc-reclamations-invente-uniquement',siteUrl:'https://site-fictif.test',cronSecret:'cron-fictif',fetch:fauxFetch,url:'https://supabase-fictif.test',cle:'serveur-fictif',authCle:'auth-fictive',adminEmail:'',maintenant,odoo:fauxOdoo,rateLimit:() => null };
   await creerJoursCrm(deps).enregistrer({jours:Object.fromEntries(Array.from({length:30}, (_, n) =>
     [decalerJour(jourParis(date), -1 - n), {demandes:100, servies:83, manques:[[1,1,7 + n % 3]]}])), prix:{1:12345}});
   const handlerAnnuaire=creerHandlerAnnuaire({...deps,autoriser:e=>e.headers?.['x-cron-secret']==='cron-fictif'});
   const handlers = { crm:creerHandlerCrm(deps),'crm-login':creerHandlerLogin(deps) };
-  return { tables,utilisateurs,deps,annuaire,handlerAnnuaire,appels,cacheMagasin,async repondre({ fn,methode='POST',corps,entetes={} }) {
+  const banc={ odoo,seriesMagasin,moteurJoue:false,tables,utilisateurs,deps,annuaire,handlerAnnuaire,appels,cacheMagasin,async repondre({ fn,methode='POST',corps,entetes={} }) {
     if (fn === 'admin-refresh') {
       let body; try { body = typeof corps === 'string' ? JSON.parse(corps) : corps; } catch { return null; }
       const nom = body?.refresh_token?.replace(/^crm-refresh-/,'');
@@ -280,10 +421,21 @@ export async function creerBancCrm({ date = new Date(), volume = process.env.BAN
     const r = await handlers[fn]({ httpMethod:methode,headers:entetes,body:typeof corps === 'string' ? corps : JSON.stringify(corps) });
     return { statut:r.statusCode,texte:r.body,entetes:r.headers,source:'CRM fictif · vraies fonctions' };
   } };
+  if (moteur) {
+    const fichier=new URL('./crm-banc-series.mjs',import.meta.url);
+    const series=await import(fichier.href).catch(err=>{
+      if (err.code!=='ERR_MODULE_NOT_FOUND' || err.url!==fichier.href) throw err;
+    });
+    if (series) {
+      await series.jouerMoteur(banc,{date});
+      banc.moteurJoue=true;
+    }
+  }
+  return banc;
 }
 let monde;
 export async function repondreCrm(options) {
   if (!['crm','crm-login','admin-refresh'].includes(options.fn)) return null;
-  monde ||= creerBancCrm();
+  monde ||= creerBancCrm({moteur:true});
   return (await monde).repondre(options);
 }

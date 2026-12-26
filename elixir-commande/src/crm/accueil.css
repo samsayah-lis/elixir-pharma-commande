@@ -1,0 +1,35 @@
+.crm-jour, .crm-demarrage { overflow-wrap: anywhere; }
+.crm-jour-bloc, .crm-demarrage {
+  margin: 16px 0;
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.crm-jour-bloc h2, .crm-demarrage h2 { margin: 0 0 12px; }
+.crm-jour-bloc h3 { margin: 18px 0 6px; }
+.crm-jour-lignes, .crm-demarrage ol { padding: 0; list-style: none; margin: 0; }
+.crm-jour-lignes li + li, .crm-demarrage li + li { border-top: 1px solid var(--line); }
+.crm-jour-lignes button, .crm-demarrage li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.crm .crm-jour-lignes button, .crm .crm-demarrage button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 12px 6px;
+  color: var(--petrol);
+}
+.crm .crm-jour-lignes button { width: 100%; }
+.crm-jour-lignes button > span:first-child { flex: 1 1 240px; min-width: 0; }
+.crm .crm-jour-lignes button:hover, .crm .crm-demarrage button:hover { background: var(--cream); }
+.crm-jour-lignes small { display: block; color: var(--ink); margin-top: 4px; }
+.crm-jour-chiffres { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 14px; }
+.crm .crm-jour-chiffres > div { display: block; border-bottom: 0; padding: 0; }
+.crm-jour-chiffres dd { margin: 4px 0 0; font-weight: 700; font-size: 1.35em; color: var(--petrol); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.crm-demarrage li { padding: 4px 0; }
+.crm .crm-demarrage button:disabled { color: var(--ink); opacity: .6; cursor: default; }

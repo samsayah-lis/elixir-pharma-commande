@@ -19,6 +19,7 @@ export function estEnRetard(a, maintenant) { return a.statut === 'a_faire' && !!
 export function mesEcheances(activites, email, maintenant) {
   const jour = jourParis(maintenant), jours = semaine(maintenant), groupes = { retard:[],jour:[],semaine:[] };
   for (const a of activites) {
+    if (a.origine && a.origine !== 'saisie') continue;
     if (a.assigne_email !== email || a.statut !== 'a_faire' || !['tache','rendez_vous'].includes(a.type) || !a.echeance) continue;
     const j = jourParis(a.echeance);
     if (estEnRetard(a,maintenant)) groupes.retard.push(a);

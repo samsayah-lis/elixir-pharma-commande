@@ -1,6 +1,7 @@
 import { creerPeriodeCrm, validerPeriode, creerBudgetPeriode } from './_crm-periode.js';
 import { creerCacheCrm, initialiserCacheCrm } from "./_crm-cache.js";
-import { jourParis } from "./_crm-synthese.js";
+import { jourParis, partiesParis, ajouterJoursOuvres, instantParis } from "./_crm-calendrier.js";
+import { objectifDuMois } from "./_crm-objectif-mois.js";
 import { creerReclamationsCrm, urlEntrepot } from './_crm-reclamations.js';
 import { creerStockAnnuaire } from "./_crm-annuaire-stock.js";
 import { lancerAnnuaire } from "./crm-annuaire-background.js";
@@ -11,14 +12,69 @@ import { lancerIndicateurs } from "./crm-indicateurs-background.js";
 import { rateLimit } from "./rate-limit.js";
 import { verifierCrm, reponseCrm } from "./_crm-acces.js";
 import { creerStockCrm, erreurCrm } from "./_crm-stock.js";
-import { peut, droits, masquer, schemasCreation, schemasModification, valider, uuid, version, email, CHAMPS_CRM_COMPTE } from "./_crm-regles.js";
-const actions = ["tableau.periode", "tableau.marge", "tableau.synthese", "accueil.synthese","import_suivi.apercu", "import_suivi.appliquer", "rapprochements.defaire","comptes.reclamations", "annuaire.etat", "annuaire.relancer", "rapprochements.lister", "rapprochements.valider", "rapprochements.rejeter", "moi", "comptes.commandes", "comptes.factures", "indicateurs.compte", "indicateurs.global", "indicateurs.relancer", "indicateurs.etat", ...["lister", "lire", "creer", "modifier", "attribuer", "archiver"].map(a => `comptes.${a}`),
+import { actionsLot, estApercuCrm, terminerSchema, RESULTATS, peut, droits, masquer, schemasCreation, schemasModification, valider, uuid, version, email, CHAMPS_CRM_COMPTE } from "./_crm-regles.js";
+const MODULES = {
+  intelligence: deps => deps.modules?.scores ?? import("./_crm-scores.js"),
+  plans: deps => deps.modules?.plans ?? import("./_crm-plans.js"),
+  promotions: deps => deps.modules?.promotions ?? import("./_crm-promotions.js"),
+  messages: deps => deps.modules?.canaux ?? import("./_crm-canaux.js"),
+  oppositions: deps => deps.modules?.canaux ?? import("./_crm-canaux.js"),
+  canaux: deps => deps.modules?.canaux ?? import("./_crm-canaux.js"),
+  objectifs: deps => deps.modules?.objectifs ?? import("./_crm-objectifs.js"),
+};
+const fiches = deps => deps.modules?.fiches ?? import("./_crm-fiches.js");
+const ACTIONS_MODULE = {
+  "accueil.jour": deps => deps.modules?.accueil ?? import("./_crm-accueil.js"),
+  "comptes.fusionner": fiches, "comptes.defusionner": fiches, "comptes.effacer_communications": fiches,
+};
+const interditsApercu = ["messages.valider","messages.envoyer","messages.marquer","promotions.cibler","intelligence.lancer","intelligence.reprise","comptes.effacer_communications"];
+const actions = [...actionsLot, "tableau.periode", "tableau.marge", "tableau.synthese", "accueil.synthese","import_suivi.apercu", "import_suivi.appliquer", "rapprochements.defaire","comptes.reclamations", "annuaire.etat", "annuaire.relancer", "rapprochements.lister", "rapprochements.valider", "rapprochements.rejeter", "moi", "comptes.commandes", "comptes.factures", "indicateurs.compte", "indicateurs.global", "indicateurs.relancer", "indicateurs.etat", ...["lister", "lire", "creer", "modifier", "attribuer", "archiver"].map(a => `comptes.${a}`),
   ...["lister", "creer", "modifier"].flatMap(a => [`contacts.${a}`, `activites.${a}`, `opportunites.${a}`]),
   "activites.terminer", "equipe.chercher", "equipe.lister", "equipe.enregistrer", "reglages.lire", "reglages.enregistrer", "journal.lister"];
 const enveloppe = z.strictObject({ action: z.enum(actions), id: uuid.optional(), version: version.optional(),
   donnees: z.record(z.string(), z.unknown()).optional(), filtres: z.record(z.string(), z.unknown()).optional() });
 const exiger = condition => { if (!condition) throw erreurCrm(403, "Droit refusé."); };
-export function creerHandlerCrm(deps = {}) {
+const pilotee = activite => ["plan","promotion"].includes(activite.origine);
+async function terminer(activite, d, date, stock, deps) {
+  const { resultat_code: code, frein, rappel_le, ne_plus_contacter, ...champs } = d;
+  const { canal, tentative = 0 } = activite;
+  if (pilotee(activite) && !code) throw erreurCrm(400, "Choisissez un résultat pour cette action.");
+  if (pilotee(activite) && activite.statut !== "a_faire") throw erreurCrm(409, "Cette action est déjà close.");
+  if (ne_plus_contacter && code !== "refus") throw erreurCrm(400, "Un refus est requis.");
+  if (ne_plus_contacter && !canal) throw erreurCrm(400, "Cette action n'a pas de canal à refuser.");
+  if (code === "refus" && !frein) throw erreurCrm(400, "Choisissez un frein.");
+  if (code) {
+    const permis = ["telephone","visite"].includes(canal) ? RESULTATS.filter(c => c !== "envoye") :
+      ["whatsapp","email"].includes(canal) ? ["envoye","refus","sans_suite"] : ["interesse","commande","refus","sans_suite"];
+    if (!permis.includes(code)) throw erreurCrm(400, "Résultat incompatible avec cette action.");
+    champs.resultat_code = code;
+  }
+  if (frein) champs.frein = frein;
+  if (code === "non_joint" && tentative < 2) {
+    const { jour, heure } = partiesParis(date);
+    const report = pilotee(activite)
+      ? await (await MODULES.plans(deps)).jourReport(activite, { stock, maintenant: () => date })
+      : ajouterJoursOuvres(jour, 1);
+    const echeance = instantParis(report, heure < 12 ? "14:00" : "09:00").toISOString();
+    const resultat = [activite.resultat, `${jour} — Non joint`, d.resultat].filter(Boolean).join("\n");
+    return { ...champs, statut: "a_faire", tentative: tentative + 1, echeance, resultat };
+  }
+  if (pilotee(activite)) {
+    if (d.resultat) champs.resultat = [activite.resultat, d.resultat].filter(Boolean).join("\n");
+    else delete champs.resultat;
+  }
+  if (code === "rappeler") {
+    if (tentative >= 9) throw erreurCrm(400, "Trop de reports.");
+    const delai = Date.parse(rappel_le) - date.getTime();
+    if (!(delai > 0 && delai <= 60 * 86400000)) throw erreurCrm(400, "Choisissez un rappel dans les 60 prochains jours.");
+    const resultat = [activite.resultat, `${jourParis(date)} — À rappeler`, d.resultat].filter(Boolean).join("\n");
+    return { ...champs, statut: "a_faire", tentative: tentative + 1, echeance: rappel_le, resultat };
+  }
+  return { ...champs, statut: "fait", realise_at: date.toISOString() };
+}
+
+export function creerHandlerCrm(options = {}) {
+  const deps = { ...options, seriesSynchrone: true, get modules() { return options.modules; } };
   const stock = creerStockCrm(deps), cache = creerCacheCrm(deps);
   const annuaire = creerStockAnnuaire(deps);
   const reclamations = creerReclamationsCrm(deps);
@@ -57,8 +113,8 @@ export function creerHandlerCrm(deps = {}) {
     } catch { throw erreurCrm(503, "Recherche Auth momentanément indisponible."); }
   }
   return async event => {
-    const budgetPeriode = creerBudgetPeriode(deps);
     initialiserCacheCrm(event);
+    const budgetPeriode = creerBudgetPeriode(deps);
     const rep = (s, d) => reponseCrm(event, s, d);
     if (event.httpMethod === "OPTIONS") return rep(200);
     if (event.httpMethod !== "POST") return rep(405, { error: "Méthode POST requise." });
@@ -74,6 +130,25 @@ export function creerHandlerCrm(deps = {}) {
       const b = valider(enveloppe, brut);
       if (b.action === "moi") return rep(200, { utilisateur: u, droits: droits(u), entrepot_url: urlEntrepot(deps) });
       const [r, a] = b.action.split(".");
+      const charger = ACTIONS_MODULE[b.action] ?? MODULES[r];
+      if (charger) {
+        exiger(peut(u, a, r, b.donnees));
+        if (interditsApercu.includes(b.action) && estApercuCrm(event))
+          throw erreurCrm(409, "Indisponible sur un aperçu : rien n'est envoyé ni calculé ici.");
+        const module = await charger(deps);
+        const { statut = 200, donnees } = await module.traiter({ u, ressource: r, verbe: a, b, stock, deps, maintenant, event });
+        return rep(statut, { donnees: masquer(u, donnees) });
+      }
+      if (b.action === "equipe.noms") {
+        exiger(peut(u, a, r));
+        const lignes = await stock.toutes("equipe", { select: "email,nom_affiche,role,actif", order: "nom_affiche.asc,id.asc" });
+        const repli = "Membre de l'équipe";
+        const membres = lignes.map(({ email, nom_affiche, role, actif }) => ({
+          email, role, actif, nom_affiche: nom_affiche?.trim() && !nom_affiche.includes("@") ? nom_affiche : repli,
+        }));
+        const moi = { email: u.email, nom_affiche: membres.find(m => m.email === u.email)?.nom_affiche || repli };
+        return rep(200, { donnees: { membres, moi } });
+      }
       if (["tableau", "accueil"].includes(r)) {
         exiger(peut(u, a, r));
         const jour=jourParis(maintenant());
@@ -83,8 +158,8 @@ export function creerHandlerCrm(deps = {}) {
           const lecteur = creerPeriodeCrm(options);
           const data = await creerCacheCrm(options).lire(`tableau.${a}`, params, async () => {
             if (a === "marge") return lecteur.marge(params);
-            const reglages = await budget.executer(() => stock.lister("reglages", { limite:1 })).catch(() => { throw erreurCrm(503, "Odoo ne répond pas : réessayez dans quelques minutes."); });
-            return lecteur.periode(params, reglages.lignes[0]?.objectif_mensuel_global ?? null);
+            const objectif = await budget.executer(() => objectifDuMois(params.fin.slice(0, 7), { stock })).catch(() => { throw erreurCrm(503, "Odoo ne répond pas : réessayez dans quelques minutes."); });
+            return lecteur.periode(params, objectif.valeur);
           });
           return rep(200, { donnees:masquer(u, data) });
         }
@@ -144,8 +219,7 @@ export function creerHandlerCrm(deps = {}) {
         }
         const instantanes = await stock.instantanes(odooId);
         if (a === "global") {
-          const reglage = (await stock.lister("reglages", { limite: 1 })).lignes[0];
-          instantanes.objectif_mensuel_global = reglage?.objectif_mensuel_global ?? null;
+          instantanes.objectif_mensuel_global = (await objectifDuMois(jourParis(maintenant()).slice(0, 7), { stock })).valeur;
         }
         return rep(200, { donnees: masquer(u, instantanes) });
       }
@@ -166,14 +240,14 @@ export function creerHandlerCrm(deps = {}) {
         avant = await stock.lire(r, b.id);
         if (!avant) throw erreurCrm(404, "Enregistrement introuvable.");
         exiger(peut(u, a, r, avant));
-        if (avant.version !== b.version) throw erreurCrm(409, "Conflit de version : rechargez l’enregistrement.");
+        if (avant.version !== b.version) throw erreurCrm(409, "Conflit de version : rechargez l'enregistrement.");
       } else if (b.version !== undefined) throw erreurCrm(400, "Version interdite à la création.");
-      let data;
+      let data, cloture;
       if (a === "attribuer") data = valider(z.strictObject({ commercial_email: email.nullable() }), b.donnees);
       else if (a === "archiver") data = valider(z.strictObject({ archive: z.boolean() }), b.donnees);
       else if (a === "terminer") {
-        data = { ...valider(z.strictObject({ resultat: z.string().trim().max(20000).optional() }), b.donnees || {}),
-          statut: "fait", realise_at: maintenant().toISOString() };
+        cloture = valider(terminerSchema, b.donnees || {});
+        data = await terminer(avant, cloture, maintenant(), stock, deps);
       } else {
         const entree = { ...b.donnees };
         if (creation && r === "activites") {
@@ -183,6 +257,8 @@ export function creerHandlerCrm(deps = {}) {
         if (creation && r === "opportunites") entree.proprietaire_email ??= u.email;
         data = valider((creation ? schemasCreation : schemasModification)[r], entree);
       }
+      if (b.action === "activites.modifier" && pilotee(avant) && ["fait","annule"].includes(data.statut))
+        throw erreurCrm(400, "Utilisez le panneau pour terminer cette action.");
       const apres = { ...avant, ...data };
       exiger(peut(u, a, r, apres));
       if (r === "opportunites" && apres.etape === "perdue" && !apres.motif_perte?.trim())
@@ -203,8 +279,10 @@ export function creerHandlerCrm(deps = {}) {
       if (!creation && r === "contacts" && avant.source === "annuaire" && Object.hasOwn(data,"rpps") && data.rpps !== avant.rpps)
         throw erreurCrm(403, "Le RPPS d’un contact de l’annuaire est en lecture seule.");
       if (!creation && r === "activites" && data.auteur_email && data.auteur_email !== avant.auteur_email) exiger(u.role === "admin");
+      let compte;
       if (["contacts", "activites", "opportunites"].includes(r)) {
-        if (!await stock.lire("comptes", apres.compte_id)) throw erreurCrm(400, "Compte de rattachement introuvable.");
+        compte = await stock.lire("comptes", apres.compte_id);
+        if (!compte) throw erreurCrm(400, "Compte de rattachement introuvable.");
         if (r === "activites") for (const [k, cible] of [["contact_id", "contacts"], ["opportunite_id", "opportunites"]]) {
           if (apres[k] && (await stock.lire(cible, apres[k]))?.compte_id !== apres.compte_id) throw erreurCrm(400, "Référence appartenant à un autre compte ou introuvable.");
         }
@@ -212,11 +290,33 @@ export function creerHandlerCrm(deps = {}) {
       let authAvant;
       if (r === "equipe") {
         if (!creation && (apres.utilisateur_id !== avant.utilisateur_id || apres.email !== avant.email)) throw erreurCrm(400, "L’identité du membre ne peut pas changer.");
+        if (apres.utilisateur_id.toLowerCase() === u.id.toLowerCase()) {
+          if (apres.role !== "admin") throw erreurCrm(400, "Vous ne pouvez pas retirer votre propre rôle Admin. Un autre administrateur peut le faire.");
+          if (apres.actif === false && avant?.actif !== false) throw erreurCrm(400, "Vous ne pouvez pas vous rendre inactif : vos plans n'auraient plus de responsable.");
+        }
         authAvant = await utilisateurAuth(apres.utilisateur_id);
         if (authAvant.email?.toLowerCase() !== apres.email) throw erreurCrm(400, "L’e-mail ne correspond pas au compte Auth.");
         // Auth et Postgres n'ont pas de transaction commune. Compensation si l'écriture SQL échoue.
         // actif=false est informatif dans ce lot ; seule app_metadata.role fait foi pour l'accès.
         await utilisateurAuth(apres.utilisateur_id, "PUT", { app_metadata: { ...authAvant.app_metadata, role: apres.role } });
+      }
+      const contexte = { stock, deps, maintenant };
+      if (cloture?.resultat_code === "envoye") {
+        const verification = await (await MODULES.plans(deps)).verifierActivite(avant, contexte);
+        if (!verification.ok) throw erreurCrm(409, verification.texte);
+      }
+      let opposition;
+      if (cloture?.ne_plus_contacter) {
+        const visites = new Set();
+        while (compte.fusion_vers) {
+          if (visites.has(compte.id)) throw erreurCrm(409, "Chaîne de fusion invalide.");
+          visites.add(compte.id);
+          compte = await stock.lire("comptes", compte.fusion_vers);
+          if (!compte) throw erreurCrm(409, "Fiche principale introuvable.");
+        }
+        opposition = { compte_id: compte.id, canal: avant.canal };
+        await stock.enregistrerOpposition({ ...opposition, source: "manuel",
+          motif: cloture.frein, auteur_email: u.email }, u, b.action);
       }
       let resultat;
       try {
@@ -234,6 +334,13 @@ export function creerHandlerCrm(deps = {}) {
           catch { throw erreurCrm(503, "Équipe non enregistrée ; rôle Auth à vérifier par l’administratrice."); }
         }
         throw e;
+      }
+      if (r === "activites" && !creation && (resultat.inscription_id || cloture?.ne_plus_contacter)) {
+        try {
+          const plans = await MODULES.plans(deps);
+          if (resultat.inscription_id) await plans.apresActivite({ activite: resultat, donnees: cloture ?? data, u }, contexte);
+          if (opposition) await plans.apresOpposition(opposition, { ...contexte, u });
+        } catch { /* La nuit reprend les inscriptions après une écriture confirmée. */ }
       }
       return rep(200, { donnees: masquer(u, resultat) });
     } catch (e) { return rep([400, 403, 404, 409, 503].includes(e.status) ? e.status : 503,

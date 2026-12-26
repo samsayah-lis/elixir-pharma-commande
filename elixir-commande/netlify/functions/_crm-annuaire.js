@@ -1,6 +1,6 @@
 // Logique pure : colonnes « personne-activite », indices à partir de zéro.
 import { departement, normaliserTelephone, email as schemaEmail } from './_crm-regles.js';
-export const TERRITOIRE_ANNUAIRE = ['75','78','91','92','93','94','95'];
+export const TERRITOIRE_ANNUAIRE = ['14','27','28','60','75','76','78','91','92','93','94','95'];
 const propre = x => String(x ?? '').trim().replace(/\s+/g,' ');
 const identifiant = (v,n) => new RegExp(`^\\d{${n}}$`).test(v) ? v : null;
 const brut = t => propre(String(t ?? '').normalize('NFD').replace(/\p{M}/gu,'').toUpperCase().replaceAll('Œ','OE').replaceAll('Æ','AE').replace(/[^A-Z0-9]/g,' '));

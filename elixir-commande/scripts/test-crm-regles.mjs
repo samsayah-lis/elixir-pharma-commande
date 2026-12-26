@@ -65,5 +65,90 @@ test("jalons : dates valides seulement", () => {
   assert.equal(M.reglages.safeParse({ jalons: { "2026-02-30": 123 } }).success, false);
   assert.equal(M.reglages.safeParse({ jalons: { "fictif": 123 } }).success, false);
 });
+import { estApercu, siteBaseEnv } from "../netlify/functions/_push.js";
+import { estApercuCrm, baseSiteCrm, reglagesMoteurSchema, etapePlanSchema, reglagesPlanSchema, REGLAGES_PLAN_DEFAUT,
+  voletDe, terminerSchema, actionsLot, filtresSchema } from "../netlify/functions/_crm-regles.js";
+import { PLANS_DEFAUT } from "../netlify/functions/_crm-contenus.js";
+const groupes = [
+  ["accueil.jour equipe.noms intelligence.etat intelligence.compte plans.synthese plans.lister plans.lire plans.action promotions.lister promotions.lire promotions.menus promotions.candidats promotions.produits promotions.audience promotions.mesure messages.lister messages.lire messages.apercu messages.envois canaux.etat objectifs.synthese objectifs.lister", 4],
+  ["oppositions.lister oppositions.creer plans.controler messages.marquer", 3],
+  ["plans.inscrire plans.suspendre plans.reprendre plans.sortir promotions.creer promotions.modifier promotions.decaler promotions.dupliquer promotions.proposer messages.creer messages.modifier messages.decaler messages.dupliquer", 2],
+  ["messages.valider messages.envoyer messages.annuler promotions.cibler promotions.archiver promotions.suggerer plans.enregistrer plans.demarrer plans.mettre_en_pause plans.dupliquer plans.transferer plans.replanifier objectifs.enregistrer objectifs.valider objectifs.proposer canaux.enregistrer canaux.regler canaux.ouvrir canaux.fermer intelligence.lancer intelligence.reprise intelligence.suspendre intelligence.reprendre oppositions.lever comptes.fusionner comptes.defusionner comptes.effacer_communications", 1],
+];
+test("Liste fermée", () => assert.deepEqual(actionsLot.slice().sort(), groupes.flatMap(([s]) => s.split(" ")).sort()));
+for (const [i, role] of ROLES.entries()) {
+  const u = { role, email: propre.auteur_email }, d = droits(u);
+  for (const [liste, nombre] of groupes) for (const action of liste.split(" ")) test(role + " " + action, () => {
+    const [r,a] = action.split(".");
+    assert.equal(peut(u,a,r), i < nombre);
+    assert.equal(d[r][a], i < nombre);
+  });
+  test("Restrictions " + role, () => {
+    assert.equal(peut(u,"creer","oppositions",{canal:"tous"}), i === 0);
+    for (const origine of ["plan","promotion"]) {
+      assert.equal(peut(u,"terminer","activites",{origine,assigne_email:u.email}), i < 3);
+      assert.equal(peut(u,"terminer","activites",{origine}), i === 0);
+    }
+    const prive = { mobile:"+33600000001", lien_mailto:"mailto:test@exemple.test", lien_whatsapp:"lien fictif" };
+    const panneau = { ...prive, compte:prive, contact:prive, derniers_contacts:[{ ...prive, titre:"Test" }] };
+    assert.deepEqual(masquer(u,panneau), i === 3 ? { compte:{},contact:{},derniers_contacts:[{titre:"Test"}] } : panneau);
+  });
+}
+const hote = "commandes-elixir.netlify.app", autre = "elixir-commande.expepharma.com";
+for (const host of [hote,autre,"test--"+hote,"PR-1--"+hote,"test--"+hote+".test",""])
+  test("Hôte " + host, () => {
+    for (const headers of [{host},{Host:host}]) assert.equal(estApercuCrm({headers}),estApercu({headers}));
+  });
+for (const URL of ["https://"+hote,"https://"+autre,"https://test--"+hote,"http://"+autre,"","invalide"])
+  test("URL " + URL, () => {
+    assert.equal(baseSiteCrm({URL}),siteBaseEnv({URL}));
+    assert.ok([hote,autre].some(h => baseSiteCrm({URL}) === "https://"+h));
+  });
+test("Réglages du moteur", () => assert.deepEqual(reglagesMoteurSchema.parse({}), {
+  suspendu:false, service_le:null, risque:{fort:0.2,moyen:0.05,max_semaine:10}, fermeture:{jours:9,part_base:0.75,duree_max:30,attente:14},
+  pression:{semaine_max:2,promotions_30j:2,whatsapp_jour:20,email_jour:200},
+  information:{politique_publiee_le:null,information_envoyee_le:null,delai_jours:15},
+  email:{expediteur:null,sources:["crm"],ouvert:false,ouvert_par:null,ouvert_le:null,pied:null},
+  whatsapp:{numero_emetteur:null}, planning:{modeles:[]}, textes:{},
+  objectifs:{part_ecart:0.25,taux_depart:{reconquete:0.1,lancement:0.1,developpement:0.1}}, conservation:{envois_mois:12,cibles_mois:24},
+}));
+test("Une fermeture exige au moins un jour", () => {
+  assert.equal(reglagesMoteurSchema.parse({ fermeture:{ jours:1 } }).fermeture.jours,1);
+  assert.equal(reglagesMoteurSchema.safeParse({ fermeture:{ jours:0 } }).success,false);
+});
+test("Réglage des fermetures enregistré avant la durée maximale", () => {
+  const { fermeture } = reglagesMoteurSchema.parse({ fermeture:{ jours:10,part_base:0.8,attente:20 } });
+  assert.deepEqual(fermeture,{ jours:10,part_base:0.8,duree_max:30,attente:20 });
+});
+test("Observation facultative, anciens réglages inchangés", () => {
+  const avant=REGLAGES_PLAN_DEFAUT.reconquete;
+  assert.deepEqual(reglagesPlanSchema.parse(avant),avant);
+  assert.deepEqual(reglagesPlanSchema.parse({...avant,observation:["baisse"]}).observation,["baisse"]);
+  assert.equal(reglagesPlanSchema.safeParse({...avant,observation:"baisse"}).success,false);
+});
+test("Schémas stricts", () => {
+  for (const [schema, valeur] of [[reglagesMoteurSchema,{}],[etapePlanSchema,PLANS_DEFAUT.reconquete.etapes.perdue[0]],
+    [reglagesPlanSchema,REGLAGES_PLAN_DEFAUT.libre],[terminerSchema,{}],[filtresSchema,{}]]) {
+    schema.parse(valeur);
+    assert.equal(schema.safeParse({...valeur,inconnue:true}).success,false);
+  }
+  for (const capacite_jour of [0,null,99]) M.equipe.parse({capacite_jour});
+  for (const capacite_jour of [-1,1.5,100]) assert.equal(M.equipe.safeParse({capacite_jour}).success,false);
+  M.contacts.parse({canal_prefere:"whatsapp"});
+  for (const objet of ["plans","plan_inscriptions","promotions","messages","canaux","oppositions","objectifs"]) filtresSchema.parse({objet});
+  for (const [r,d] of [["comptes",{mobile:null}],["activites",{script:"test"}],["reglages",{moteur:{}}]]) assert.equal(M[r].safeParse(d).success,false);
+});
+for (const [modele, valeurs] of Object.entries(REGLAGES_PLAN_DEFAUT)) test(modele, () => {
+  reglagesPlanSchema.parse(valeurs);
+  for (const [motif, etapes] of Object.entries(PLANS_DEFAUT[modele]?.etapes || {manuel:[]})) {
+    const attendu = Object.entries({perdues:["perdue","essai"],a_retenir:["silence","decrochage","baisse","gamme","risque"],
+      comptes_ouverts:["inscrite_recente","inscrite_tiede","inscrite_ancienne"],premiers_mois:["demarrage","a_consolider"]}).find(([,l]) => l.includes(motif));
+    assert.equal(voletDe(modele,motif), attendu?.[0] ?? null);
+    for (const etape of etapes) {
+      etapePlanSchema.parse(etape);
+      if (["whatsapp","email"].includes(etape.type)) assert.ok(etape.message.includes("{expediteur}"));
+    }
+  }
+});
 console.log(`CRM règles : ${ok} ok, ${ko} ko`);
-process.exitCode = ko ? 1 : 0;
+process.exit(ko ? 1 : 0);

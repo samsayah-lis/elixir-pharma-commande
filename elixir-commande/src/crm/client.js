@@ -15,7 +15,7 @@ export function creerClient({ http = fetch, adminFetch, session = lireSession(),
   const changer = s => { if(!s)memoire.vider(); courant = s; enregistrer(s); onSession(s); };
   const lire = async res => {
     let d; try { d = await res.json(); } catch { throw Object.assign(new Error("Réponse illisible. Réessayez dans un instant."), { status: 503 }); }
-    if (!res.ok || d.success === false) throw Object.assign(new Error(res.status === 409 ? "Cette fiche a été modifiée ailleurs. Les données ont été rechargées ; vérifiez-les avant de recommencer." : d.error || "Le service est momentanément indisponible."), { status: res.status });
+    if (!res.ok || d.success === false) throw Object.assign(new Error(res.status === 409 && (!d.error || /^Conflit de version/.test(d.error)) ? "Cette fiche a été modifiée ailleurs. Les données ont été rechargées ; vérifiez-les avant de recommencer." : d.error || "Le service est momentanément indisponible."), { status: res.status });
     return d;
   };
   async function rafraichir() {
@@ -74,6 +74,7 @@ export function peutAfficher(droits, utilisateur, ressource, action, ligne) {
 }
 export const STATUTS = { prospect: "Prospect", client: "Client", ancien_client: "Ancien client", hors_cible: "Hors cible" };
 export const ETAPES = { a_qualifier: "À qualifier", premier_contact: "Premier contact", rdv: "Rendez-vous", proposition: "Proposition", ouverture_compte: "Ouverture de compte", gagnee: "Gagnée", perdue: "Perdue" };
+export const jourMois = date => date ? date.slice(5,10).split('-').reverse().join('/') : '—';
 export const dateFr = d => d ? new Date(d).toLocaleDateString("fr-FR") : "—";
 export const evolution = (ca, prev) => prev > 0 ? (ca / prev - 1) * 100 : null;
 export const pourcent = n => n == null ? "—" : `${n > 0 ? "+" : ""}${Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
@@ -111,7 +112,7 @@ export function cacheEcran(appel,ecran,filtres={}) {
   return entree ? {donnees:transformerEcran(ecran,entree.valeur.donnees),maj:entree.date} : null;
 }
 const normaliser=v=>Array.isArray(v)?v.map(normaliser):v && typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normaliser(v[k])])):v;
-export const estLectureCrm=action=>/\.(lister|lire|synthese|periode|marge|compte|global|etat|commandes|factures|reclamations)$/.test(action);
+export const estLectureCrm=action=>/\.(lister|lire|synthese|periode|marge|compte|global|etat|commandes|factures|reclamations|jour|noms|action|menus|candidats|produits|audience|mesure|envois)$|^messages\.apercu$/.test(action);
 export function creerMemoireCrm(maintenant=()=>Date.now()) {
   const entrees=new Map(),enCours=new Map();let generation=0,identite;
   const cle=(action,params)=>JSON.stringify([action,normaliser(params)]);
@@ -137,7 +138,8 @@ export function prechargerEcran(appel,rubrique) {
   const ecrans={Accueil:['accueil',{}],'Tableau de bord':['tableau',{}],Contacts:['contacts',{page:1,limite:25,tri:'nom',sens:'asc'}],
     Activités:['activites',{page:1,limite:25,tri:'echeance',sens:'asc'}],Opportunités:['opportunites',{vue_tableau:true}]};
   if(ecrans[rubrique])return chargerEcran(appel,...ecrans[rubrique]).catch(()=>{});
-  const lectures={Comptes:[['comptes.lister',{filtres:{tri:'nom',sens:'asc',page:1,limite:20}}]],
+  const lectures={"Plans d'action":[['plans.synthese',{}]],Communication:[['canaux.etat',{}]],
+    Comptes:[['comptes.lister',{filtres:{tri:'nom',sens:'asc',page:1,limite:20}}]],
     Équipe:[['equipe.lister',{filtres:{tri:'created_at',sens:'asc',page:1,limite:100}}]],
     Réglages:[['reglages.lire',{}],['indicateurs.etat',{}]]};
   return Promise.all((lectures[rubrique] || []).map(([a,p])=>appel(a,p).catch(()=>{})));

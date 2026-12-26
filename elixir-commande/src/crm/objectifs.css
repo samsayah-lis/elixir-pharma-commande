@@ -1,0 +1,43 @@
+.crm-obj {
+  display: grid;
+  gap: 18px;
+  margin-block: 18px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.crm-obj > *, .crm-obj article, .crm-obj .crm-champ { min-width: 0 }
+.crm-obj :is(h2,h3,h4,p) { margin: 0 0 8px }
+.crm-obj h4 { font-size: 1rem; color: var(--petrol) }
+.crm-obj :is(article,section,details) {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: 16px;
+  border-radius: 12px;
+}
+.crm-obj :is(article,details) { margin-top: 10px }
+.crm-obj summary { cursor: pointer; color: var(--petrol); font-weight: 600 }
+.crm-obj details[open] > summary { margin-bottom: 12px }
+.crm-obj :is(input,select) { max-width: 100%; min-width: 0 }
+.crm-obj-grille, .crm-obj-feux {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,252px),1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.crm-obj-feux { grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); margin: 0 }
+.crm-obj-feux > div { background: var(--paper); padding: 12px; border-radius: 12px }
+.crm-obj-feux p { margin: 8px 0 0 }
+.crm-obj-ligne, .crm-obj .crm-obj-chiffres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+  margin: 8px 0;
+}
+.crm-obj .crm-obj-chiffres > div { display: block; flex: 1 1 75px; padding: 0; border: 0 }
+.crm-obj .crm-obj-chiffres dd { margin: 0; font-weight: 650; font-size: 1.08rem }
+.crm-obj .crm-obj-chiffres dt, .crm-obj-note { font-size: .82rem; color: var(--ink-soft) }
+.crm-obj progress { width: 100%; accent-color: var(--petrol) }

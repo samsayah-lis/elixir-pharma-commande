@@ -6,7 +6,7 @@ import { transformWithEsbuild } from 'vite';
 import * as XLSX from 'xlsx';
 import { creerCacheCrm,DUREE_CACHE } from '../netlify/functions/_crm-cache.js';
 import { creerBancCrm,creerBlobsMemoire } from './banc/crm-banc.mjs';
-import { creerClient,creerMemoireCrm,chargerEcran,cacheEcran,prechargerEcran } from '../src/crm/client.js';
+import { creerClient,creerMemoireCrm,chargerEcran,cacheEcran,prechargerEcran,estLectureCrm } from '../src/crm/client.js';
 globalThis.fetch=()=>{throw new Error('Réseau interdit');};
 let ok=0,ko=0;
 async function test(nom,fn){try{await fn();ok++;}catch(e){ko++;console.error('✗',nom,e);}}
@@ -172,5 +172,47 @@ await test('#crm : le site pharmacie ne monte pas, puis monte à la sortie du CR
   // dans l'appli native (src/natif/detection.js) : jamais de CRM, « #crm » monte le site des pharmacies
   initial=true;contexte.APPLI={pont:true,plateforme:'ios'};window.location.hash='#crm';contexte.executer();assert.equal(montages,2);
   evenements.hashchange();contexte.executer();assert.equal(montages,3);
+});
+await test('classement des actions L',()=>{
+  const actions=[
+    'equipe.noms', 'accueil.jour', 'intelligence.etat', 'intelligence.compte', 'plans.synthese',
+    'plans.lister', 'plans.lire', 'plans.action', 'promotions.lister', 'promotions.lire',
+    'promotions.menus', 'promotions.candidats', 'promotions.produits', 'promotions.audience', 'promotions.mesure',
+    'messages.lister', 'messages.lire', 'messages.apercu', 'messages.envois', 'oppositions.lister',
+    'canaux.etat', 'objectifs.synthese', 'objectifs.lister',
+  ];
+  for(const action of actions)assert.equal(estLectureCrm(action),true,action);
+});
+await test('classement des actions E',()=>{
+  const actions=[
+    'intelligence.lancer', 'intelligence.reprise', 'intelligence.suspendre', 'intelligence.reprendre', 'plans.enregistrer',
+    'plans.demarrer', 'plans.mettre_en_pause', 'plans.dupliquer', 'plans.inscrire', 'plans.suspendre',
+    'plans.reprendre', 'plans.sortir', 'plans.controler', 'plans.transferer', 'comptes.fusionner',
+    'comptes.defusionner', 'comptes.effacer_communications', 'promotions.creer', 'promotions.modifier', 'promotions.dupliquer',
+    'promotions.decaler', 'promotions.proposer', 'promotions.cibler', 'promotions.archiver', 'promotions.suggerer',
+    'messages.creer', 'messages.modifier', 'messages.decaler', 'messages.dupliquer', 'messages.valider',
+    'messages.envoyer', 'messages.annuler', 'messages.marquer', 'oppositions.creer', 'oppositions.lever',
+    'canaux.enregistrer', 'canaux.regler', 'canaux.ouvrir', 'canaux.fermer', 'objectifs.enregistrer',
+    'objectifs.valider', 'objectifs.proposer', 'import_suivi.apercu',
+  ];
+  for(const action of actions)assert.equal(estLectureCrm(action),false,action);
+});
+await test('préchargements au survol des nouvelles rubriques',async()=>{
+  const appels=[];
+  const appel=async (action,params)=>{appels.push([action,params]);return {donnees:{}};};
+  await prechargerEcran(appel,"Plans d'action");
+  await prechargerEcran(appel,'Communication');
+  assert.deepEqual(appels,[['plans.synthese',{}],['canaux.etat',{}]]);
+});
+await test('409 : seuls les conflits de version et refus sans texte ont le message générique',async()=>{
+  for (const error of ['Un calcul tourne depuis 04:12.', "Indisponible sur un aperçu : rien n'est envoyé ni calculé ici.", 'Conflit de version : rechargez l’enregistrement.', undefined]) {
+    const client = creerClient({session:{token:'fictif'},http:async()=>new Response(JSON.stringify({error}),{status:409})});
+    await assert.rejects(client.appel('intelligence.reprise',{donnees:{}}), e=>{
+      assert.equal(e.status,409);
+      if (!error || error.startsWith('Conflit')) assert.match(e.message,/rechargées/);
+      else assert.equal(e.message,error);
+      return true;
+    });
+  }
 });
 console.log(`CRM cache : ${ok} ok, ${ko} ko`);process.exit(ko?1:0);

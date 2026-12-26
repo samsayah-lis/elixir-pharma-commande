@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useEcran, useEcriture } from './donnees';
-import { Champ, Vide, euros } from './ui';
+import Objectifs from './Objectifs';
+import { Aide, Onglets, Personne, Champ, Vide, euros } from './ui';
 import { STATUTS, dateFr } from './client';
 import { Cadre } from './Quotidien';
 import { CourbeCA } from './CourbeCA';
@@ -123,12 +124,18 @@ function Chiffres({ appel, global, admin, actualisation }) {
   </section>;
 }
 
-export function TableauBord({ appel, peut }) {
+export function TableauBord({ appel, peut, naviguer, utilisateur, sousVue }) {
+  const actif = sousVue === 'objectifs' ? 'objectifs' : 'activite';
+  return <><Onglets onglets={{activite:'Activité', objectifs:'Objectifs et plans'}} actif={actif}
+    changer={cle => naviguer('Tableau de bord',null,cle === 'activite' ? null : cle)} />
+    {actif === 'objectifs' ? <Objectifs {...{appel, peut, naviguer, utilisateur}} /> : <Activite {...{appel, peut}} />}</>;
+}
+function Activite({ appel, peut }) {
   const e = useEcriture(appel), etat = useEcran(appel, 'tableau', e.revision), d = etat.donnees, equipe = d?.equipe || [];
-  return <Cadre titre="Tableau de bord" etat={etat} ecriture={e}>{d && <>
+  return <Cadre titre={<>Tableau de bord <Aide ecran="tableau" /></>} etat={etat} ecriture={e}>{d && <>
     <Chiffres appel={appel} global={d.global} admin={peut('marge', 'lire')} actualisation={e.revision} />
 <h2>Répartition des comptes</h2><p>Dernier instantané de chaque compte non archivé ; prospects sans indicateur inclus dans « Non calculé ».</p><div className="crm-cartes">{[['profil','Par profil'],['action','Par action proposée'],['statut','Par statut']].map(([champ,label])=><article key={champ}><h3>{label}</h3><dl>{d.repartitions[champ].map(([k,v])=><div key={k}><dt>{champ==='statut' ? STATUTS[k] || k : k}</dt><dd>{v}</dd></div>)}</dl></article>)}</div>
-    <h2>Pipeline</h2><div className="crm-table"><table><thead><tr><th>Étape</th><th>Opportunités</th><th>Montant mensuel</th><th>Pondéré</th></tr></thead><tbody>{d.pipeline.map(c=><tr key={c.etape}><td>{c.label}</td><td>{c.nombre}</td><td>{euros(c.total)}</td><td>{euros(c.pondere)}</td></tr>)}</tbody></table></div><p>Probabilité absente : contribution pondérée nulle. Les étapes gagnée et perdue restent distinguées.</p>
-    <h2>Activité de l’équipe</h2><p>Activités terminées sur 7 et 30 jours glissants, par personne assignée (à défaut, auteur).</p>{!equipe.length ? <Vide>Aucune activité terminée sur cette période.</Vide> : <div className="crm-table"><table><thead><tr><th>Personne</th><th>7 jours</th><th>30 jours</th></tr></thead><tbody>{equipe.map(p=><tr key={p.personne}><td>{p.personne}</td><td>{p.jours7}</td><td>{p.jours30}</td></tr>)}</tbody></table></div>}
+    <h2>Pipeline</h2><div className="crm-table"><table><thead><tr><th>Étape</th><th>Opportunités</th><th>Montant mensuel</th><th>Pondéré</th></tr></thead><tbody>{d.pipeline.map(c=><tr key={c.etape}><td>{c.label}</td><td>{c.nombre}</td><td>{euros(c.total)}</td><td>{euros(c.pondere)}</td></tr>)}</tbody></table></div><p>Chance de réussite absente : contribution pondérée nulle. Les étapes gagnée et perdue restent distinguées.</p>
+    <h2>Activité de l’équipe</h2><p>Activités terminées sur 7 et 30 jours glissants, par personne assignée (à défaut, auteur).</p>{!equipe.length ? <Vide>Aucune activité terminée sur cette période.</Vide> : <div className="crm-table"><table><thead><tr><th>Personne</th><th>7 jours</th><th>30 jours</th></tr></thead><tbody>{equipe.map(p=><tr key={p.personne}><td><Personne email={p.personne} /></td><td>{p.jours7}</td><td>{p.jours30}</td></tr>)}</tbody></table></div>}
   </>}</Cadre>;
 }

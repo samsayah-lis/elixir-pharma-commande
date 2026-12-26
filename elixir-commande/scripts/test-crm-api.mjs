@@ -14,7 +14,7 @@ const maintenant = () => new Date("2026-11-22T10:00:00Z");
 const clone = x => structuredClone(x);
 const json = (v, status = 200, headers = {}) => new Response(JSON.stringify(v), { status, headers });
 const roles = ["admin", "commercial", "service_client", "lecture"];
-function fauxSupabase() {
+function fauxSupabase({ schemaLot = false } = {}) {
   const tables = Object.fromEntries(["comptes", "contacts", "activites", "opportunites", "equipe", "reglages", "journal", "indicateurs", "synchros"].map(r => [`crm_${r}`, []]));
   const users = Object.fromEntries([...roles, "pharmacie", "imposteur", "autre"].map(role => [role, {
     id: randomUUID(), email: `${role}@exemple.test`, app_metadata: { role: roles.includes(role) ? role : undefined, autre: "conserve" },
@@ -64,6 +64,7 @@ function fauxSupabase() {
     assert.equal(opts.headers.apikey, "cle-serveur-fictive");
     assert.equal(opts.headers.Authorization, "Bearer cle-serveur-fictive");
     const t = u.pathname.replace("/rest/v1/", ""), p = u.searchParams;
+    if (t === "crm_moteur_passages") return schemaLot ? json([]) : json({ code: "PGRST205" }, 404);
     if (t === "crm_comptes_indicateurs") tables[t] = tables.crm_comptes.map(c => {
       const i = tables.crm_indicateurs.filter(i => i.odoo_id === c.odoo_id).sort((a, b) => b.periode_fin.localeCompare(a.periode_fin))[0];
       const d = i?.donnees;
@@ -259,6 +260,46 @@ await test("réglages singleton versionnés", async () => {
   await appel("admin", "reglages.enregistrer", { id: r.id, version: 1, donnees: { jalons: { "2026-12-01": 0 } } });
   await appel("admin", "reglages.enregistrer", { id: r.id, version: 1, donnees: { seuils: {} } }, 409);
   await appel("admin", "reglages.enregistrer", { donnees: {} }, 409);
+});
+const refusEquipe = [
+  [{ role: "lecture" }, "Vous ne pouvez pas retirer votre propre rôle Admin. Un autre administrateur peut le faire."],
+  [{ actif: false }, "Vous ne pouvez pas vous rendre inactif : vos plans n'auraient plus de responsable."],
+];
+for (const auteur of ["admin", "autre"]) {
+  for (const modification of [false, true]) {
+    for (const [changement, message] of refusEquipe) {
+      await test(`administrateur par ${auteur === "admin" ? "compte" : "ADMIN_EMAIL"}, ${modification ? "modification" : "ajout"} : ${message}`, async () => {
+        const base = fauxSupabase(), compte = base.users[auteur];
+        const h = creerHandlerCrm({ ...deps, fetch: base.fetch, adminEmail: auteur === "autre" ? compte.email : "" });
+        const donnees = { utilisateur_id: compte.id, email: compte.email, nom_affiche: "Membre 01", role: "admin", actif: true };
+        const cible = { id: randomUUID(), version: 1 };
+        if (modification) base.tables.crm_equipe.push({ ...cible, ...donnees });
+        const avant = clone({ compte, equipe: base.tables.crm_equipe });
+        const r = await h(event(auteur, { action: "equipe.enregistrer", ...(modification ? { ...cible, donnees: changement }
+          : { donnees: { ...donnees, ...changement } }) }));
+        assert.equal(r.statusCode, 400);
+        assert.equal(JSON.parse(r.body).error, message);
+        assert.deepEqual(base.appels.filter(a => a.method !== "GET"), []);
+        assert.deepEqual({ compte, equipe: base.tables.crm_equipe }, avant);
+      });
+    }
+  }
+}
+await test("un administrateur désigné par adresse peut s’ajouter, régler sa capacité et être rétrogradé par un autre", async () => {
+  const base = fauxSupabase({ schemaLot: true }), autre = base.users.autre;
+  const h = creerHandlerCrm({ ...deps, fetch: base.fetch, adminEmail: autre.email });
+  async function enregistrer(auteur, donnees, ligne) {
+    const r = await h(event(auteur, { action: "equipe.enregistrer", donnees, id: ligne?.id, version: ligne?.version }));
+    assert.equal(r.statusCode, 200, r.body);
+    return JSON.parse(r.body).donnees;
+  }
+  const ajout = await enregistrer("autre", { utilisateur_id: autre.id, email: autre.email, nom_affiche: "Membre 01", role: "admin" });
+  const ligne = await enregistrer("autre", { capacite_jour: 5 }, ajout);
+  assert.equal(ligne.capacite_jour, 5);
+  await enregistrer("admin", { role: "commercial", actif: false }, ligne);
+  assert.equal(base.tables.crm_equipe[0].actif, false);
+  assert.equal(base.tables.crm_equipe[0].role, "commercial");
+  assert.equal(JSON.parse((await h(event("autre", { action: "moi" }))).body).utilisateur.role, "commercial");
 });
 let membre;
 await test("équipe écrit app_metadata.role et conserve les autres métadonnées", async () => {

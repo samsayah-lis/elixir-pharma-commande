@@ -294,5 +294,23 @@ await test('budget API : le temps d’authentification est déjà déduit des le
   assert.equal((await requete(h,'tableau.periode',{debut:params.debut,fin:jour})).statusCode,200);
   assert.deepEqual(delais,[6000,6000,6000]);
 });
+await test('Objectif validé commun aux trois lectures, sonde derrière le cache', async () => {
+  const b = await creerBancCrm({date:maintenant()});
+  b.tables.crm_objectifs.push({periode:'2026-12',indicateur:'ca_total',perimetre:'global',statut:'valide',cible:98765});
+  const lire = async (action, filtres) => {
+    const h = creerHandlerCrm({...b.deps,odoo:async () => []});
+    const r = await requete(h,action,filtres);
+    assert.equal(r.statusCode,200,r.body);
+    return JSON.parse(r.body).donnees;
+  };
+  assert.equal((await lire('indicateurs.global')).objectif_mensuel_global,98765);
+  const periode = {debut:params.debut,fin:jour};
+  for (let i=0;i<2;i++) {
+    b.appels.length=0;
+    assert.equal((await lire('tableau.synthese')).global.objectif_mensuel_global,98765);
+    assert.equal((await lire('tableau.periode',periode)).objectif_mensuel,98765);
+    if (i===1) assert.equal(b.appels.filter(a=>a.url.includes('/rest/')).length,0);
+  }
+});
 console.log(`CRM tableau : ${ok} ok, ${ko} ko`);
 process.exit(ko ? 1 : 0);
