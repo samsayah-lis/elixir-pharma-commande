@@ -319,5 +319,25 @@ await test("Demandes concurrentes, effacement sur deux mois, non-réapparition e
   assert.deepEqual(Object.keys((await serie.manifeste()).mois), ["2026-02"]);
 });
 
+await test("En production, le magasin réel lit par l'adresse directe malgré connectLambda", async () => {
+  const { initialiserCacheCrm } = await import("../netlify/functions/_crm-cache.js");
+  const appels = [], vrai = globalThis.fetch, avertir = console.warn, contexte = process.env.NETLIFY_BLOBS_CONTEXT;
+  globalThis.fetch = async adresse => { appels.push(String(adresse)); return new Response(null, { status: 404 }); };
+  console.warn = () => {};
+  const evenement = charge => ({ blobs: Buffer.from(JSON.stringify(charge)).toString("base64"),
+    headers: { "x-nf-site-id": "site-fictif", "x-nf-deploy-id": "0123456789abcdef01234567" } });
+  try {
+    initialiserCacheCrm(evenement({ url: "https://bord.test", url_uncached: "https://direct.test", token: "jeton-fictif" }));
+    assert.equal(await creerSeriesCrm({ url }).manifeste(), null);
+    assert.match(appels.at(-1), /^https:\/\/direct\.test\/region:eu-central-1\/site-fictif\/site:crm-series\//);
+    initialiserCacheCrm(evenement({ url: "https://bord.test", token: "jeton-fictif" }));
+    assert.equal(await creerSeriesCrm({ url }).manifeste(), null);
+    assert.match(appels.at(-1), /^https:\/\/bord\.test\/region:eu-central-1\//);
+  } finally {
+    globalThis.fetch = vrai; console.warn = avertir;
+    if (contexte === undefined) delete process.env.NETLIFY_BLOBS_CONTEXT; else process.env.NETLIFY_BLOBS_CONTEXT = contexte;
+  }
+});
+
 console.log("Séries CRM —", ok, "ok,", ko, "ko");
 process.exit(ko ? 1 : 0);

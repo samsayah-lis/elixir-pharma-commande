@@ -2,8 +2,18 @@
 import { createHash } from 'node:crypto';
 import { connectLambda, getStore } from '@netlify/blobs';
 export const DUREE_CACHE = 15 * 60 * 1000;
+// connectLambda ne transmet pas l'adresse de lecture directe : sans elle, la bibliothèque refuse toute lecture « strong ».
+// L'historique des ventes (crm-series) en a besoin ; on la relève ici, dans le même événement, pour la lui passer.
+let lectureDirecte;
+export const adresseDirecteBlobs = () => lectureDirecte;
 export function initialiserCacheCrm(event) {
-  try { if (event.blobs) connectLambda(event); } catch { /* calcul direct si le contexte manque */ }
+  try {
+    if (!event.blobs) return;
+    connectLambda(event);
+    const contexte = JSON.parse(Buffer.from(event.blobs, 'base64').toString('utf8'));
+    lectureDirecte = contexte.url_uncached || contexte.url || undefined;
+    if (!contexte.url_uncached) console.warn('CRM : adresse de lecture directe absente du contexte de stockage');
+  } catch { /* calcul direct si le contexte manque */ }
 }
 const empreinte = valeur => createHash('sha256').update(JSON.stringify(valeur)).digest('hex');
 export function creerCacheCrm(deps = {}) {

@@ -3,6 +3,7 @@ import { getStore } from "@netlify/blobs";
 import { z } from "zod";
 import { dateDe, jourIndex } from "./_crm-ml.js";
 import { erreurCrm } from "./_crm-stock.js";
+import { adresseDirecteBlobs } from "./_crm-cache.js";
 
 const MO = 1024 * 1024;
 const MANIFESTE = "etat/series.json", EFFACEMENTS = "etat/effacements.json";
@@ -86,7 +87,7 @@ export function creerSeriesCrm(deps = {}) {
   const essais = synchrone ? 1 : 3, delai = synchrone ? 3000 : 15000;
   const prefixe = empreinte(["crm-v2", deps.url ?? process.env.SUPABASE_URL ?? "non-configure"]);
   const magasin = () => deps.seriesMagasin === undefined
-    ? getStore({ name: "crm-series", consistency: "strong", region: "eu-central-1" }) : deps.seriesMagasin;
+    ? getStore({ name: "crm-series", consistency: "strong", region: "eu-central-1", uncachedEdgeURL: adresseDirecteBlobs() }) : deps.seriesMagasin;
   const maintenant = () => (deps.maintenant?.() ?? new Date()).toISOString();
 
   async function operation(cle, appel) {
@@ -96,7 +97,11 @@ export function creerSeriesCrm(deps = {}) {
         new Promise((_, rejeter) => { minuterie = setTimeout(() => rejeter(indisponible()), delai); }),
         appel(magasin(), prefixe + "/" + cle),
       ]);
-    } catch { throw indisponible(); }
+    } catch (e) {
+      // Nom et message techniques seulement (aucune donnée) : sans eux, une panne du stockage est indiagnosticable.
+      if (e?.code !== "blobs_indisponible") console.error("CRM, stockage de l'historique :", e?.name, String(e?.message ?? "").slice(0, 160));
+      throw indisponible();
+    }
     finally { clearTimeout(minuterie); }
   }
 
