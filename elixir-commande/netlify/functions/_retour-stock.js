@@ -6,6 +6,7 @@ import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 import { randomUUID } from "node:crypto";
 
 const MAX_ENVOIS = 10;
+const FILE_MAX = 6;
 const IDENTITE_DEPUIS = Date.parse("2026-10-21T00:00:00+02:00");
 const JOUR = 864e5, VERROU = "pmlr:retour:verrou", CURSEUR = "pmlr:retour:curseur";
 const comparer = (a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.id).localeCompare(String(b.id));
@@ -86,6 +87,19 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     }
     r.restantes = candidats.length;
     if (!temps()) { r.motif = "budget"; return r; }
+    // L'index du relais couvre toutes les origines. L'aperçu reste informatif.
+    let place;
+    if (simuler || candidats.length) {
+      try {
+        // Une entrée d'index de plus de 3 h ne peut plus être une tâche en attente (échéance : 2 h au plus).
+        r.enFile = (await borner(kvList("pmlr:file:", 50))).filter(x => !(Date.now() - Date.parse(x.value?.creeA) > 3 * 3600e3)).length;
+        place = Math.max(0, FILE_MAX - r.enFile);
+        if (simuler) r.place = place;
+        else if (!place) { r.motif = "file"; return r; }
+      } catch (e) {
+        if (!simuler) throw e;
+      }
+    }
     const entree = await borner(kvGetBrut(CURSEUR).catch(() => null));
     const curseur = entree?.value;
     const enregistrerReprise = async () => {
@@ -93,7 +107,7 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
       // Sans examen terminé, une interruption conserve la position précédente.
       const derniere = candidats[candidats.length - r.restantes - 1]?.o;
       try {
-        if (!r.restantes && r.envoyees.length < MAX_ENVOIS) {
+        if (!r.restantes) {
           if (entree) await kvDel(CURSEUR);
         } else if (derniere) {
           await kvSet(CURSEUR, { date: derniere.date, id: String(derniere.id), at: new Date().toISOString() });
@@ -133,7 +147,10 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     let pretesExaminees = 0;
     for (const { o, ls } of candidats) {
       if (!temps()) { r.motif = "budget"; break; }
-      if (simuler ? pretesExaminees >= 50 : r.envoyees.length >= MAX_ENVOIS) break;
+      if (simuler ? pretesExaminees >= 50 : r.envoyees.length >= Math.min(MAX_ENVOIS, place)) {
+        if (!simuler && place < MAX_ENVOIS) r.motif = "file";
+        break;
+      }
       r.restantes--;
       try {
         const enStock = ls.filter(l => {

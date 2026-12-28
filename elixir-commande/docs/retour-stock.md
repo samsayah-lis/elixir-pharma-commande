@@ -55,8 +55,7 @@ réinitialise pas la date d'activation de l'envoi à la réception d'une command
 
 L'aperçu admin fonctionne même désactivé, mais respecte pause, agent et verrou. Il affiche la commande, la pharmacie,
 les lignes prêtes et les motifs des lignes écartées. Il n'écrit ni tâche, ni réservation, ni avis, ni résumé, ni journal.
-Il examine jusqu'à cinquante commandes ayant du stock, dans le budget de temps ; le passage réel reste limité à dix
-mises en file. Les restantes sont signalées. Le résumé et l'aperçu sont sous les réglages, avec les couleurs du bandeau,
+Il examine jusqu'à cinquante commandes ayant du stock dans le budget de temps, même si la file est pleine. Les restantes sont signalées. Le résumé et l'aperçu sont sous les réglages, avec les couleurs du bandeau,
 les boutons et le champ harmonisés. L'aperçu se ferme avec « Fermer ». Il liste les commandes prêtes ou nécessitant un
 traitement (`recommande`, `client`, `double`, `manuel`, `deja`, `ancienne`) ; stock insuffisant et âge dépassé sont
 présentés par leurs totaux de lignes, sans encombrer la liste.
@@ -66,6 +65,26 @@ ignore ces commandes. Les indices d'avis sont cumulés, sans jamais écraser un 
 À la clôture admin l'avis est retiré ; pour une clôture par le moteur du relais, il est retiré à la prochaine lecture
 admin de la liste des commandes et n'est plus affiché. Ce nettoyage différé permet de garder le moteur inchangé.
 
+## Capacité du relais
+
+Le relais traite en pratique une tâche toutes les cinq minutes. Six tâches représentent donc environ trente
+minutes d'attente pour vider la file à ce rythme. Cette limite réduit le retard des commandes fraîches et le
+risque d'expiration des tâches automatiques après deux heures. Chaque expiration consomme un des cinq essais.
+
+En présence de candidates, le passage réel lit avant le stock jusqu'à 50 clés `pmlr:file:<ref>`, toutes origines
+confondues. `enFile` indique le nombre lu au départ. Une clé d'index de plus de 3 h n'est pas comptée : aucune tâche
+n'attend au-delà de 2 h, une clé aussi ancienne est un reste et ne doit pas bloquer le passage. Le passage ajoute au plus `max(0, 6 - enFile)` tâches.
+Si la file est déjà pleine, le motif est `file`. Toutes les candidates restent dans `restantes`, sans lecture
+du stock ni contrôle individuel. Une lecture impossible arrête le passage avec `lecture` ou `budget` selon la
+cause. Dans ces deux situations, le curseur reste intact.
+
+Si les places sont consommées en cours de passage et qu'il reste des candidates, le motif est `file` et le
+curseur avance jusqu'à la dernière commande examinée. Le calcul repose sur une seule lecture de l'index.
+Les autres origines peuvent encore ajouter des tâches en parallèle.
+
+L'aperçu renvoie `enFile` et `place` (nombre de places disponibles au départ) à titre indicatif. Si la lecture
+échoue, il omet ces deux champs et poursuit les contrôles dans le temps disponible.
+
 ## Données et bornes
 
 - `pmlr:config` : `autoRetour: false`, `retourJours: 15` par défaut.
@@ -74,10 +93,10 @@ admin de la liste des commandes et n'est plus affiché. Ce nettoyage différé p
 - `pmlr:retour:curseur` contient `{ date, id, at }`. La date et l'identifiant désignent la dernière candidate
   dont l'examen est terminé. `at` horodate la sauvegarde. Un arrêt pour budget laisse la commande interrompue
   dans `restantes`. Une erreur qui arrête la boucle avec `lecture` compte la commande en erreur comme examinée.
-  Sans examen terminé, une interruption conserve la position précédente. Le dixième envoi fixe le curseur.
-  Un tour complet sans atteindre ce plafond efface la clé. Cette mise à jour précède la libération du verrou
+  Sans examen terminé, une interruption conserve la position précédente. Un tour complet efface la clé,
+  même si le dernier envoi utilise la dernière place. Cette mise à jour précède la libération du verrou
   et son échec ne fait pas échouer le passage. L'aperçu lit la même position sans la modifier.
-- `pmlr:retour:dernier` contient `{ actif, examinees, envoyees, ecartees, totaux, restantes, at, motif?, reprise? }`, sans nom de pharmacie.
+- `pmlr:retour:dernier` contient `{ actif, examinees, envoyees, ecartees, totaux, restantes, at, motif?, reprise?, enFile? }`, sans nom de pharmacie.
   Dans le résumé comme dans l'aperçu, `reprise` donne l'identifiant texte de la première commande examinée
   uniquement si le passage commence ailleurs qu'en tête de liste.
   `ecartees` est un objet de comptes par motif, jamais la liste détaillée ; le journal console est identique.
@@ -87,8 +106,8 @@ admin de la liste des commandes et n'est plus affiché. Ce nettoyage différé p
 - `retour_apercu` dans `pml-relais` : réservé à l'admin, résultat détaillé (`ecartees` est une liste, sauf stock et âge cumulés dans `totaux: { stock, age }`) plus `commandes` (nom de pharmacie uniquement
   dans cette réponse admin), références nulles pour les mises en file simulées.
 
-Budget de 22 secondes, marge de 1,5 seconde avant d'engager une nouvelle opération ou un envoi, dix commandes mises en
-file au plus. Les lectures Odoo groupées ont un délai borné. La sélection des commandes est filtrée côté base :
+Budget de 22 secondes, marge de 1,5 seconde avant d'engager une nouvelle opération ou un envoi.
+Les lectures Odoo groupées ont un délai borné. La sélection des commandes est filtrée côté base :
 `processed=false`, date depuis 120 jours, source catalogue ou nulle, tri date puis id, au plus 1 000 commandes,
 sans pagination de tout l'historique (`limiteLecture` signalé si ce plafond est atteint).
 
@@ -137,9 +156,12 @@ sources, clients, doublons, tâches, garde Odoo, panne, pause, agent, verrou/con
 validation des réglages, authentification et nettoyage des avis : scénarios incluant les fiches jumelles, les emplacements exclus et le vrai envoi automatique, ainsi que charge des lectures, réessais, garde du site, frontière d’identité, journal compact et aperçu à 50.
 
 Le banc vérifie aussi la progression sans doublon sous budget court, la panne persistante en tête, l'interruption
-pendant la garde du site, la reprise après dix envois, l'échec de sauvegarde sous verrou et le retour en début de
+pendant la garde du site, la reprise après six envois, l'échec de sauvegarde sous verrou et le retour en début de
 liste. Il couvre les curseurs invalides ou dépassés, l'aperçu sans écriture, les avis complets ou partiels, le
 partage de la fiche même absente et l'isolation des réservations de commandes 12 et 123.
+
+Les essais de capacité couvrent une file vide, partiellement occupée, pleine ou illisible, le budget de lecture,
+la dernière place en fin de tour, l'aperçu sans écriture et la progression sans doublon lorsque le relais vide la file.
 
 Régressions : `test-relais-portail.mjs`, `test-api-commandes.mjs`, `test-limites-promo.mjs`, lint, build et vérification
 des zones contre `origin/master`.

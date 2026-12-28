@@ -138,7 +138,7 @@ await test("pause et agent muet", async () => { order(); await K.kvSet("pmlr:pau
 await test("verrou actif, simulation sans écriture, reprise du verrou périmé", async () => { order(); await K.kvSet("pmlr:retour:verrou", { jusqua: clock + 120000 }); ecritures.length = 0; assert.equal((await run()).motif, "verrou"); assert.equal((await run({ simuler: true })).motif, "verrou"); assert.equal(ecritures.length, 0); await K.kvSet("pmlr:retour:verrou", { jusqua: clock - 1 }); assert.equal((await run()).envoyees.length, 1); });
 await test("deux passages concurrents : une seule tâche", async () => { order(); const rs = await Promise.all([run(), run()]); assert.equal(rs.reduce((n, r) => n + r.envoyees.length, 0), 1); });
 await test("finAvant dépassé ou atteint pendant Odoo", async () => { order(); assert.equal((await run({ finAvant: clock })).envoyees.length, 0); hook = () => { clock += 23000; }; assert.equal((await run()).envoyees.length, 0); assert.equal(tables.kv_store.filter(r => r.key.startsWith("pmlr:tache:")).length, 0); });
-await test("10 commandes au plus et suivantes restantes", async () => { stock[0].quantity = 100; for (let i = 0; i < 12; i++) order(); const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 2); });
+await test("File vide, six commandes au plus et suivantes restantes", async () => { stock[0].quantity = 100; for (let i = 0; i < 12; i++) order(); const r = await run(); assert.equal(r.enFile, 0); assert.equal(r.envoyees.length, 6); assert.equal(r.restantes, 6); assert.equal(r.motif, "file"); });
 await test("ligne réservée : jamais reprise", async () => { const o = order(); await K.kvSet(`pmlr:ligne:${o.id}:0`, { ref: "AUTRE", at: new Date().toISOString() }); const r = await run(); assert.ok(motif(r, "deja")); assert.equal(r.envoyees.length, 0); });
 for (const referencePourvue of [true, false]) await test(`fiches jumelles : stock ${referencePourvue ? "référence : part" : "code-barres : attend"}`, async () => {
   order(); stock = [{ id: 2, default_code: cip, sale_ok: true, quantity: referencePourvue ? 5 : 0 }, { id: 1, barcode: cip, sale_ok: true, quantity: referencePourvue ? 0 : 5 }];
@@ -271,10 +271,10 @@ await test("journal compact et aperçu sans détails stock/âge", async () => {
   const dernier = await K.kvGet("pmlr:retour:dernier"); assert.deepEqual(dernier.ecartees, { stock: 1, age: 1 });
   const sim = await run({ simuler: true }); assert.deepEqual(sim.commandes, []);
 });
-await test("aperçu : 50 commandes prêtes au plus, réel : 10", async () => {
+await test("aperçu : 50 commandes prêtes au plus, réel : 6", async () => {
   stock[0].quantity = 1000; for (let i = 0; i < 55; i++) order();
   const sim = await run({ simuler: true }); assert.equal(sim.envoyees.length, 50); assert.equal(sim.restantes, 5); assert.equal(ecritures.length, 0);
-  const r = await run(); assert.equal(r.envoyees.length, 10); assert.equal(r.restantes, 45);
+  const r = await run(); assert.equal(r.envoyees.length, 6); assert.equal(r.restantes, 49);
 });
 const memo = (cip = "9900001") => K.kvSet(`pmlr:officine-refus:${cip}`, { at: new Date().toISOString(), motif: "officine fictive refusée", ref: "9900000" });
 const configPortail = () => K.kvSet("pmlr:config", { autoRetour: true, voie: "portail", retourJours: 15 });
@@ -324,6 +324,13 @@ await test("Budget épuisé pendant la revérification : aucune mise en file", a
 });
 const curseur = "pmlr:retour:curseur";
 const position = o => ({ date: o.date, id: o.id, at: new Date().toISOString() });
+async function viderFile() {
+  for (const { key, value } of await K.kvList("pmlr:file:")) {
+    const t = await R.lireTache(value.ref);
+    await K.kvSet(`pmlr:tache:${value.ref}`, { ...t, etat: "prise" });
+    await K.kvDel(key);
+  }
+}
 await test("Budget court et reprise sans famine", async () => {
   stock[0].quantity = 100;
   const ids = Array.from({ length: 7 }, () => order().id);
@@ -338,6 +345,7 @@ await test("Budget court et reprise sans famine", async () => {
       assert.equal(r.motif, "budget");
       assert.equal(r.restantes, 5);
       assert.deepEqual(c, position(tables.elixir_orders[i + 1]));
+      await viderFile();
     } else {
       assert.equal(r.restantes, 0);
       assert.equal(c, null);
@@ -372,13 +380,95 @@ await test("Erreur budget sur la garde du site", async () => {
   avantLecture = null;
   assert.equal((await run()).reprise, b.id);
 });
-await test("Dix envois et reprise au onzième", async () => {
+await test("Six envois et reprise au septième après vidage de la file", async () => {
   stock[0].quantity = 100;
-  const commandes = Array.from({ length: 11 }, () => order());
-  await run();
-  assert.deepEqual(await K.kvGet(curseur), position(commandes[9]));
-  assert.equal((await run()).reprise, commandes[10].id);
+  const commandes = Array.from({ length: 14 }, () => order());
+  const parties = [];
+  for (const debut of [0, 6, 12]) {
+    const r = await run();
+    assert.equal(r.reprise, debut ? commandes[debut].id : undefined);
+    parties.push(...r.envoyees.map(x => x.orderId));
+    assert.equal((await K.kvList("pmlr:file:")).length, Math.min(6, commandes.length - debut));
+    if (debut < 12) {
+      assert.equal(r.motif, "file");
+      assert.deepEqual(await K.kvGet(curseur), position(commandes[debut + 5]));
+      await viderFile();
+    } else {
+      assert.equal(r.restantes, 0);
+      assert.equal(await K.kvGet(curseur), null);
+    }
+  }
+  assert.deepEqual(parties, commandes.map(o => o.id));
+});
+async function remplirFile(n) {
+  for (let i = 0; i < n; i++) {
+    const ref = `fictif-${i}`;
+    await K.kvSet(`pmlr:file:${ref}`, { ref, creeA: new Date().toISOString() });
+  }
+}
+const panneFile = q => { if (q.get("key") === "like.pmlr:file:*") throw new Error("panne fictive"); };
+for (const pleine of [true, false]) await test(pleine ? "File pleine avant le stock" : "File illisible avant le stock", async () => {
+  const a = order(); order();
+  await K.kvSet(curseur, position(a));
+  if (pleine) await remplirFile(6);
+  else avantLecture = panneFile;
+  ecritures.length = 0;
+  const r = await run();
+  assert.equal(r.motif, pleine ? "file" : "lecture");
+  assert.equal(r.enFile, pleine ? 6 : undefined);
+  assert.equal(r.restantes, 2);
+  assert.deepEqual(r.envoyees, []);
+  assert.deepEqual(lectures, []);
+  assert.deepEqual(requetes.filter(u => u.searchParams.get("key") === "like.pmlr:file:*").map(u => u.searchParams.get("limit")), ["50"]);
+  assert.ok(!ecritures.some(x => x.key === curseur));
+  assert.deepEqual(await K.kvGet(curseur), position(a));
+});
+await test("Budget épuisé à la lecture de la file", async () => {
+  order();
+  avantLecture = q => { if (q.get("key") === "like.pmlr:file:*") throw new Error("budget"); };
+  const r = await run();
+  assert.equal(r.motif, "budget");
+  assert.equal(r.restantes, 1);
+  assert.deepEqual(r.envoyees, []);
+  assert.deepEqual(lectures, []);
+});
+await test("Quatre tâches en file, deux places", async () => {
+  await remplirFile(4);
+  const a = order(864e5, 1), b = order(864e5, 1); order();
+  ecritures.length = 0;
+  const sim = await run({ simuler: true });
+  assert.equal(sim.place, 2);
+  assert.equal(sim.envoyees.length, 3);
+  assert.equal(ecritures.length, 0);
+  const r = await run();
+  assert.equal(r.enFile, 4);
+  assert.equal(r.motif, "file");
+  assert.equal(r.restantes, 1);
+  assert.deepEqual(r.envoyees.map(x => x.orderId), [a.id, b.id]);
+  assert.equal((await K.kvList("pmlr:file:")).length, 6);
+  assert.deepEqual(await K.kvGet(curseur), position(b));
+});
+await test("Dernière place et tour complet", async () => {
+  await remplirFile(5);
+  const a = order();
+  await K.kvSet(curseur, position(a));
+  const r = await run();
+  assert.equal(r.envoyees.length, 1);
+  assert.equal(r.restantes, 0);
+  assert.equal(r.motif, undefined);
   assert.equal(await K.kvGet(curseur), null);
+});
+for (const pleine of [true, false]) await test(pleine ? "Aperçu avec file pleine" : "Aperçu avec file illisible", async () => {
+  const a = order();
+  if (pleine) await remplirFile(6);
+  else avantLecture = panneFile;
+  ecritures.length = 0;
+  const r = await run({ simuler: true });
+  assert.deepEqual(r.envoyees.map(x => x.orderId), [a.id]);
+  assert.equal(r.enFile, pleine ? 6 : undefined);
+  assert.equal(r.place, pleine ? 0 : undefined);
+  assert.equal(r.motif, undefined);
+  assert.equal(ecritures.length, 0);
 });
 await test("Échec du curseur sous verrou", async () => {
   order(864e5, 1); order(864e5, 1);
