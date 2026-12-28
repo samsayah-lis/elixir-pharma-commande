@@ -199,6 +199,8 @@ await test("le moteur historique est inchangé hors réglages, stock et lot port
     .replace(/export const CONFIG_DEFAUT = .*;\n/, "")
     .replace(/export async function ecrireConfig\(c, par\) \{[\s\S]*?\nexport async function ecrireVoie/, "export async function ecrireVoie")
     .replace('import { stockVendableLots } from "./_stock-vendable.js";\n', "")
+    // Débit de la file (28/12/2026) : la réserve de 17 s d'envoyerDirect est nommée, valeur inchangée.
+    .replace(/const RESERVE_ENVOI = 17000;[^\n]*\n/, "").replaceAll("< RESERVE_ENVOI)", "< 17000)")
     .replace(/(?:export )?async function stockLibre\(cips\) \{[\s\S]*?\n\}/, "STOCK_COMMUN");
   const avant = execFileSync("git", ["show", "origin/master:elixir-commande/netlify/functions/_relais.js"], { encoding: "utf8" });
   assert.equal(normaliser(readFileSync(new URL("../netlify/functions/_relais.js", import.meta.url), "utf8")), normaliser(avant));

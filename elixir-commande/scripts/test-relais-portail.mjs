@@ -13,13 +13,13 @@ const NativeDate = Date;
 let clock = NativeDate.parse("2026-11-08T10:00:00Z");
 globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
 const avance = ms => { clock += ms; };
-let tables, mails, calls, mode, officine, panneLecture, commandes, hook, pages, delaiInjection;
+let tables, mails, calls, mode, officine, panneLecture, commandes, hook, pages, delaiInjection, delaiRevue;
 const sorties = [], logs = [], ecritures = [], tousMails = [];
 for (const method of ["log", "warn", "error"]) { const original = console[method]; console[method] = (...args) => { logs.push(args.map(String).join(" ")); original(...args); }; }
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
 function reset() {
   tables = { kv_store: [], elixir_orders: [], elixir_pharmacies: [{ email: "pharmacie@test.fr", cip: "1234567" }] };
-  delaiInjection = 0; mails = []; calls = []; mode = "ok"; officine = { id_officine: "1234567", statut: "active", ref_erp: "42" }; panneLecture = false; commandes = []; hook = null; pages = null;
+  delaiRevue = 0; delaiInjection = 0; mails = []; calls = []; mode = "ok"; officine = { id_officine: "1234567", statut: "active", ref_erp: "42" }; panneLecture = false; commandes = []; hook = null; pages = null;
   avance(1000);
 }
 reset();
@@ -42,6 +42,7 @@ globalThis.fetch = async (input, options = {}) => {
     if (method === "PATCH") { const body = JSON.parse(options.body); ecritures.push(body); selected.forEach(r => Object.assign(r, body)); }
     if (method === "DELETE") tables[table] = rows.filter(r => !match(r));
     if (method === "GET") {
+      if (u.searchParams.get("key") === "like.pmlr:file:*") avance(delaiRevue);
       if (u.searchParams.get("order") === "updated_at.desc") selected.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
       if (u.searchParams.has("limit")) selected = selected.slice(0, Number(u.searchParams.get("limit")));
       if (u.searchParams.has("select")) selected = selected.map(r => Object.fromEntries(u.searchParams.get("select").split(",").map(k => [k, r[k]])));
@@ -63,7 +64,7 @@ globalThis.fetch = async (input, options = {}) => {
     return json({ result });
   }
   if (u.origin === "https://portail.test") {
-    calls.push({ path: u.pathname, method });
+    calls.push({ path: u.pathname, method, at: Date.now() });
     if (u.pathname === "/commandes.php") {
       assert.equal(options.redirect, "manual");
       assert.equal(u.searchParams.get("U"), secrets[0]); assert.equal(u.searchParams.get("P"), secrets[1]);
@@ -253,6 +254,67 @@ await test("Envoi accepté : aucun accès au mémo", async () => {
   assert.equal(calls.filter(c => c.path === "/api/v1/officines").length, 1);
   assert.ok(!ecritures.slice(debut).some(x => x.key?.startsWith("pmlr:officine-refus:")));
 });
+async function preparerFile(...origines) {
+  const os = [];
+  for (const par of origines) {
+    avance(1000);
+    const o = orderFictif();
+    assert.ok((await R.envoyerCommande({ orderId: o.id, par, auto: true })).ok);
+    os.push(o);
+  }
+  await voie();
+  return os;
+}
+await test("Six départs en un passage, sans remise en file des tâches envoyées", async () => {
+  const os = await preparerFile("auto-retour", "auto", "auto", "auto-retour", "auto", "auto");
+  delaiInjection = 0;
+  const r = await R.surveiller();
+  assert.equal(posts(), 6);
+  assert.deepEqual(commandes.map(c => c.ref_cde_client), [1, 2, 4, 5, 0, 3].map(i => os[i].id));
+  assert.equal(r.enFile, 0);
+  assert.deepEqual(await K.kvList("pmlr:file:"), []);
+  for (const o of os) {
+    assert.equal((await tache(o)).etat, "envoyee");
+    assert.equal((await reserve(o)).ref, o.id);
+  }
+});
+await test("Une commande du site passe avant un retour en stock plus ancien", async () => {
+  const [ancien, site] = await preparerFile("auto-retour", "auto");
+  delaiInjection = 6000;
+  assert.equal((await R.surveiller()).enFile, 1);
+  assert.equal(posts(), 1);
+  assert.equal(commandes[0].ref_cde_client, site.id);
+  assert.equal((await tache(ancien)).etat, "a_envoyer");
+});
+await test("Les départs précèdent la revue lente, même au franchissement de l’échéance", async () => {
+  const os = await preparerFile("auto", "auto", "auto");
+  avance(2 * 3600000 - 5000);
+  delaiRevue = 6000;
+  const debut = Date.now();
+  await R.surveiller();
+  assert.ok(Date.now() - debut >= delaiRevue);
+  assert.equal(posts(), 3);
+  assert.deepEqual(await K.kvList("pmlr:file:"), []);
+  for (const o of os) assert.equal((await tache(o)).etat, "envoyee");
+});
+await test("Réserve au départ de chaque POST, injection de 14,9 s", async () => {
+  await preparerFile("auto", "auto", "auto");
+  delaiInjection = 14900;
+  for (const budget of [16000, 22000, 17000]) {
+    const debut = calls.length, finAvant = Date.now() + budget;
+    await R.surveiller({ finAvant });
+    const departs = calls.slice(debut).filter(c => c.method === "POST");
+    assert.equal(departs.length, budget < 17000 ? 0 : 1);
+    for (const c of departs) assert.ok(finAvant - c.at >= 17000);
+  }
+});
+await test("Une panne de lecture du portail interrompt le passage", async () => {
+  await preparerFile("auto", "auto");
+  panneLecture = true;
+  assert.equal((await R.surveiller()).enFile, 2);
+  assert.equal(calls.filter(c => c.path === "/api/v1/officines").length, 1);
+  assert.equal(posts(), 0);
+});
 for (const retard of [15, 65]) await test(`File qui avance : attente ${retard} minutes`, async () => {
   const os = [];
   for (let i = 0; i < 3; i++) { const o = orderFictif(); await R.envoyerCommande({ orderId: o.id, par: "test", auto: true }); os.push(o); }
@@ -262,6 +324,7 @@ for (const retard of [15, 65]) await test(`File qui avance : attente ${retard} m
   if (retard > 60) {
     assert.match(JSON.stringify(alertesAttente()), /La file avance, mais 2 envoi/);
     assert.match(JSON.stringify(alertesAttente()), /plus d'une heure/);
+    assert.match(JSON.stringify(alertesAttente()), /les envois partent l'un après l'autre à chaque passage de 5 min, commandes des pharmacies d'abord/);
     assert.doesNotMatch(JSON.stringify(alertesAttente()), /Dernier motif/);
   } else {
     // Un passage sans budget d'injection reconnaît aussi la prise récente.

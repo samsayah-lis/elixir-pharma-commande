@@ -34,6 +34,7 @@ export const ACTIVES = new Set(["a_envoyer", "prise"]);
 const LIBERES = new Set(["refusee", "expiree", "annulee", "non_envoyee"]);   // rien n'est parti : lignes rendues
 const AUTO_AGE_MAX_MS = 30 * 60e3;              // envoi automatique : commande de moins de 30 min seulement
 const ORPHELINE_MS = 5 * 60e3;                  // réservation de ligne sans tâche depuis 5 min : requête morte, réservation libérée
+const RESERVE_ENVOI = 17000;                   // 15 s pour injecter et 2 s pour rendre
 const SANS_CR_MS = 15 * 60e3;                   // tâche prise sans compte rendu depuis 15 min : « à vérifier »
 const CLE_V = (ref) => `pmlr:averifier:${ref}`; // index des envois à l'issue inconnue (bandeau de l'admin)
 const DOUBLE_MS = 2 * 3600e3;                   // même pharmacie, mêmes lignes en moins de 2 h = à vérifier
@@ -580,6 +581,20 @@ const jourSemaine = (d = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZ
 export async function surveiller({ finAvant = Date.now() + 22000 } = {}) {
   const cfg = await lireConfig();
   const journal = [];
+  const lireRecentes = async () => (await kvList("pmlr:tache:", 300).catch(() => [])).map(r => r.value).filter(Boolean);
+  const resultatsDirects = [];
+  // En voie portail, réserver le début du passage aux envois avant les revues potentiellement lentes.
+  if (cfg.voie === "portail") {
+    const file = (await lireRecentes()).filter(t => t.etat === "a_envoyer");
+    file.sort((a, b) => Number(a.creePar === "auto-retour") - Number(b.creePar === "auto-retour")
+      || String(a.creeA).localeCompare(String(b.creeA)));
+    for (const t of file) {
+      if (finAvant - Date.now() < RESERVE_ENVOI) break;
+      const r = await envoyerDirect(t.ref, { finAvant }).catch(() => ({ ok: false }));
+      resultatsDirects.push(r);
+      if (["pause", "voie", "transitoire"].includes(r.code)) break;
+    }
+  }
   // 1. tâches non prises à l'échéance : expirées (rien n'est parti ; lignes rendues à la synchro manuelle)
   for (const f of await kvList("pmlr:file:", 500).catch(() => [])) {
     if (Date.now() >= finAvant - 1000) break;
@@ -589,24 +604,21 @@ export async function surveiller({ finAvant = Date.now() + 22000 } = {}) {
     else if (t && t.etat !== "a_envoyer") await kvDel(f.key).catch(() => {});
   }
   // index de file manquant (écriture perdue) : réparé
-  const recentes = (await kvList("pmlr:tache:", 300).catch(() => [])).map(r => r.value).filter(Boolean);
+  // Relire après les prises et expirations pour la réparation, les alertes et le décompte.
+  const recentes = await lireRecentes();
   for (const t of recentes.filter(t => t.etat === "a_envoyer")) {
     if (Date.now() >= finAvant - 1000) break;
-    if (Date.now() > Date.parse(t.priseAvant)) { await expirer(t.ref); continue; }
+    if (Date.now() > Date.parse(t.priseAvant)) {
+      if (cfg.voie !== "portail" || (await lireTache(t.ref))?.etat === "a_envoyer") await expirer(t.ref);
+      continue;
+    }
     if (await kvGet(CLE_F(t.ref)).catch(() => null)) continue;
     // tâche sans index (écriture perdue) : remise en file seulement si ses lignes lui sont toujours réservées
     let siennes = true;
     if (t.source === "site") for (const i of t.idx || []) { const c = await kvGet(CLE_L(t.orderId, i)).catch(() => undefined); if (c?.ref !== t.ref) { siennes = false; break; } }
+    if (cfg.voie === "portail" && (await lireTache(t.ref))?.etat !== "a_envoyer") continue;
     if (siennes) await kvSet(CLE_F(t.ref), { ref: t.ref, creeA: t.creeA }).catch(() => {});
     else { await expirer(t.ref); journal.push(`${t.ref} : lignes réservées ailleurs, tâche retirée`); }
-  }
-  const resultatsDirects = [];
-  // voie portail : la file part d'abord (les relectures et les alertes qui suivent peuvent être lentes)
-  if (cfg.voie === "portail") {
-    for (const t of recentes.filter(x => x.etat === "a_envoyer").sort((a, b) => String(a.creeA).localeCompare(String(b.creeA)))) {
-      if (finAvant - Date.now() < 17000) break;
-      resultatsDirects.push(await envoyerDirect(t.ref, { finAvant }).catch(() => ({ ok: false })));
-    }
   }
   // marques d'envoi des commandes du site rejouées (échec passager lors du compte rendu)
   for (const t of recentes.filter(t => t.etat === "envoyee" && t.source === "site" && Date.now() - Date.parse(t.renduA) < 24 * 3600e3)) {
@@ -657,7 +669,7 @@ export async function surveiller({ finAvant = Date.now() + 22000 } = {}) {
     if (attendent.length && (!avance || anciennes.length)) {
       const verification = `Vérifiez ${configurationPortail().url}, écran Commandes. Références : ${attendent.map(t => t.ref).join(", ")}.`;
       let texte;
-      if (avance) texte = `La file avance, mais ${anciennes.length} envoi(s) attendent depuis plus d'une heure (un envoi part à chaque passage de 5 min). ${verification}`;
+      if (avance) texte = `La file avance, mais ${anciennes.length} envoi(s) attendent depuis plus d'une heure (les envois partent l'un après l'autre à chaque passage de 5 min, commandes des pharmacies d'abord). ${verification}`;
       else {
         const motif = await kvGet("pmlr:direct");
         const age = Date.now() - Date.parse(motif?.at);
@@ -733,7 +745,7 @@ export async function envoyerDirect(ref, { finAvant = Date.now() + 20000, par } 
   if (t?.etat !== "a_envoyer") return { ok: false, code: "etat", etat: t?.etat || null };
   if (Date.now() > Date.parse(t.priseAvant)) { await expirer(ref); return { ok: false, code: "etat", etat: "expiree" }; }
   if (t.source === "test") { await retirer(ref, "annulee", "essai agent retiré : utilisez le test portail sans commande", par); return { ok: false, code: "etat", etat: "annulee" }; }
-  if (finAvant - Date.now() < 17000) return { ok: false, code: "budget" };
+  if (finAvant - Date.now() < RESERVE_ENVOI) return { ok: false, code: "budget" };
   const cip = t.corps?.[0]?.identifiantPML;
   let motif;
   try {
@@ -745,13 +757,13 @@ export async function envoyerDirect(ref, { finAvant = Date.now() + 20000, par } 
     await kvSet("pmlr:direct", { at: maintenant(), erreur: message });
     return { ok: false, code: "transitoire", message };
   }
-  if (finAvant - Date.now() < 17000) return { ok: false, code: "budget" };
+  if (finAvant - Date.now() < RESERVE_ENVOI) return { ok: false, code: "budget" };
   // Relire la voie et la pause après le contrôle distant. La CAS de la tâche départage toute course.
   if ((await lireConfig()).voie !== "portail") return { ok: false, code: "voie" };
   const p = await kvGet("pmlr:pause");
   if (pausePour(p, "portail")) return { ok: false, code: "pause", message: p.motif };
   if (Date.now() > Date.parse(t.priseAvant)) { await expirer(ref); return { ok: false, code: "etat", etat: "expiree" }; }
-  if (finAvant - Date.now() < 17000) return { ok: false, code: "budget" };
+  if (finAvant - Date.now() < RESERVE_ENVOI) return { ok: false, code: "budget" };
   const nouv = { ...t, etat: "prise", jeton: randomUUID(), priseA: maintenant(), agent: "netlify/portail", voie: "portail" };
   histo(nouv, "prise", null, par || nouv.agent);
   if (!await majSi(CLE_T(ref), nouv, b.maj)) return { ok: false, code: "concurrence" };
