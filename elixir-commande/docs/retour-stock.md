@@ -12,7 +12,14 @@ Une ligne sans marque d'envoi ni de traitement, avec un CIP à treize chiffres e
 est retenue jusqu'à `retourJours` jours après la commande (quinze par défaut). Un produit présent dans un menu
 `admin_promos` portant `sansStock: true`, même inactif, conserve une fenêtre de 120 jours.
 
-Les commandes passent par date puis identifiant, les lignes dans leur ordre d'origine. Le stock libre est lu en un
+Les commandes candidates sont triées par date puis par identifiant. Les lignes gardent leur ordre d'origine.
+Après une interruption, le passage reprend à la première candidate strictement après la dernière examinée,
+même si celle-ci a quitté la liste. Il va jusqu'à la fin puis revient au début, sans examiner deux fois la même
+commande. Un curseur absent, illisible ou au-delà de la liste fait repartir du début. La priorité d'ancienneté
+vaut à l'intérieur de chaque portion triée du passage. Après une interruption, une commande récente peut donc
+recevoir le stock avant une commande plus ancienne déjà examinée au passage précédent.
+
+Le stock libre est lu en un
 appel à `stockVendableLots`, commun au contrôle du panier et à l’envoi automatique : parmi les fiches actives
 et vendables, référence interne d’abord, puis code-barres à défaut. Deux lectures groupées parallèles lisent les
 fiches et les quants internes de la société, hors `do_not_export` et rebut, moins le réservé. Les quantités en vol dans le relais sont soustraites, puis les quantités effectivement mises en
@@ -64,7 +71,15 @@ admin de la liste des commandes et n'est plus affiché. Ce nettoyage différé p
 - `pmlr:config` : `autoRetour: false`, `retourJours: 15` par défaut.
 - `pmlr:retour:verrou` : propriétaire aléatoire et échéance de deux minutes ; création seule, suppression conditionnelle
   d'un verrou périmé, libération conditionnelle. La simulation lit le verrou sans le prendre.
-- `pmlr:retour:dernier` : `{ actif, examinees, envoyees, ecartees, totaux, restantes, at, motif? }`, sans nom de pharmacie.
+- `pmlr:retour:curseur` contient `{ date, id, at }`. La date et l'identifiant désignent la dernière candidate
+  dont l'examen est terminé. `at` horodate la sauvegarde. Un arrêt pour budget laisse la commande interrompue
+  dans `restantes`. Une erreur qui arrête la boucle avec `lecture` compte la commande en erreur comme examinée.
+  Sans examen terminé, une interruption conserve la position précédente. Le dixième envoi fixe le curseur.
+  Un tour complet sans atteindre ce plafond efface la clé. Cette mise à jour précède la libération du verrou
+  et son échec ne fait pas échouer le passage. L'aperçu lit la même position sans la modifier.
+- `pmlr:retour:dernier` contient `{ actif, examinees, envoyees, ecartees, totaux, restantes, at, motif?, reprise? }`, sans nom de pharmacie.
+  Dans le résumé comme dans l'aperçu, `reprise` donne l'identifiant texte de la première commande examinée
+  uniquement si le passage commence ailleurs qu'en tête de liste.
   `ecartees` est un objet de comptes par motif, jamais la liste détaillée ; le journal console est identique.
   `envoyees` signifie mises en file, pas livrées ; le suivi normal du relais indique l'issue de transmission.
   `restantes` compte les commandes candidates restant à examiner à l'étape client/stock/garde, notamment au plafond.
@@ -77,12 +92,18 @@ file au plus. Les lectures Odoo groupées ont un délai borné. La sélection de
 `processed=false`, date depuis 120 jours, source catalogue ou nulle, tri date puis id, au plus 1 000 commandes,
 sans pagination de tout l'historique (`limiteLecture` signalé si ce plafond est atteint).
 
-Ordre des lectures : filtres mémoire, stock groupé pour tous les CIP restants, puis seulement pour les commandes
-ayant du stock : avis, tâches par préfixe de commande, réservations, fiche client, garde site/Odoo, relecture fraîche.
-Les avis sont chargés en une requête (500 récents, comme la liste admin) ; l'avis double est relu avant une mise en file
-et l'écriture d'un avis reste conditionnelle. Aucune commande sans stock n'entraîne ces lectures individuelles.
-Les tâches sont lues par préfixe `pmlr:tache:<id>` (références propres id/Pn seulement), jamais par balayage global ajouté.
-L'unique lecture globale est celle d'`enVolRelais()` existant, bornée à 400 tâches ; ce point est vérifié dans le banc.
+Après les filtres en mémoire et la lecture groupée du stock, les avis sont chargés en une requête (500 récents,
+comme la liste admin). Parmi les lignes en stock, chaque indice déjà présent dans `lignes` d'un avis `recommande`
+reçoit immédiatement ce motif, sans réécriture de l'avis. Si toutes sont signalées, la commande ne déclenche
+aucune lecture individuelle. Les autres lignes suivent les contrôles habituels. L'avis double est relu avant une
+mise en file et l'écriture d'un nouvel avis reste conditionnelle.
+
+Les tâches du préfixe `pmlr:tache:<id>` (références propres id/Pn seulement) et les réservations du préfixe
+`pmlr:ligne:<id>:` sont lues en parallèle, à raison de 200 entrées au plus par préfixe. Chaque réservation est
+retrouvée par sa clé exacte. La fiche client est partagée par CIP pendant le passage, même en cas d'absence.
+La recherche des commandes postérieures reste propre à chaque commande. Elle démarre en parallèle de la fiche
+sauf si un refus du portail doit être revérifié. Une fiche absente ou bloquée conserve le motif `client`.
+L'unique lecture globale des tâches est celle d'`enVolRelais()` existant, bornée à 400 tâches ; ce point est vérifié dans le banc.
 La garde du site lit au plus 1 000 commandes postérieures et refuse l'envoi si cette limite est atteinte, faute de pouvoir
 prouver l'absence de doublon.
 La pause, la configuration, le contact agent, l'avis double, les tâches et le contenu de la commande sont relus avant
@@ -114,6 +135,11 @@ mise en file déjà engagée. Les réservations expirées sont reprises par le r
 destinations inconnues refusées. Désactivation, simulation, P2, stock insuffisant/partagé/en vol, ancienneté, précommandes,
 sources, clients, doublons, tâches, garde Odoo, panne, pause, agent, verrou/concurrence, budget, plafond, réservation,
 validation des réglages, authentification et nettoyage des avis : scénarios incluant les fiches jumelles, les emplacements exclus et le vrai envoi automatique, ainsi que charge des lectures, réessais, garde du site, frontière d’identité, journal compact et aperçu à 50.
+
+Le banc vérifie aussi la progression sans doublon sous budget court, la panne persistante en tête, l'interruption
+pendant la garde du site, la reprise après dix envois, l'échec de sauvegarde sous verrou et le retour en début de
+liste. Il couvre les curseurs invalides ou dépassés, l'aperçu sans écriture, les avis complets ou partiels, le
+partage de la fiche même absente et l'isolation des réservations de commandes 12 et 123.
 
 Régressions : `test-relais-portail.mjs`, `test-api-commandes.mjs`, `test-limites-promo.mjs`, lint, build et vérification
 des zones contre `origin/master`.

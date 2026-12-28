@@ -5,8 +5,10 @@ import { sb, kvGet, kvGetBrut, kvList, kvCreate, kvSet, kvSetSi, kvDel, fichePha
 import { odoo, COMPANY_ID } from "./_odoo-rpc.js";
 import { randomUUID } from "node:crypto";
 
+const MAX_ENVOIS = 10;
 const IDENTITE_DEPUIS = Date.parse("2026-10-21T00:00:00+02:00");
-const JOUR = 864e5, VERROU = "pmlr:retour:verrou";
+const JOUR = 864e5, VERROU = "pmlr:retour:verrou", CURSEUR = "pmlr:retour:curseur";
+const comparer = (a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.id).localeCompare(String(b.id));
 const parse = x => typeof x === "string" ? JSON.parse(x) : x;
 const lignes = o => { const x = parse(o.items); return Array.isArray(x) ? x : []; };
 const enc = encodeURIComponent;
@@ -65,7 +67,7 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     const promos = parse(menus?.value) || [];
     const precommandes = new Set(promos.filter(p => p.sansStock).flatMap(p => (p.products || []).map(x => String(x.cip))));
     const candidats = [];
-    for (const o of commandes.sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || String(a.id).localeCompare(String(b.id)))) {
+    for (const o of commandes.sort(comparer)) {
       if (!temps()) break;
       if (o.processed || (o.source || "catalogue") !== "catalogue") continue;
       const age = Date.now() - Date.parse(o.date);
@@ -83,14 +85,33 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
       if (retenues.length) candidats.push({ o, ls: retenues });
     }
     r.restantes = candidats.length;
-    if (!candidats.length || !temps()) return r;
+    if (!temps()) { r.motif = "budget"; return r; }
+    const entree = await borner(kvGetBrut(CURSEUR).catch(() => null));
+    const curseur = entree?.value;
+    const enregistrerReprise = async () => {
+      if (simuler) return;
+      // Sans examen terminé, une interruption conserve la position précédente.
+      const derniere = candidats[candidats.length - r.restantes - 1]?.o;
+      try {
+        if (!r.restantes && r.envoyees.length < MAX_ENVOIS) {
+          if (entree) await kvDel(CURSEUR);
+        } else if (derniere) {
+          await kvSet(CURSEUR, { date: derniere.date, id: String(derniere.id), at: new Date().toISOString() });
+        }
+      } catch { /* Une panne du curseur ne remet pas en cause les envois. */ }
+    };
+    if (!candidats.length) { await enregistrerReprise(); return r; }
     const lire = (m, op, args, kw) => borner(odoo(m, op, args, kw, { timeoutMs: Math.max(1, Math.min(6000, finAvant - Date.now() - 1500)) }));
     let stock;
     try {
       stock = await stockVendableLots(lire, candidats.flatMap(c => c.ls.map(l => String(l.cip))));
       const vol = await borner(enVolRelais());
       for (const [cip, q] of stock) stock.set(cip, q - (vol.get(cip) || 0));
-    } catch { for (const { o } of candidats) ecarter(o.id, "odoo"); return r; }
+    } catch (e) {
+      if (e.message === "budget") throw e;
+      for (const { o } of candidats) ecarter(o.id, "odoo");
+      return r;
+    }
     // Les avis sont chargés une seule fois ; aucun contrôle distant par commande sans stock.
     const avis = new Map((await borner(kvList("pmlr:avis:", 500))).map(x => [x.key.slice("pmlr:avis:".length), x.value]));
     const refusOfficines = cfg.voie === "portail"
@@ -98,10 +119,21 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
     const recontroles = new Map();
     let nombreRecontroles = 0;
     const lireTaches = async id => (await borner(kvList(`pmlr:tache:${id}`, 200))).filter(x => propre(x.key.slice("pmlr:tache:".length), id));
+    const fiches = new Map();
+    const lireSite = o => borner(sb(`elixir_orders?pharmacy_cip=eq.${enc(o.pharmacy_cip)}&date=gt.${enc(o.date)}&or=(source.neq.a_verifier,source.is.null)&select=id,items&limit=1000`));
+    if (typeof curseur?.date === "string" && Number.isFinite(Date.parse(curseur.date)) &&
+        ((typeof curseur.id === "string" && curseur.id.trim()) || Number.isFinite(curseur.id))) {
+      const debut = candidats.findIndex(({ o }) => comparer(o, curseur) > 0);
+      if (debut > 0) {
+        const precedents = candidats.splice(0, debut);
+        candidats.push(...precedents);
+        r.reprise = String(candidats[0].o.id);
+      }
+    }
     let pretesExaminees = 0;
     for (const { o, ls } of candidats) {
       if (!temps()) { r.motif = "budget"; break; }
-      if (simuler ? pretesExaminees >= 50 : r.envoyees.length >= 10) break;
+      if (simuler ? pretesExaminees >= 50 : r.envoyees.length >= MAX_ENVOIS) break;
       r.restantes--;
       try {
         const enStock = ls.filter(l => {
@@ -110,14 +142,23 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
         });
         if (!enStock.length) continue;
         pretesExaminees++;
-        if (avis.get(String(o.id))?.code === "double") { ecarter(o.id, "double"); continue; }
-        const taches = await lireTaches(o.id);
+        const avisCommande = avis.get(String(o.id));
+        if (avisCommande?.code === "double") { ecarter(o.id, "double"); continue; }
+        const signalees = avisCommande?.code === "recommande" && Array.isArray(avisCommande.lignes) ? avisCommande.lignes : [];
+        const aVerifier = enStock.filter(l => {
+          if (!signalees.includes(l.i)) return true;
+          ecarter(o.id, "recommande", l.i); return false;
+        });
+        if (!aVerifier.length) continue;
+        const prefixe = `pmlr:ligne:${o.id}:`;
+        const [taches, lignesReservees] = await Promise.all([lireTaches(o.id), borner(kvList(prefixe, 200))]);
+        if (!temps()) throw new Error("budget");
         if (taches.length >= 5) { ecarter(o.id, "manuel"); continue; }
         if (taches.some(x => occupee(x.value))) { ecarter(o.id, "tache"); continue; }
         const possibles = [];
-        for (const l of enStock) {
-          if (!temps()) break;
-          const reservation = await borner(kvGet(`pmlr:ligne:${o.id}:${l.i}`));
+        const reservations = new Map(lignesReservees.map(x => [x.key, x.value]));
+        for (const l of aVerifier) {
+          const reservation = reservations.get(prefixe + l.i);
           if (reservation) {
             // Seule l'expiration autorise un nouvel essai. envoyerCommande libère lui-même la réservation.
             const t = taches.find(x => x.key === `pmlr:tache:${reservation.ref}`)?.value;
@@ -126,34 +167,46 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
           }
           possibles.push(l);
         }
-        if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+        if (!temps()) throw new Error("budget");
         if (!possibles.length) continue;
-        const fiche = await borner(fichePharmacie({ cip: String(o.pharmacy_cip) }));
-        if (!fiche || fiche.bloque) { ecarter(o.id, "client"); continue; }
         const cip = String(o.pharmacy_cip);
+        // Différer la garde du site si le portail doit d'abord lever un refus.
+        // Une erreur du site ne doit pas masquer le verdict de la fiche.
+        let lectureSite;
+        if (!fiches.has(cip)) {
+          if (!refusOfficines.has(cip)) lectureSite = lireSite(o).catch(error => ({ error }));
+          fiches.set(cip, await borner(fichePharmacie({ cip })));
+        }
+        const fiche = fiches.get(cip);
+        if (!fiche || fiche.bloque) { ecarter(o.id, "client"); continue; }
         if (refusOfficines.has(cip)) {
-          if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+          if (!temps()) throw new Error("budget");
           if (!recontroles.has(cip)) {
             let refus = true;
             if (nombreRecontroles < 3) {
               nombreRecontroles++;
               try { refus = await borner(officineRefusee(cip, { timeoutMs: Math.min(5000, finAvant - Date.now() - 1500) })); }
-              catch { /* Une lecture en échec ne permet pas de lever le refus. */ }
+              catch (e) { if (e.message === "budget") throw e; /* Sinon conserver le refus. */ }
             }
             recontroles.set(cip, refus);
           }
           if (recontroles.get(cip)) { ecarter(o.id, "client"); continue; }
-          if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+          if (!temps()) throw new Error("budget");
           if (!simuler) await borner(kvDel(`pmlr:officine-refus:${cip}`));
           refusOfficines.delete(cip);
         }
         let recentes = [], siteDepuis, odooIllisible = false;
         try {
-          const autres = await borner(sb(`elixir_orders?pharmacy_cip=eq.${enc(o.pharmacy_cip)}&date=gt.${enc(o.date)}&or=(source.neq.a_verifier,source.is.null)&select=id,items&limit=1000`));
+          const autres = await (lectureSite || lireSite(o));
+          if (autres?.error) throw autres.error;
           // Une lecture tronquée ne prouve pas l'absence de nouvelle commande.
           if (!Array.isArray(autres) || autres.length >= 1000) throw new Error("lecture");
           siteDepuis = new Set(autres.filter(x => String(x.id) !== String(o.id)).flatMap(x => lignes(x).map(l => String(l.cip))));
-        } catch { possibles.forEach(l => ecarter(o.id, "odoo", l.i)); continue; }
+        } catch (e) {
+          if (e.message === "budget") throw e;
+          possibles.forEach(l => ecarter(o.id, "odoo", l.i)); continue;
+        }
+        if (!temps()) throw new Error("budget");
         try {
           const cips = possibles.map(l => String(l.cip)).filter(c => !siteDepuis.has(c));
           if (cips.length) {
@@ -164,7 +217,10 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
             if (!Array.isArray(recentes) || recentes.some(x => !Array.isArray(x.product_id) || !Number.isInteger(x.product_id[0]))) throw new Error("lecture");
           }
           // Une seule lecture de lignes par commande ; aucune si le site a déjà recommandé tous les produits.
-        } catch { recentes = []; odooIllisible = true; }
+        } catch (e) {
+          if (e.message === "budget") throw e;
+          recentes = []; odooIllisible = true;
+        }
         // Résolution des identifiants produit déjà recueillis lors de la lecture groupée (voir stockVendableLots).
         const idx = [], recommandees = [], disponible = new Map(stock);
         for (const l of possibles) {
@@ -175,9 +231,10 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
             idx.push(l.i); disponible.set(String(l.cip), disponible.get(String(l.cip)) - Number(l.qty));
           } else ecarter(o.id, "stock", l.i);
         }
-        if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+        if (!temps()) throw new Error("budget");
         if (!simuler && recommandees.length) await avisRecommande(o.id, recommandees);
-        if (!idx.length || !temps()) continue;
+        if (!idx.length) continue;
+        if (!temps()) throw new Error("budget");
         // Relire les freins juste avant la mise en file (pause/config peuvent changer pendant les lectures).
         if (await kvGet("pmlr:pause")) { r.motif = "pause"; r.restantes++; break; }
         const config = await lireConfig();
@@ -189,13 +246,18 @@ export async function passageRetour({ finAvant = Date.now() + 22000, simuler = f
         if (tachesFraiches.some(x => occupee(x.value))) { ecarter(o.id, "tache"); continue; }
         const [fraiche] = await sb(`elixir_orders?id=eq.${enc(o.id)}&select=processed,items`);
         if (!fraiche || fraiche.processed || JSON.stringify(lignes(fraiche)) !== JSON.stringify(lignes(o))) { ecarter(o.id, "modifiee"); continue; }
-        if (!temps()) { r.motif = "budget"; r.restantes++; break; }
+        if (!temps()) throw new Error("budget");
         const envoi = simuler ? { ok: true, ref: null, lignes: idx.length, idx } : await envoyerCommande({ orderId: o.id, idx, par: "auto-retour", auto: true, cipVerifie: String(o.pharmacy_cip), finAvant });
         if (!envoi.ok) { ecarter(o.id, envoi.code || "refus"); continue; }
         r.envoyees.push({ orderId: String(o.id), ref: envoi.ref, lignes: envoi.lignes });
         for (const l of ls.filter(l => envoi.idx.includes(l.i))) stock.set(String(l.cip), stock.get(String(l.cip)) - Number(l.qty));
-      } catch { ecarter(o.id, "odoo"); r.motif = "lecture"; break; }
+      } catch (e) {
+        if (e.message === "budget") { r.motif = "budget"; r.restantes++; }
+        else { ecarter(o.id, "odoo"); r.motif = "lecture"; }
+        break;
+      }
     }
+    await enregistrerReprise();
     return r;
   } catch (e) { r.motif = e.message === "budget" ? "budget" : "lecture"; return r; }
   finally {

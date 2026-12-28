@@ -16,13 +16,14 @@ const NativeDate = Date;
 let clock = NativeDate.parse("2026-11-08T10:00:00Z");
 globalThis.Date = class extends NativeDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } };
 const avance = ms => { clock += ms; };
-let tables, hook, requetes, portail, controles, delaiControle;
+let delaiVentes, avantLecture, panneEcriture, tables, hook, requetes, portail, controles, delaiControle;
 let stock, ventes, bloque, absent, panne, lectures, refusId;
 const logs = [], ecritures = [];
 for (const method of ["log", "warn", "error"]) { const original = console[method]; console[method] = (...args) => { logs.push(args.map(String).join(" ")); original(...args); }; }
 const json = (v, status = 200) => new Response(JSON.stringify(v), { status });
 function reset() {
   tables = { kv_store: [], elixir_orders: [], ec_config: [], elixir_pharmacies: [{ email: "pharmacie@example.test", cip: "9900001" }] };
+  delaiVentes = 0; avantLecture = null; panneEcriture = null;
   hook = null; requetes = []; portail = "bloquee"; controles = []; delaiControle = 0;
   stock = [{ id: 1, barcode: "9900000000001", quantity: 5 }, { id: 2, barcode: "9900000000002", quantity: 5 }]; ventes = []; bloque = false; absent = false; panne = ""; lectures = []; ecritures.length = 0; refusId = null;
   avance(1000);
@@ -32,7 +33,7 @@ globalThis.fetch = async (input, options = {}) => {
   const u = new URL(input), method = options.method || "GET";
   if (u.origin === "https://supabase.test") {
     if (u.pathname === "/auth/v1/user") return json({ id: "admin", email: "admin@example.test", app_metadata: { role: "admin" } });
-    if (method === "GET") requetes.push(u);
+    if (method === "GET") { requetes.push(u); avantLecture?.(u.searchParams); }
     const table = u.pathname.replace("/rest/v1/", ""), rows = tables[table];
     assert.ok(rows, `table inattendue ${table}`);
     const filters = [...u.searchParams].filter(([k]) => !["select", "order", "limit", "on_conflict", "offset"].includes(k));
@@ -46,6 +47,7 @@ globalThis.fetch = async (input, options = {}) => {
     const prefer = options.headers?.Prefer || "";
     if (method === "POST") {
       const body = JSON.parse(options.body); ecritures.push(body); const old = rows.find(r => r.key === body.key);
+      if (body.key === panneEcriture) return json({}, 503);
       if (body.key?.startsWith(`pmlr:tache:${refusId}`)) return json({}, 409);
       if (old && !prefer.includes("merge-duplicates")) return json({ message: "duplicate key" }, 409);
       if (old) Object.assign(old, body); else rows.push(body);
@@ -80,6 +82,7 @@ globalThis.fetch = async (input, options = {}) => {
       result = stock.filter(p => !p.do_not_export && !p.scrap_location).map(p => ({ product_id: [p.id, "Fictif"], quantity: p.quantity || 0, reserved_quantity: p.reserved_quantity || 0 }));
     } else if (model === "res.partner") result = absent ? [] : [{ id: 42, name: "Pharmacie Fictive", cip: "9900001", active: !bloque, company_id: [2, "Fictive"] }];
     else if (model === "sale.order.line") {
+      avance(delaiVentes);
       const dom = args[0];
       assert.deepEqual(dom.find(x => x[0] === "order_id.partner_id"), ["order_id.partner_id", "child_of", 42]);
       assert.deepEqual(dom.find(x => x[0] === "company_id"), ["company_id", "=", 2]);
@@ -318,5 +321,145 @@ await test("Budget épuisé pendant la revérification : aucune mise en file", a
   order(); await configPortail(); await memo(); portail = "active"; delaiControle = 22000;
   const r = await run(); assert.equal(r.motif, "budget"); assert.equal(r.envoyees.length, 0);
   assert.ok(await K.kvGet("pmlr:officine-refus:9900001"));
+});
+const curseur = "pmlr:retour:curseur";
+const position = o => ({ date: o.date, id: o.id, at: new Date().toISOString() });
+await test("Budget court et reprise sans famine", async () => {
+  stock[0].quantity = 100;
+  const ids = Array.from({ length: 7 }, () => order().id);
+  delaiVentes = 8000;
+  const parties = [];
+  for (let i = 0; i < ids.length; i += 2) {
+    const r = await run();
+    assert.equal(r.reprise, i ? ids[i] : undefined);
+    parties.push(...r.envoyees.map(x => x.orderId));
+    const c = await K.kvGet(curseur);
+    if (i < 6) {
+      assert.equal(r.motif, "budget");
+      assert.equal(r.restantes, 5);
+      assert.deepEqual(c, position(tables.elixir_orders[i + 1]));
+    } else {
+      assert.equal(r.restantes, 0);
+      assert.equal(c, null);
+    }
+  }
+  assert.deepEqual(parties, ids);
+  assert.equal((await K.kvList("pmlr:tache:")).length, ids.length);
+});
+await test("Lecture en panne permanente en tête", async () => {
+  const a = order(), b = order(864e5, 1), c = order(864e5, 1);
+  avantLecture = q => { if (q.get("key") === `like.pmlr:tache:${a.id}*`) throw new Error("panne fictive"); };
+  const premier = await run();
+  assert.equal(premier.motif, "lecture");
+  assert.equal(premier.restantes, 2);
+  assert.deepEqual(await K.kvGet(curseur), position(a));
+  const second = await run();
+  assert.equal(second.reprise, b.id);
+  assert.deepEqual(second.envoyees.map(x => x.orderId), [b.id, c.id]);
+  assert.equal(second.motif, "lecture");
+  assert.equal(second.restantes, 0);
+  assert.equal(await K.kvGet(curseur), null);
+});
+await test("Erreur budget sur la garde du site", async () => {
+  const a = order(864e5, 1), b = order();
+  b.pharmacy_cip = "9900002";
+  avantLecture = q => { if (q.get("pharmacy_cip") === "eq.9900002") throw new Error("budget"); };
+  const r = await run();
+  assert.equal(r.motif, "budget");
+  assert.equal(r.restantes, 1);
+  assert.deepEqual(r.ecartees, []);
+  assert.deepEqual(await K.kvGet(curseur), position(a));
+  avantLecture = null;
+  assert.equal((await run()).reprise, b.id);
+});
+await test("Dix envois et reprise au onzième", async () => {
+  stock[0].quantity = 100;
+  const commandes = Array.from({ length: 11 }, () => order());
+  await run();
+  assert.deepEqual(await K.kvGet(curseur), position(commandes[9]));
+  assert.equal((await run()).reprise, commandes[10].id);
+  assert.equal(await K.kvGet(curseur), null);
+});
+await test("Échec du curseur sous verrou", async () => {
+  order(864e5, 1); order(864e5, 1);
+  delaiVentes = 12000;
+  panneEcriture = curseur;
+  const r = await run();
+  assert.equal(r.envoyees.length, 1);
+  assert.equal(r.motif, "budget");
+  const tentative = ecritures.findIndex(x => x.key === curseur);
+  assert.ok(tentative >= 0 && tentative < ecritures.findIndex(x => x.suppression));
+  assert.deepEqual((await K.kvGet("pmlr:retour:dernier")).envoyees, r.envoyees);
+  assert.equal(await K.kvGet("pmlr:retour:verrou"), null);
+});
+await test("Avis complet sans lecture individuelle", async () => {
+  const o = order(), cle = `pmlr:avis:${o.id}`;
+  o.items.push({ cip: cip2, qty: 1 });
+  const avis = { code: "recommande", lignes: [0, 1] };
+  await K.kvSet(cle, avis);
+  ecritures.length = 0;
+  const r = await run();
+  assert.deepEqual(r.ecartees, [0, 1].map(i => ({ orderId: o.id, i, motif: "recommande" })));
+  assert.ok(!lectures.some(x => ["sale.order.line", "res.partner"].includes(x.model)));
+  assert.ok(!requetes.some(u => u.searchParams.has("pharmacy_cip") || u.searchParams.has("id") || u.searchParams.get("key")?.includes(o.id)));
+  assert.ok(!ecritures.some(x => x.key === cle));
+  assert.deepEqual(await K.kvGet(cle), avis);
+});
+await test("Avis partiel et envoi de la seconde ligne", async () => {
+  const o = order();
+  o.items.push({ cip: cip2, qty: 1 });
+  await K.kvSet(`pmlr:avis:${o.id}`, { code: "recommande", lignes: [0] });
+  const r = await run();
+  assert.deepEqual(r.ecartees, [{ orderId: o.id, i: 0, motif: "recommande" }]);
+  assert.deepEqual((await R.lireTache(r.envoyees[0].ref)).idx, [1]);
+});
+await test("Fiche partagée par CIP, même absente", async () => {
+  order(864e5, 1); order(864e5, 1);
+  absent = true;
+  avantLecture = q => { if (q.has("pharmacy_cip")) throw new Error("site indisponible"); };
+  assert.deepEqual((await run()).ecartees.map(x => x.motif), ["client", "client"]);
+  assert.equal(lectures.filter(x => x.model === "res.partner").length, 1);
+  absent = false; avantLecture = null; lectures = [];
+  assert.equal((await run()).envoyees.length, 2);
+  assert.equal(lectures.filter(x => x.model === "res.partner").length, 1);
+});
+await test("Simulation tournante sans écriture", async () => {
+  const a = order(864e5, 1), b = order(864e5, 1), c = order(864e5, 1);
+  await K.kvSet(curseur, position(a));
+  ecritures.length = 0;
+  const r = await run({ simuler: true });
+  assert.equal(r.reprise, b.id);
+  assert.deepEqual(r.envoyees.map(x => x.orderId), [b.id, c.id, a.id]);
+  assert.equal(ecritures.length, 0);
+  assert.deepEqual(await K.kvGet(curseur), position(a));
+});
+await test("Curseur disparu, invalide ou hors plage", async () => {
+  const recente = order(), ancienne = order(3 * 864e5);
+  ancienne.pharmacy_cip = "9900002";
+  const entre = { ...position(ancienne), date: new Date(clock - 2 * 864e5).toISOString() };
+  await K.kvSet(curseur, entre);
+  assert.equal((await run({ simuler: true })).reprise, recente.id);
+  for (const date of ["illisible", new Date().toISOString()]) {
+    await K.kvSet(curseur, { ...entre, date });
+    const r = await run({ simuler: true });
+    assert.ok(!("reprise" in r));
+    assert.equal(r.envoyees[0].orderId, ancienne.id);
+  }
+  tables.elixir_orders = [];
+  await run();
+  assert.equal(await K.kvGet(curseur), null);
+});
+await test("Réservation refusée et séparation de 12 et 123", async () => {
+  const o = order(); o.id = "12";
+  o.items.push({ cip: cip2, qty: 1 });
+  await K.kvSet("pmlr:tache:12", { etat: "refusee" });
+  await K.kvSet("pmlr:ligne:12:0", { ref: "12" });
+  await K.kvSet("pmlr:ligne:123:1", { ref: "123" });
+  const r = await run({ simuler: true });
+  assert.deepEqual(r.ecartees, [{ orderId: "12", i: 0, motif: "manuel" }]);
+  assert.equal(r.envoyees[0].lignes, 1);
+  const reservations = requetes.filter(u => u.searchParams.get("key")?.includes("pmlr:ligne:"));
+  assert.deepEqual(reservations.map(u => u.searchParams.get("key")), ["like.pmlr:ligne:12:*"]);
+  assert.equal(reservations[0].searchParams.get("limit"), "200");
 });
 console.log(`${count} scénarios retour en stock réussis (hors ligne).`);
