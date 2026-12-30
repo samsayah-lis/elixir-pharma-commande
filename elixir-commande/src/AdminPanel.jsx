@@ -299,6 +299,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   const [syncStatus, setSyncStatus] = useState({}); // orderId → "pending"|"ok"|"error"|message
   // Envoi partiel : lignes cochées par commande ; une ligne transmise porte synced_at / synced_ref
   const [lineSel, setLineSel] = useState({});        // orderId → [index des lignes cochées]
+  const [orderDispo, setOrderDispo] = useState({});  // cip → quantité vendable pour le badge
   const [orderStock, setOrderStock] = useState({});  // cip → true (en stock) | false (précommande)
   const [apiEtats, setApiEtats] = useState({});      // commandes passées par l'API des pharmacies : numéro → { etat, motif, envoi_apres, cle… }
   const [apiEtatsVus, setApiEtatsVus] = useState(() => new Set());   // numéros dont l'état API a été lu (absent de apiEtats : inconnue de l'API)
@@ -822,8 +823,10 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
   }, [orders, adminFetch]);
   // Stock des lignes des commandes en attente (cases « en stock » / « précommande »)
   useEffect(() => {
-    const cips = [...new Set(orders.filter(o => !o.processed).flatMap(o => (o.items || []).map(i => i?.cip)).filter(c => c && /^\d{7,14}$/.test(c) && !(c in orderStock)))];
-    if (!cips.length) return;
+    const pending = [...new Set(orders.filter(o => !o.processed).flatMap(o => (o.items || []).map(i => i?.cip)).filter(c => c && /^\d{7,14}$/.test(c)))];
+    const cips = pending.filter(c => !(c in orderStock));
+    const aVerifier = pending.filter(c => String(c).length <= 13 && !(c in orderDispo));
+    if (!cips.length && !aVerifier.length) return;
     let alive = true;
     (async () => {
       const found = {};
@@ -832,10 +835,26 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
           const r = await fetch(`/.netlify/functions/stock-get?cips=${cips.slice(i, i + 300).join(",")}`);
           const j = await r.json();
           if (!r.ok || !j.stocks || j.error) continue;
-          for (const c of cips.slice(i, i + 300)) if (j.stocks[c]) found[c] = j.stocks[c].dispo > 0;   // inconnu : pas de badge
-        } catch { /* stock inconnu : pas de badge, redemandé plus tard */ }
+          for (const c of cips.slice(i, i + 300)) if (j.stocks[c]) found[c] = j.stocks[c].dispo > 0;
+        } catch { /* stock inconnu, redemandé plus tard */ }
       }
       if (alive && Object.keys(found).length) setOrderStock(st => ({ ...st, ...found }));
+
+      // stock-limite ne renvoie le maximum que si la demande dépasse le stock vendable.
+      const dispo = {};
+      for (let i = 0; alive && i < aVerifier.length; i += 300) {
+        const lignes = aVerifier.slice(i, i + 300).map(cip => ({ cip: String(cip), qty: 1000000 }));
+        try {
+          const r = await adminFetch("/.netlify/functions/stock-limite", { method: "POST", body: JSON.stringify({ lignes }) });
+          const j = await r.json();
+          if (!r.ok || !j.stock || j.error) continue;
+          for (const { cip } of lignes) {
+            const max = j.stock[cip]?.max;
+            dispo[cip] = Number.isFinite(max) && max >= 0 ? max : undefined;
+          }
+        } catch { /* conserver le badge de stock-get */ }
+      }
+      if (alive && Object.keys(dispo).length) setOrderDispo(st => ({ ...st, ...dispo }));
     })();
     return () => { alive = false; };
   }, [orders]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -849,7 +868,7 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
     try {
       const res = await adminFetch("/.netlify/functions/order-list");
       const json = await res.json();
-      if (json.orders) { setOrderStock({}); setOrders(json.orders); }
+      if (json.orders) { setOrderStock({}); setOrderDispo({}); setOrders(json.orders); }
     } catch(e) { console.warn("[order-list] erreur:", e.message); }
     setOrdersLoading(false);
   };
@@ -1671,6 +1690,10 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                         </div>
                         {o.items?.map((item,i)=>{
                           const ug = campAdmin ? calcUgAdmin(item.name||'', item.qty||0, campAdmin) : 0;
+                          const dispo = orderDispo[item.cip];
+                          const enStock = dispo === undefined ? orderStock[item.cip] : dispo > 0;
+                          const partiel = dispo > 0 && dispo < item.qty;
+                          const couleurs = partiel ? tone("warn") : enStock ? { bg: T.okBg, fg: T.ok } : tone("acting");
                           return (
                             <div key={i} style={{display:"flex",alignItems:"center",padding:"3px 0",borderBottom:i<o.items.length-1?"1px solid var(--line-soft)":"none",opacity:lineDone(item)&&(!o.processed||(o.items||[]).some(it=>it?.handled_at))?0.55:1}}>
                               {(!o.processed || (o.items||[]).some(it=>it?.handled_at)) && <span style={{width:22,flexShrink:0}}>
@@ -1686,7 +1709,9 @@ export default function AdminPanel({ onClose, sectionMeta, onOrderForPharmacy, o
                                     (sinon : Contrôle des écarts de l'onglet Péremptions) ; commande à part (separeDe) : additionnées dans Odoo à la
                                     ligne de l'autre commande */}
                                 {estPeremption(item) && <span className="ex-admin-peremption" title={`Commandée depuis la page Péremption courte : lot au ${datePeremption(item.peremption)}${remiseLigne(item).facture_odoo ? ` · remise −${remiseLigne(item).remise} % facturée par Odoo` : consigneOdoo(item) ? ` · ${consigneOdoo(item)}` : " · prix habituel"}`} style={{marginLeft:6,fontSize:11,fontWeight:700,borderRadius:4,padding:"1px 5px",background:tone("warn").bg,color:tone("warn").fg}}>{badgePeremption(item)}{remiseLigne(item).facture_odoo ? " · facturée par Odoo" : remiseLigne(item).remise >= 1 ? ` · prix non repris par Odoo : corriger ${parseInt(item.qty)||0} × ${(Number(item.pn)||0).toFixed(2).replace(".",",")} €` : ""}{item.separeDe ? ` · à part de la n° ${item.separeDe}` : ""}</span>}
-                                {!o.processed && !lineDone(item) && orderStock[item.cip]!==undefined && <span style={{marginLeft:6,fontSize:11,fontWeight:700,borderRadius:4,padding:"1px 5px",background:orderStock[item.cip]?T.okBg:tone("acting").bg,color:orderStock[item.cip]?T.ok:tone("acting").fg}}>{orderStock[item.cip]?"EN STOCK":"PRÉCOMMANDE"}</span>}
+                                {!o.processed && !lineDone(item) && enStock !== undefined && <span style={{marginLeft:6,fontSize:11,fontWeight:700,borderRadius:4,padding:"1px 5px",background:couleurs.bg,color:couleurs.fg}}>
+                                  {partiel ? `${dispo} EN STOCK SUR ${item.qty}` : enStock ? "EN STOCK" : "PRÉCOMMANDE"}
+                                </span>}
                                 {item.synced_at && (!o.processed || (o.items||[]).some(it=>it?.handled_at)) && <span style={{marginLeft:6,fontSize:11,color:T.ok,fontWeight:700}}>envoyée · réf. {item.synced_ref}</span>}
                                 {!item.synced_at && item.handled_at && <span style={{marginLeft:6,fontSize:11,color:T.inkSoft,fontWeight:700}}>traitée sans envoi
                                   <button onClick={()=>markLines(o,[i],false)} disabled={syncStatus[o.id]==="pending"} style={{marginLeft:4,background:"none",border:"none",color:T.teal,cursor:"pointer",fontSize:11,fontWeight:700,padding:0,textDecoration:"underline"}}>annuler</button></span>}
